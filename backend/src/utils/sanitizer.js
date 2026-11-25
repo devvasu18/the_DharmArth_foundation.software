@@ -9,7 +9,7 @@ const sanitizeString = (str, maxLength = 255) => {
         .slice(0, maxLength) // Prevent Memory Bomb
         .replace(/<[^>]*>?/gm, '') // Strip HTML tags
         .replace(/https?:\/\/[^\s]+/g, '[LINK REMOVED]') // Prevent Phishing links
-        .replace(/[^\w\s@.,-]/gi, ''); // Allow only safe characters
+        .replace(/[^\p{L}\p{M}\w\s@.,-]/gu, ''); // Allow Unicode letters and combining marks
 };
 
 const escapeRegex = (string) => {

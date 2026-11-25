@@ -515,7 +515,8 @@ export default function DonateScreen() {
       });
 
     } catch (error) {
-      Alert.alert('Error', 'Something went wrong. Please try again.');
+      const errMsg = error.response?.data?.message || 'Something went wrong. Please try again.';
+      Alert.alert('Error', errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -753,9 +754,14 @@ export default function DonateScreen() {
             <Text style={styles.label}>{locale === 'hi' ? 'पूरा नाम *' : 'Full Name *'}</Text>
             <TextInput
               ref={fullNameInputRef}
-              style={[styles.input, errors.fullName && styles.inputError]}
+              style={[
+                styles.input,
+                !!(authUser && authUser.name) && styles.inputLocked,
+                errors.fullName && styles.inputError
+              ]}
               placeholder={locale === 'hi' ? 'जैसे: वासुदेव शर्मा' : "Ex. Vasudev Sharma"}
               value={fullName}
+              editable={!(authUser && authUser.name)}
               onChangeText={(text) => {
                 setFullName(text);
                 if (errors.fullName) setErrors(prev => ({ ...prev, fullName: false }));
@@ -769,11 +775,16 @@ export default function DonateScreen() {
               <View style={styles.flagAddon}><Text style={styles.flagText}>+91</Text></View>
               <TextInput
                 ref={mobileInputRef}
-                style={[styles.phoneInput, errors.mobile && styles.inputError]}
+                style={[
+                  styles.phoneInput,
+                  !!(authUser && authUser.mobile) && styles.inputLocked,
+                  errors.mobile && styles.inputError
+                ]}
                 placeholder="9876543210"
                 keyboardType="phone-pad"
                 maxLength={10}
                 value={mobile}
+                editable={!(authUser && authUser.mobile)}
                 onChangeText={(text) => {
                   setMobile(text);
                   if (errors.mobile) setErrors(prev => ({ ...prev, mobile: false }));

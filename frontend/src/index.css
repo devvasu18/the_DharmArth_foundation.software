@@ -406,3 +406,10 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari&display=swap');
+
+/* Hindi donor name font */
+.donor-name-hindi {
+  font-family: 'Noto Sans Devanagari', 'Arial Unicode MS', sans-serif;
+}

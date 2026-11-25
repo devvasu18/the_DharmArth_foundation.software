@@ -971,7 +971,7 @@ const TransactionManagement = () => {
                                             )}
                                         </td>
                                         <td>{formatDate(txn.createdAt)}</td>
-                                        <td><strong>{txn.donorName}</strong></td>
+                                        <td className="donor-name-hindi"><strong>{txn.donorName}</strong></td>
                                         <td><span className="col-amount">{formatCurrency(txn.amount)}</span></td>
                                         {filters.searchUser && <td>{levelLabel || <span className="text-gray-300">-</span>}</td>}
                                         <td>
