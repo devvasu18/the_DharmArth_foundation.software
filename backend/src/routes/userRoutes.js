@@ -3,6 +3,7 @@ const router = express.Router();
 const User = require('../models/User');
 const Wallet = require('../models/Wallet');
 const { protect, checkPermission } = require('../middlewares/authMiddleware');
+const { upsertUserSavedAddress } = require('../utils/addressHelper');
 
 // @desc    Send OTP to Admin for User Suspension
 // @route   POST /api/users/admin/send-suspension-otp
@@ -203,23 +204,7 @@ router.post('/profile/addresses', protect, async (req, res) => {
         const user = await User.findById(req.user._id);
         if (!user) return res.status(404).json({ message: 'User not found' });
 
-        const addressData = req.body;
-
-        if (addressData._id) {
-            // Update existing
-            const addrIndex = user.savedAddresses.findIndex(a => a._id.toString() === addressData._id);
-            if (addrIndex >= 0) {
-                user.savedAddresses[addrIndex].street = addressData.street;
-                user.savedAddresses[addrIndex].city = addressData.city;
-                user.savedAddresses[addrIndex].state = addressData.state;
-                user.savedAddresses[addrIndex].zip = addressData.zip;
-                user.savedAddresses[addrIndex].phone = addressData.phone;
-                user.savedAddresses[addrIndex].updatedAt = Date.now();
-            }
-        } else {
-            // Add new
-            user.savedAddresses.push(addressData);
-        }
+        upsertUserSavedAddress(user, req.body);
 
         await user.save();
         res.json(user.savedAddresses);

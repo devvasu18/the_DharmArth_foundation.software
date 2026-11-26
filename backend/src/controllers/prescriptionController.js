@@ -4,6 +4,7 @@ const Medicine = require('../models/Medicine');
 const User = require('../models/User');
 const MargErpService = require('../services/margErpService');
 const notificationService = require('../services/notificationService');
+const { upsertUserSavedAddress, deduplicateAddresses } = require('../utils/addressHelper');
 
 // @desc    Upload Prescription
 // @route   POST /api/prescriptions
@@ -610,6 +611,10 @@ exports.createAdminOrder = async (req, res) => {
             });
         }
 
+        // Save/update this delivery address in user's savedAddresses in DB
+        upsertUserSavedAddress(user, shippingAddress, userMobile);
+        await user.save();
+
         const isDocReq = Boolean(requiresDoctorConsultation);
         const prescription = await Prescription.create({
             user: user._id,
@@ -668,13 +673,61 @@ exports.createAdminOrder = async (req, res) => {
 exports.adminLookupUser = async (req, res) => {
     try {
         const { mobile } = req.params;
-        const user = await User.findOne({ mobile }).select('name password');
-        if (!user) {
+        const user = await User.findOne({ mobile }).select('name password savedAddresses');
+
+        // Collect addresses from User.savedAddresses, plus any from Prescriptions & Orders for this mobile
+        const userSaved = user && Array.isArray(user.savedAddresses)
+            ? [...user.savedAddresses].sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))
+            : [];
+
+        const rxQuery = user
+            ? { $or: [{ user: user._id }, { guestMobile: mobile }] }
+            : { guestMobile: mobile };
+        const recentRx = await Prescription.find({
+            ...rxQuery,
+            'pendingShippingAddress.street': { $exists: true, $ne: '' }
+        })
+            .select('pendingShippingAddress guestName createdAt')
+            .sort({ createdAt: -1 })
+            .limit(10)
+            .lean();
+
+        const orderQuery = user
+            ? { $or: [{ user: user._id }, { 'shippingAddress.phone': mobile }] }
+            : { 'shippingAddress.phone': mobile };
+        const recentOrders = await Order.find({
+            ...orderQuery,
+            'shippingAddress.street': { $exists: true, $ne: '' }
+        })
+            .select('shippingAddress createdAt')
+            .sort({ createdAt: -1 })
+            .limit(10)
+            .lean();
+
+        const rxAddresses = recentRx.map((r) => ({
+            ...r.pendingShippingAddress,
+            updatedAt: r.createdAt
+        }));
+        const orderAddresses = recentOrders.map((o) => ({
+            ...o.shippingAddress,
+            updatedAt: o.createdAt
+        }));
+
+        const savedAddresses = deduplicateAddresses([
+            ...userSaved,
+            ...rxAddresses,
+            ...orderAddresses
+        ]);
+
+        if (!user && savedAddresses.length === 0) {
             return res.status(404).json({ message: 'User not found' });
         }
+
+        const fallbackName = recentRx.find((r) => r.guestName)?.guestName || '';
         res.json({
-            name: user.name,
-            isRegistered: !!user.password
+            name: user ? user.name : fallbackName,
+            isRegistered: !!(user && user.password),
+            savedAddresses
         });
     } catch (error) {
         res.status(500).json({ message: error.message });

@@ -41,6 +41,8 @@ const AdminOrderMedicine = () => {
     const [isSearching, setIsSearching] = useState(false);
 
     // Address state
+    const [savedAddresses, setSavedAddresses] = useState([]);
+    const [selectedAddressKey, setSelectedAddressKey] = useState(null);
     const [shippingAddress, setShippingAddress] = useState({
         street: '',
         city: '',
@@ -108,10 +110,43 @@ const AdminOrderMedicine = () => {
         }
         setPincodeError('');
         const villages = getVillagesForPincode(pin);
-        if (villages.length > 0 && !shippingAddress.city) {
-            setShippingAddress(prev => ({ ...prev, city: villages[0], villageName: villages[0] }));
+        if (villages.length > 0) {
+            setShippingAddress(prev => (prev.city ? prev : { ...prev, city: villages[0], villageName: villages[0] }));
         }
         return true;
+    };
+
+    const handleSelectSavedAddress = (addr, key) => {
+        setSelectedAddressKey(key);
+        const zip = (addr.zip || '').trim();
+        setShippingAddress({
+            street: addr.street || '',
+            city: addr.city || '',
+            villageName: addr.city || '',
+            state: addr.state || '',
+            zip,
+            phone: addr.phone || userMobile.replace(/\D/g, ''),
+            altPhone: addr.altPhone || ''
+        });
+        if (zip.length === 6) {
+            validateAdminZip(zip);
+        } else {
+            setPincodeError('');
+        }
+    };
+
+    const handleEnterNewAddress = () => {
+        setSelectedAddressKey('new');
+        setPincodeError('');
+        setShippingAddress({
+            street: '',
+            city: '',
+            villageName: '',
+            state: '',
+            zip: '',
+            phone: userMobile.replace(/\D/g, ''),
+            altPhone: ''
+        });
     };
 
 
@@ -124,11 +159,27 @@ const AdminOrderMedicine = () => {
                 setUserLookupError('');
                 try {
                     const res = await api.get(`/prescriptions/user-lookup/${cleanMobile}`);
-                    setUserName(res.data.name);
-                    setShippingAddress(prev => ({ ...prev, phone: cleanMobile }));
-                    toast.success(`Registered User Found: ${res.data.name}`);
+                    const addresses = Array.isArray(res.data.savedAddresses) ? res.data.savedAddresses : [];
+                    setSavedAddresses(addresses);
+                    setUserName(res.data.name || '');
+
+                    if (addresses.length > 0) {
+                        const firstAddr = addresses[0];
+                        handleSelectSavedAddress(firstAddr, firstAddr._id || 0);
+                        toast.success(
+                            res.data.name
+                                ? `Found ${res.data.name} (${addresses.length} saved address${addresses.length > 1 ? 'es' : ''})`
+                                : `Found ${addresses.length} saved address${addresses.length > 1 ? 'es' : ''}`
+                        );
+                    } else {
+                        setSelectedAddressKey(null);
+                        setShippingAddress(prev => ({ ...prev, phone: cleanMobile }));
+                        toast.success(`Registered User Found: ${res.data.name}`);
+                    }
                 } catch (err) {
                     setUserName('');
+                    setSavedAddresses([]);
+                    setSelectedAddressKey(null);
                     setUserLookupError('User not registered. A new guest profile will be automatically registered.');
                     setShippingAddress(prev => ({ ...prev, phone: cleanMobile }));
                 } finally {
@@ -137,6 +188,8 @@ const AdminOrderMedicine = () => {
             } else {
                 setUserName('');
                 setUserLookupError('');
+                setSavedAddresses([]);
+                setSelectedAddressKey(null);
             }
         };
         lookupUser();
@@ -391,6 +444,8 @@ const AdminOrderMedicine = () => {
         setCreatedPrescription(null);
         setUserMobile('');
         setUserName('');
+        setSavedAddresses([]);
+        setSelectedAddressKey(null);
         setShippingAddress({
             street: '',
             city: '',
@@ -598,12 +653,63 @@ const AdminOrderMedicine = () => {
                             <MapPin size={14} /> {isDetecting ? "Auto Fetching..." : "Detect via Google Maps"}
                         </button>
                     </div>
+
+                    {savedAddresses.length > 0 && (
+                        <div className="saved-address-suggestions">
+                            <div className="saved-address-suggestions-header">
+                                <span>
+                                    Saved Addresses for {userName || userMobile} ({savedAddresses.length})
+                                </span>
+                                <button
+                                    type="button"
+                                    className={`btn-new-address ${selectedAddressKey === 'new' ? 'active' : ''}`}
+                                    onClick={handleEnterNewAddress}
+                                >
+                                    <Plus size={14} /> Enter New Address
+                                </button>
+                            </div>
+                            <div className="saved-address-cards">
+                                {savedAddresses.map((addr, idx) => {
+                                    const key = addr._id || idx;
+                                    const isSelected = selectedAddressKey === key;
+                                    return (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            className={`saved-address-card ${isSelected ? 'selected' : ''}`}
+                                            onClick={() => handleSelectSavedAddress(addr, key)}
+                                        >
+                                            <div className="saved-address-card-top">
+                                                <span className="saved-address-label">
+                                                    <MapPin size={13} /> {addr.label || `Address ${idx + 1}`}
+                                                </span>
+                                                {isSelected && (
+                                                    <span className="saved-address-badge">
+                                                        <Check size={12} /> Selected
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="saved-address-street">{addr.street}</div>
+                                            <div className="saved-address-meta">
+                                                {[addr.city, addr.state, addr.zip].filter(Boolean).join(', ')}
+                                                {addr.altPhone ? ` • Alt: ${addr.altPhone}` : ''}
+                                            </div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
                     <div className="input-group-premium" style={{ marginBottom: '20px' }}>
                         <label>Street Address</label>
                         <input 
                             type="text" 
                             value={shippingAddress.street}
-                            onChange={(e) => setShippingAddress({ ...shippingAddress, street: e.target.value })}
+                            onChange={(e) => {
+                                setSelectedAddressKey('new');
+                                setShippingAddress({ ...shippingAddress, street: e.target.value });
+                            }}
                             placeholder="Apartment, block, street, landmark details..."
                             required
                         />
@@ -616,6 +722,7 @@ const AdminOrderMedicine = () => {
                                 value={shippingAddress.zip}
                                 onChange={(e) => {
                                     const val = e.target.value.replace(/\D/g, '').substring(0, 6);
+                                    setSelectedAddressKey('new');
                                     setShippingAddress(prev => ({ ...prev, zip: val }));
                                     if (val.length === 6) {
                                         validateAdminZip(val);
@@ -632,7 +739,10 @@ const AdminOrderMedicine = () => {
                             <input 
                                 type="text" 
                                 value={shippingAddress.state}
-                                onChange={(e) => setShippingAddress({ ...shippingAddress, state: e.target.value })}
+                                onChange={(e) => {
+                                    setSelectedAddressKey('new');
+                                    setShippingAddress({ ...shippingAddress, state: e.target.value });
+                                }}
                                 placeholder="Enter State..."
                                 required
                             />
@@ -654,7 +764,10 @@ const AdminOrderMedicine = () => {
                             </label>
                             <select
                                 value={shippingAddress.city || ''}
-                                onChange={(e) => setShippingAddress(prev => ({ ...prev, city: e.target.value, villageName: e.target.value }))}
+                                onChange={(e) => {
+                                    setSelectedAddressKey('new');
+                                    setShippingAddress(prev => ({ ...prev, city: e.target.value, villageName: e.target.value }));
+                                }}
                                 required
                                 style={{
                                     width: '100%',
