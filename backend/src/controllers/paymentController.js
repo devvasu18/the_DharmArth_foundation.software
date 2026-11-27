@@ -40,7 +40,7 @@ exports.createOrder = async (req, res) => {
             const { getPharmacyConfig } = require('./settingsController');
             const config = await getPharmacyConfig();
             
-            const gst = subtotal * (config.gstPercent / 100);
+            const gst = 0; // GST is already inclusive in medicine MRP
             const platformFee = subtotal * (config.platformFeePercent / 100);
             
             let deliveryCharge = 0;

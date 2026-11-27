@@ -316,11 +316,6 @@ const SharedCheckout = () => {
             .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
     };
 
-    const calculateGst = (subtotal) => {
-        if (!pharmacyConfig) return 0;
-        return subtotal * (pharmacyConfig.gstPercent / 100);
-    };
-
     const calculatePlatformFee = (subtotal) => {
         if (!pharmacyConfig) return 0;
         return subtotal * (pharmacyConfig.platformFeePercent / 100);
@@ -341,10 +336,9 @@ const SharedCheckout = () => {
 
     const calculateTotal = () => {
         const subtotal = calculateSubtotal();
-        const gst = calculateGst(subtotal);
         const platformFee = calculatePlatformFee(subtotal);
         const deliveryCharge = calculateDeliveryCharge(subtotal);
-        return subtotal + gst + platformFee + deliveryCharge;
+        return subtotal + platformFee + deliveryCharge;
     };
 
     if (loading) return <div className="loading-state-shared"><div className="spinner"></div><p>Fetching your verified invoice...</p></div>;
@@ -568,10 +562,6 @@ const SharedCheckout = () => {
                                             <span>₹{calculateSubtotal().toFixed(2)}</span>
                                         </div>
                                         <div className="summary-row">
-                                            <span>GST ({pharmacyConfig?.gstPercent || 0}%)</span>
-                                            <span>₹{calculateGst(calculateSubtotal()).toFixed(2)}</span>
-                                        </div>
-                                        <div className="summary-row">
                                             <span>Platform Fee ({pharmacyConfig?.platformFeePercent || 0}%)</span>
                                             <span>₹{calculatePlatformFee(calculateSubtotal()).toFixed(2)}</span>
                                         </div>
@@ -621,12 +611,14 @@ const SharedCheckout = () => {
                                                         <span>💳 Online Payment Gateway (UPI / Cards / Netbanking)</span>
                                                     </div>
                                                 )}
+                                                {/* Temporarily disabled Village Partner COD
                                                 {pharmacyConfig?.allowPartnerCod !== false && (
                                                     <div className={`pay-opt ${paymentMethod === 'PARTNER_COD' ? 'active' : ''}`} onClick={() => setPaymentMethod('PARTNER_COD')}>
                                                         <div className="check-dot"></div>
                                                         <span>🏪 Village Partner COD (गाँव की दुकान पर नकद भुगतान)</span>
                                                     </div>
                                                 )}
+                                                */}
                                             </div>
 
                                             <button type="submit" className="btn-finalize-order" disabled={checkoutLoading}>

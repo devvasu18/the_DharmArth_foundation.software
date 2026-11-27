@@ -62,6 +62,13 @@ const prescriptionSchema = new mongoose.Schema({
         alternativeSuggested: String,
         margPID: Number,
         margPack: Number,
+        margPackName: String,
+        strips: Number,
+        looseTabs: Number,
+        mrpPerStrip: Number,
+        discountPercent: Number,
+        sgstPercent: Number,
+        cgstPercent: Number,
         margBatch: String,
         margExpiry: String,
         margBillNo: String

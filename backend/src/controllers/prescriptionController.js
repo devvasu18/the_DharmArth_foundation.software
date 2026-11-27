@@ -320,7 +320,10 @@ exports.approveAndCreateOrder = async (req, res) => {
                 time: item.time,
                 foodRelation: item.foodRelation,
                 intakeMethod: item.intakeMethod,
+                margPID: item.margPID ? String(item.margPID) : undefined,
                 margPack: item.margPack,
+                sgstPercent: item.sgstPercent,
+                cgstPercent: item.cgstPercent,
                 margBatch: item.margBatch,
                 margExpiry: item.margExpiry,
                 margBillNo: item.margBillNo,
@@ -332,7 +335,7 @@ exports.approveAndCreateOrder = async (req, res) => {
         const { getPharmacyConfig } = require('./settingsController');
         const config = await getPharmacyConfig();
 
-        const gst = subtotal * (config.gstPercent / 100); 
+        const gst = 0; // GST is already inclusive in medicine MRP
         const platformFee = subtotal * (config.platformFeePercent / 100);
         
         let deliveryCharge = 0;
@@ -449,10 +452,12 @@ exports.approveAndCreateOrder = async (req, res) => {
         }
         // -------------------------------------------------------------
 
-        // Asynchronously push confirmed order to MARG ERP B2C
-        MargErpService.pushOrderToMarg(order).catch(err => {
-            console.error(`[MARG ERP] Auto-push failed for order ${order._id}:`, err?.message || err);
-        });
+        // Deduct MongoDB stock and push order to MARG ERP ONLY when payment is received
+        if (initialPaymentStatus === 'Completed') {
+            MargErpService.deductMongoStockAndPushToMarg(order).catch(err => {
+                console.error(`[MARG ERP] Paid order stock/push failed for order ${order._id}:`, err?.message || err);
+            });
+        }
 
         res.status(201).json(order);
     } catch (error) {

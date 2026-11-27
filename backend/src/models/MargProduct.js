@@ -13,6 +13,11 @@ const margProductSchema = new mongoose.Schema({
     Batch: String, // Running Batch (CurBatch)
     Expiry: String, // Expiry Date string (Exp)
     Pack: { type: Number, default: 1 }, // Conversion / Units per pack
+    PackName: { type: String, default: '' }, // Pack display string from MARG (e.g. "1*10 T")
+    Discount: { type: Number, default: 0 }, // Default discount % (DIS1%) from MARG
+    SGST: { type: Number, default: 0 }, // SGST % from MARG remarks[1]
+    CGST: { type: Number, default: 0 }, // CGST % from MARG remarks[14]
+    Remarks: { type: String, default: '' }, // Raw semicolon-delimited remarks from MARG
     Unit: String,
     Salt: String, // Generic / Salt composition
     CatCode: String,

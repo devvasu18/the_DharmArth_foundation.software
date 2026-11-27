@@ -331,3 +331,186 @@
     font-size: 0.78rem;
     color: #64748b;
 }
+
+
+/* MARG ERP Style Billing Table */
+.marg-billing-table-wrapper {
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    background: #ffffff;
+    overflow: visible;
+}
+
+.marg-billing-header {
+    display: grid;
+    grid-template-columns: 2.2fr 0.8fr 1.05fr 0.6fr 0.6fr 0.9fr 0.7fr 0.7fr 0.7fr 1.0fr 38px;
+    gap: 8px;
+    align-items: center;
+    background: #e2e8f0;
+    color: #1e293b;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 10px 12px;
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
+    border-bottom: 1px solid #cbd5e1;
+}
+
+.marg-billing-header .col-stri,
+.marg-billing-header .col-tab,
+.marg-billing-header .col-mrp,
+.marg-billing-header .col-dis,
+.marg-billing-header .col-gst,
+.marg-billing-header .col-amount {
+    text-align: right;
+}
+
+.marg-billing-header .col-pack,
+.marg-billing-header .col-batch {
+    text-align: center;
+}
+
+.marg-billing-row-group {
+    border-bottom: 1px solid #e2e8f0;
+    background: #ffffff;
+}
+
+.marg-billing-row-group:last-child {
+    border-bottom: none;
+    border-bottom-left-radius: 11px;
+    border-bottom-right-radius: 11px;
+}
+
+.marg-billing-row-group.has-error {
+    background: #fef2f2;
+}
+
+.marg-billing-row {
+    display: grid;
+    grid-template-columns: 2.2fr 0.8fr 1.05fr 0.6fr 0.6fr 0.9fr 0.7fr 0.7fr 0.7fr 1.0fr 38px;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 12px 6px 12px;
+    background: #fef9ef;
+}
+
+.marg-cell-input {
+    width: 100%;
+    padding: 7px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #0f172a;
+    background: #ffffff;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.marg-cell-input:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+}
+
+.marg-cell-input:disabled {
+    background: #f1f5f9;
+    color: #64748b;
+}
+
+.marg-cell-input.text-right {
+    text-align: right;
+}
+
+.marg-cell-input.text-center {
+    text-align: center;
+}
+
+.marg-cell-input.amount-bold {
+    font-weight: 800;
+    color: #0f172a;
+    background: #f0fdf4;
+    border-color: #86efac;
+}
+
+.marg-cell-input.marg-cell-locked {
+    cursor: default;
+    opacity: 1;
+    color: #0f172a;
+}
+
+.marg-cell-input.marg-cell-locked:not(.amount-bold) {
+    background: #f1f5f9;
+}
+
+.marg-billing-subrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding: 6px 12px 10px 12px;
+    background: #f8fafc;
+    font-size: 0.76rem;
+    border-top: 1px dashed #e2e8f0;
+}
+
+.subrow-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.subrow-field label {
+    color: #64748b;
+    font-weight: 700;
+    font-size: 0.72rem;
+}
+
+.subrow-field input,
+.subrow-field select {
+    padding: 4px 7px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    font-size: 0.76rem;
+    background: #ffffff;
+    color: #1e293b;
+}
+
+.marg-gst-summary-pill {
+    display: inline-flex;
+    align-items: center;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #475569;
+}
+
+.marg-grand-total-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+    padding: 8px 16px;
+    border-radius: 10px;
+    font-size: 0.95rem;
+    color: #166534;
+}
+
+.marg-grand-total-pill strong {
+    font-size: 1.15rem;
+    font-weight: 800;
+}
+
+@media (max-width: 1024px) {
+    .marg-billing-table-wrapper {
+        overflow-x: auto;
+    }
+    .marg-billing-header,
+    .marg-billing-row {
+        min-width: 820px;
+    }
+}

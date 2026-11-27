@@ -121,28 +121,44 @@ exports.searchProductsWithStock = async (req, res) => {
         .sort({ Name: 1 })
         .lean();
 
-        const formatted = products.map(p => ({
-            _id: p._id,
-            PID: p.Code || String(p.PID || ''),
-            Code: p.Code,
-            Name: p.Name,
-            Company: p.Company || '',
-            Salt: p.Salt || '',
-            Unit: p.Unit || 'PCS',
-            Pack: p.Pack || 1,
-            totalStock: p.Stock || 0,
-            mrp: p.MRP || 0,
-            rateA: p.Rate || 0,
-            stocks: [
-                {
-                    Batch: p.Batch || 'MAIN',
-                    Expiry: p.Expiry || '',
-                    MRP: p.MRP || 0,
-                    RateA: p.Rate || 0,
-                    Stock: p.Stock || 0
-                }
-            ]
-        }));
+        const formatted = products.map(p => {
+            const remParts = p.Remarks ? String(p.Remarks).split(';') : [];
+            const discount = Number(p.Discount ?? remParts[19] ?? 0) || 0;
+            const sgst = Number(p.SGST ?? remParts[1] ?? 0) || 0;
+            const cgst = Number(p.CGST ?? remParts[14] ?? remParts[1] ?? 0) || 0;
+            const packName = p.PackName || (remParts[18] ? remParts[18].trim() : '') || (p.Pack > 1 ? `1*${p.Pack}` : String(p.Pack || '1'));
+            const packSize = p.Pack > 1 ? p.Pack : (Number(remParts[5]) > 0 ? Number(remParts[5]) : (p.Pack || 1));
+
+            return {
+                _id: p._id,
+                PID: p.Code || String(p.PID || ''),
+                Code: p.Code,
+                Name: p.Name,
+                Company: p.Company || '',
+                Salt: p.Salt || '',
+                Unit: p.Unit || 'PCS',
+                Pack: packSize,
+                packName,
+                discount,
+                sgst,
+                cgst,
+                totalStock: p.Stock || 0,
+                mrp: p.MRP || 0,
+                rateA: p.Rate || 0,
+                stocks: [
+                    {
+                        Batch: p.Batch || 'MAIN',
+                        Expiry: p.Expiry || '',
+                        MRP: p.MRP || 0,
+                        RateA: p.Rate || 0,
+                        Discount: discount,
+                        SGST: sgst,
+                        CGST: cgst,
+                        Stock: p.Stock || 0
+                    }
+                ]
+            };
+        });
 
         res.json({ products: formatted });
     } catch (error) {

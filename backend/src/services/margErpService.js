@@ -142,6 +142,47 @@ class MargErpService {
     }
 
     /**
+     * Deduct MongoDB MargProduct.Stock and push order to MARG ERP once payment is Completed.
+     * Idempotent via margOrderDetails.stockDeducted flag.
+     * @param {Object} order - Mongoose Order document
+     */
+    static async deductMongoStockAndPushToMarg(order) {
+        if (!order || order.paymentDetails?.status !== 'Completed') {
+            return null;
+        }
+
+        const lockedOrder = await Order.findOneAndUpdate(
+            { _id: order._id, 'margOrderDetails.stockDeducted': { $ne: true } },
+            { $set: { 'margOrderDetails.stockDeducted': true } },
+            { new: true }
+        );
+
+        if (lockedOrder) {
+            for (const item of lockedOrder.items || []) {
+                const qty = Number(item.quantity) || 0;
+                if (qty <= 0 || !item.margPID) continue;
+
+                const pidStr = String(item.margPID).trim();
+                const pidNum = Number(pidStr);
+                const filter = !isNaN(pidNum)
+                    ? { $or: [{ Code: pidStr }, { PID: pidNum }] }
+                    : { Code: pidStr };
+
+                const prod = await MargProduct.findOne(filter);
+                if (prod) {
+                    prod.Stock = Math.max(0, (Number(prod.Stock) || 0) - qty);
+                    await prod.save();
+                }
+            }
+        }
+
+        if (order.margOrderDetails?.margStatus !== 'Pushed') {
+            return this.pushOrderToMarg(order);
+        }
+        return null;
+    }
+
+    /**
      * Push confirmed sales order to MARG ERP via InsertOrderDetailB2C
      * @param {Object} order - Populated MongoDB Order document
      * @returns {Promise<Object>} - MARG response with OrderNo

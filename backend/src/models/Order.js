@@ -25,7 +25,10 @@ const orderSchema = new mongoose.Schema({
             enum: ['Packed', 'Shortlisted', 'Received'], 
             default: 'Packed' 
         },
+        margPID: String,
         margPack: Number,
+        sgstPercent: Number,
+        cgstPercent: Number,
         margBatch: String,
         margExpiry: String,
         margBillNo: String
@@ -132,6 +135,7 @@ const orderSchema = new mongoose.Schema({
         billAmount: Number,
         pushedAt: Date,
         lastSyncedAt: Date,
+        stockDeducted: { type: Boolean, default: false },
         error: String
     }
 }, {

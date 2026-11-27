@@ -33,7 +33,15 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             frequency: item.frequency,
             time: item.time,
             foodRelation: item.foodRelation,
-            intakeMethod: item.intakeMethod
+            intakeMethod: item.intakeMethod,
+            margPID: item.margPID ? String(item.margPID) : undefined,
+            margPack: item.margPack,
+            sgstPercent: item.sgstPercent,
+            cgstPercent: item.cgstPercent,
+            margBatch: item.margBatch,
+            margExpiry: item.margExpiry,
+            margBillNo: item.margBillNo,
+            fulfillmentStatus: item.fulfillmentStatus === 'Shortlisted' ? 'Shortlisted' : 'Packed'
         }));
 
         const subtotal = availableItems.reduce((acc, item) => acc + (item.price || 0), 0);
@@ -41,7 +49,7 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         const { getPharmacyConfig } = require('../controllers/settingsController');
         const config = await getPharmacyConfig();
         
-        const gst = subtotal * (config.gstPercent / 100);
+        const gst = 0; // GST is already inclusive in medicine MRP
         const platformFee = subtotal * (config.platformFeePercent / 100);
         
         let deliveryCharge = 0;
@@ -102,10 +110,10 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             await NotificationService.notifyOrderPaidAdmin(newOrder, prescription.user, io);
         }
 
-        // Asynchronously push order to MARG ERP
+        // Payment is Completed: deduct MongoDB stock and push order to MARG ERP
         const MargErpService = require('./margErpService');
-        MargErpService.pushOrderToMarg(newOrder).catch(err => {
-            console.error(`[MARG ERP] Auto-push failed for paid order #${newOrder._id}:`, err?.message || err);
+        MargErpService.deductMongoStockAndPushToMarg(newOrder).catch(err => {
+            console.error(`[MARG ERP] Auto-push/stock failed for paid order #${newOrder._id}:`, err?.message || err);
         });
 
         console.log(`Prescription Order completed. Formal Order ID: ${newOrder._id}`);

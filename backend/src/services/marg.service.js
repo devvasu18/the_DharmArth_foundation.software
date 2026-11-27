@@ -25,8 +25,13 @@ class MargService {
         }
 
         if (status.syncStatus === 'In Progress') {
-            console.log('[MARG] Sync already in progress, skipping...');
-            return { message: 'Sync already in progress' };
+            const staleMs = 15 * 60 * 1000;
+            const lastUpdated = status.updatedAt ? new Date(status.updatedAt).getTime() : 0;
+            if (Date.now() - lastUpdated < staleMs) {
+                console.log('[MARG] Sync already in progress, skipping...');
+                return { message: 'Sync already in progress' };
+            }
+            console.warn('[MARG] Stale "In Progress" lock detected (>15m). Resetting and continuing...');
         }
 
         try {
@@ -61,10 +66,12 @@ class MargService {
             const details = decrypted.Details || decrypted;
             const results = await this.processMasterData(details);
 
-            // Update sync record
+            // Update sync record (MARG returns Index=500000 as end-of-feed sentinel)
             status.lastSyncDatetime = new Date();
-            if (details.Index !== undefined && details.Index !== null) {
+            if (details.Index !== undefined && details.Index !== null && Number(details.Index) !== 500000) {
                 status.lastIndex = Number(details.Index);
+            } else {
+                status.lastIndex = 0;
             }
             status.totalRecords = (status.totalRecords || 0) + results.total;
             status.syncStatus = 'Completed';
@@ -132,6 +139,17 @@ class MargService {
             const itemName = String(p.name || p.Name || '').trim();
             if (!itemCode || !itemName) return null;
 
+            const rawRemarks = String(p.remarks || '').trim();
+            const remParts = rawRemarks ? rawRemarks.split(';') : [];
+            const packName = (remParts[18] || '').trim();
+            const discountPct = Number(remParts[19] || p.Discount || p.Dis1 || 0) || 0;
+            const sgstPct = Number(remParts[1] || 0) || 0;
+            const cgstPct = Number(remParts[14] || remParts[1] || 0) || 0;
+            const convFromRemarks = Number(remParts[5] || 0) || 0;
+            const packConversion = Number(p.Conversion) > 0
+                ? Number(p.Conversion)
+                : (Number(p.Pack) > 0 ? Number(p.Pack) : (convFromRemarks > 0 ? convFromRemarks : 1));
+
             return {
                 updateOne: {
                     filter: { Code: itemCode },
@@ -147,7 +165,12 @@ class MargService {
                             PRate: Number(p.PRate || 0),
                             Batch: String(p.curbatch || p.CurBatch || '').trim(),
                             Expiry: String(p.exp || p.Exp || '').trim(),
-                            Pack: Number(p.Conversion || p.Pack || 1),
+                            Pack: packConversion,
+                            PackName: packName,
+                            Discount: discountPct,
+                            SGST: sgstPct,
+                            CGST: cgstPct,
+                            Remarks: rawRemarks,
                             Salt: String(p.Salt || '').trim(),
                             CatCode: String(p.catcode || p.CatCode || '').trim(),
                             GCode: String(p.gcode || p.GCode || '').trim(),
