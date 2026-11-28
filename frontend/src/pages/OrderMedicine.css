@@ -1347,20 +1347,12 @@
     background: #a0aec0;
 }
 
-/* Fixed Bottom Actions for Step Form */
+/* Step Actions: inline on desktop, fixed bottom bar on mobile */
 .fixed-bottom-actions {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
     width: 100%;
-    background: rgba(255, 255, 255, 0.98);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    padding: 16px 0 0;
+    margin-top: 18px;
     border-top: 1px solid #e2e8f0;
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
-    z-index: 1000;
-    padding: 12px 20px;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -1376,6 +1368,17 @@
 
 @media (max-width: 768px) {
     .fixed-bottom-actions {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        margin-top: 0;
+        background: rgba(255, 255, 255, 0.98);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid #e2e8f0;
+        box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
+        z-index: 1000;
         padding: 10px 16px;
     }
 }

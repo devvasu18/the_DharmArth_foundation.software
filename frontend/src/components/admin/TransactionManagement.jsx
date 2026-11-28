@@ -1075,12 +1075,6 @@ const TransactionManagement = () => {
                                         <strong className="text-right text-[11px] leading-tight max-w-[200px]">{selectedTransaction.address}</strong>
                                     </div>
                                 )}
-                                <div className="breakdown-row">
-                                    <span>Mode</span> 
-                                    <strong>
-                                        {selectedTransaction.paymentMethod === 'wallet' ? 'Wallet Balance' : (selectedTransaction.orderId ? 'One-time' : 'Monthly (AutoPay)')}
-                                    </strong>
-                                </div>
                                 {selectedTransaction.paymentMethod === 'wallet' ? (
                                     <div className="breakdown-row pt-2 border-t border-slate-100 mt-2">
                                         <span className="text-[10px] uppercase font-bold text-teal-600">Payment Source</span> 

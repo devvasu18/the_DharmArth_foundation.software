@@ -3,6 +3,7 @@ import api from '../../services/api';
 import { Check, X, Eye, Package, Truck, Search, User, Phone, Calendar, AlertCircle, Trash2, Plus, Edit2, Lock, Share2, Stethoscope } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import toast from 'react-hot-toast';
+import './AdminOrderMedicine.css';
 import './AdminPrescriptions.css';
 
 const AdminPrescriptions = () => {
@@ -13,7 +14,28 @@ const AdminPrescriptions = () => {
     const [note, setNote] = useState('');
     const [isReadOnly, setIsReadOnly] = useState(false);
     const [imageModalSrc, setImageModalSrc] = useState(null);
-    const defaultItem = { medicineName: '', frequency: '', time: '', foodRelation: '', intakeMethod: '', quantity: 1, price: '', isAvailable: true, margPack: 0, margBatch: '', margExpiry: '', margBillNo: '', batches: [] };
+    const defaultItem = {
+        medicineName: '',
+        frequency: '',
+        time: '',
+        foodRelation: '',
+        intakeMethod: '',
+        quantity: 1,
+        price: '',
+        isAvailable: true,
+        margPack: 1,
+        margPackName: '',
+        strips: 1,
+        looseTabs: 0,
+        mrpPerStrip: '',
+        discountPercent: 0,
+        sgstPercent: 0,
+        cgstPercent: 0,
+        margBatch: '',
+        margExpiry: '',
+        margBillNo: '',
+        batches: []
+    };
     const [verifiedItems, setVerifiedItems] = useState([{ ...defaultItem }]);
     const [errors, setErrors] = useState([]);
     const [searchingIndex, setSearchingIndex] = useState(null);
@@ -105,6 +127,46 @@ const AdminPrescriptions = () => {
         }
     };
 
+    const parsePackSize = (packName, fallbackPack) => {
+        if (Number(fallbackPack) > 1) return Number(fallbackPack);
+        const str = String(packName || '').trim().toUpperCase();
+        if (!str || /(ML|GM|G|KG|L|VIAL|DROP)\b/.test(str)) return 1;
+        const starMatch = str.match(/\*\s*(\d+)/);
+        if (starMatch) return Number(starMatch[1]) || 1;
+        const tabMatch = str.match(/^(\d+)\s*(T|TAB|CAP)/);
+        if (tabMatch) return Number(tabMatch[1]) || 1;
+        return 1;
+    };
+
+    const formatMargExpiry = (exp) => {
+        if (!exp) return '';
+        const str = String(exp).trim();
+        if (/^\d{8}$/.test(str)) {
+            return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)}`;
+        }
+        const d = new Date(str);
+        return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+    };
+
+    const recalculateItemBilling = (itemObj) => {
+        const packSize = parsePackSize(itemObj.margPackName, itemObj.margPack);
+        const strips = Math.max(0, Number(itemObj.strips) || 0);
+        const looseTabs = Math.max(0, Number(itemObj.looseTabs) || 0);
+        const mrp = Math.max(0, Number(itemObj.mrpPerStrip) || 0);
+        const dis = Math.min(100, Math.max(0, Number(itemObj.discountPercent) || 0));
+
+        const totalQty = packSize > 1 ? (strips * packSize + looseTabs) : (strips + looseTabs);
+        const stripEq = packSize > 1 ? (strips + looseTabs / packSize) : (strips + looseTabs);
+        const netAmount = Number((stripEq * mrp * (1 - dis / 100)).toFixed(2));
+
+        return {
+            ...itemObj,
+            margPack: packSize,
+            quantity: totalQty > 0 ? totalQty : 1,
+            price: itemObj.mrpPerStrip === '' ? itemObj.price : netAmount
+        };
+    };
+
     const handleAddItem = () => {
         setVerifiedItems([...verifiedItems, { ...defaultItem }]);
     };
@@ -116,27 +178,36 @@ const AdminPrescriptions = () => {
 
     const handleItemChange = (index, field, value) => {
         const newItems = [...verifiedItems];
-        newItems[index][field] = value;
-        setVerifiedItems(newItems);
-        // Clear error if they start typing
-        if (errors.includes(index)) {
-            setErrors(errors.filter(e => e !== index));
+        let updatedItem = { ...newItems[index], [field]: value };
+
+        if (['strips', 'looseTabs', 'mrpPerStrip', 'discountPercent', 'margPackName'].includes(field)) {
+            if (field === 'margPackName') {
+                updatedItem.margPack = 0;
+            }
+            updatedItem = recalculateItemBilling(updatedItem);
         }
 
         // Handle Medicine Name Search
         if (field === 'medicineName') {
-            newItems[index].margPID = undefined;
-            newItems[index].batches = [];
-            newItems[index].margBatch = '';
-            newItems[index].margExpiry = '';
-            newItems[index].isManualAllowed = false;
+            updatedItem.margPID = undefined;
+            updatedItem.batches = [];
+            updatedItem.margBatch = '';
+            updatedItem.margExpiry = '';
+            updatedItem.isManualAllowed = false;
 
-            if (value.length > 2) {
+            if (value.trim().length >= 2) {
                 searchMargProducts(index, value);
             } else {
                 setSuggestions([]);
                 setSearchingIndex(null);
             }
+        }
+
+        newItems[index] = updatedItem;
+        setVerifiedItems(newItems);
+        // Clear error if they start typing
+        if (errors.includes(index)) {
+            setErrors(errors.filter(e => e !== index));
         }
     };
 
@@ -147,7 +218,7 @@ const AdminPrescriptions = () => {
         
         searchTimeoutRef.current = setTimeout(async () => {
             try {
-                const res = await api.get(`/marg/search-products?search=${query}`);
+                const res = await api.get(`/marg/search-products?search=${encodeURIComponent(query)}`);
                 const products = res.data.products || [];
                 setSuggestions(products);
                 
@@ -177,23 +248,35 @@ const AdminPrescriptions = () => {
 
     const handleSelectProduct = (index, product) => {
         const newItems = [...verifiedItems];
-        newItems[index] = {
+        const firstBatch = product.stocks && product.stocks.length > 0 ? product.stocks[0] : null;
+        const packNameStr = product.packName || (product.Pack > 1 ? `1*${product.Pack} T` : String(product.Pack || '1'));
+        const packSize = parsePackSize(packNameStr, product.Pack);
+        const rawUnitMrp = Number(firstBatch?.MRP || product.mrp || product.rateA || 0);
+        const mrpVal = packSize > 1 ? Number((rawUnitMrp * packSize).toFixed(2)) : rawUnitMrp;
+        const disVal = Number(firstBatch?.Discount ?? product.discount ?? 0);
+        const sgstVal = Number(firstBatch?.SGST ?? product.sgst ?? 0);
+        const cgstVal = Number(firstBatch?.CGST ?? product.cgst ?? 0);
+
+        let selectedItem = {
             ...newItems[index],
             medicineName: product.Name,
-            price: product.mrp || product.rateA || 0,
             fulfillmentStatus: product.totalStock > 0 ? 'In Stock' : 'Shortlisted',
             margPID: product.PID,
-            margPack: product.Pack || 0,
-            batches: product.stocks || []
+            margPack: packSize,
+            margPackName: packNameStr,
+            strips: 1,
+            looseTabs: 0,
+            mrpPerStrip: mrpVal,
+            discountPercent: disVal,
+            sgstPercent: sgstVal,
+            cgstPercent: cgstVal,
+            batches: product.stocks || [],
+            margBatch: firstBatch?.Batch || '',
+            margExpiry: formatMargExpiry(firstBatch?.Expiry)
         };
-        
-        if (product.stocks && product.stocks.length > 0) {
-            newItems[index].margBatch = product.stocks[0].Batch || '';
-            if (product.stocks[0].Expiry) {
-                newItems[index].margExpiry = new Date(product.stocks[0].Expiry).toISOString().split('T')[0] || '';
-            }
-            newItems[index].price = product.stocks[0].MRP || product.stocks[0].RateA || newItems[index].price;
-        }
+
+        selectedItem = recalculateItemBilling(selectedItem);
+        newItems[index] = selectedItem;
 
         setVerifiedItems(newItems);
         setSuggestions([]);
@@ -542,23 +625,37 @@ const AdminPrescriptions = () => {
                                             )}
                                         </div>
                                         
-                                        <div className="medicines-editor">
+                                        <div className="marg-billing-table-wrapper">
+                                            <div className="marg-billing-header">
+                                                <div className="col-product">PRODUCT</div>
+                                                <div className="col-pack">PACK</div>
+                                                <div className="col-batch">BATCH</div>
+                                                <div className="col-stri">STRI</div>
+                                                <div className="col-tab">TAB.</div>
+                                                <div className="col-mrp">M.R.P./S</div>
+                                                <div className="col-dis">DIS1%</div>
+                                                <div className="col-gst">SGST%</div>
+                                                <div className="col-gst">CGST%</div>
+                                                <div className="col-amount">AMOUNT</div>
+                                                <div className="col-action"></div>
+                                            </div>
+
                                             {verifiedItems.map((item, index) => (
-                                                <div key={index} className="medicine-row-premium" style={{flexDirection: 'column', gap: '15px'}}>
-                                                    <div style={{display: 'flex', gap: '10px', width: '100%', alignItems: 'flex-end'}}>
-                                                        <div className="input-group-p name" style={{flex: 1, position: 'relative'}}>
-                                                            <label>Medicine Name</label>
+                                                <div key={index} className={`marg-billing-row-group ${errors.includes(index) ? 'has-error' : ''}`}>
+                                                    <div className="marg-billing-row">
+                                                        <div className="col-product" style={{ position: 'relative' }}>
                                                             <input 
                                                                 type="text" 
                                                                 value={item.medicineName}
                                                                 onChange={(e) => handleItemChange(index, 'medicineName', e.target.value)}
-                                                                placeholder="Search MARG ERP..."
+                                                                placeholder="Search MARG ERP (e.g. dolo)..."
                                                                 disabled={isReadOnly}
                                                                 autoComplete="off"
+                                                                className="marg-cell-input text-left"
                                                                 style={{ borderColor: errors.includes(index) && !item.medicineName ? '#ef4444' : undefined }}
                                                             />
                                                             {searchingIndex === index && (suggestions.length > 0 || isSearching) && (
-                                                                <div className="marg-suggestions-dropdown">
+                                                                <div className="marg-suggestions-dropdown" style={{ minWidth: '380px' }}>
                                                                     {isSearching && <div className="suggestion-loading">Searching MARG...</div>}
                                                                     {suggestions.map((p) => (
                                                                         <div 
@@ -568,7 +665,14 @@ const AdminPrescriptions = () => {
                                                                         >
                                                                             <div className="s-info">
                                                                                 <span className="s-name">{p.Name}</span>
-                                                                                <span className="s-meta">{p.Unit} | {p.Pack} Pack</span>
+                                                                                <span className="s-meta">
+                                                                                    {p.Unit} | {p.packName || `${p.Pack} Pack`}
+                                                                                    {p.discount > 0 && (
+                                                                                        <span style={{ marginLeft: '6px', color: '#059669', fontWeight: '700' }}>
+                                                                                            • {p.discount}% OFF
+                                                                                        </span>
+                                                                                    )}
+                                                                                </span>
                                                                             </div>
                                                                             <div className="s-pricing">
                                                                                 <span className="s-price">₹{p.mrp || p.rateA || 0}</span>
@@ -605,171 +709,39 @@ const AdminPrescriptions = () => {
                                                                 </div>
                                                             )}
                                                         </div>
-                                                        <div className="input-group-p qty" style={{width: '70px', position: 'relative'}}>
-                                                            <label>Qty (Tabs)</label>
-                                                            <input 
-                                                                type="number" 
-                                                                value={item.quantity}
-                                                                onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                                                                onWheel={(e) => e.target.blur()}
-                                                                min="1"
-                                                                disabled={isReadOnly}
-                                                                style={{ borderColor: errors.includes(index) && (!item.quantity) ? '#ef4444' : undefined }}
-                                                            />
-                                                            {item.margPack > 1 && item.quantity > 0 && (
-                                                                <div style={{ position: 'absolute', top: '100%', left: '0', fontSize: '0.65rem', color: '#10b981', whiteSpace: 'nowrap', marginTop: '2px', fontWeight: '600' }}>
-                                                                    {Math.floor(item.quantity / item.margPack)} Strip, {item.quantity % item.margPack} Tab
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                        <div className="input-group-p status" style={{width: '120px'}}>
-                                                            <label>Fulfillment</label>
-                                                            <select 
-                                                                value={item.fulfillmentStatus || 'In Stock'} 
-                                                                onChange={(e) => handleItemChange(index, 'fulfillmentStatus', e.target.value)}
-                                                                disabled={isReadOnly}
-                                                                style={{padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', width: '100%'}}
-                                                            >
-                                                                <option value="In Stock">In Stock (Pack)</option>
-                                                                <option value="Shortlisted">Shortlist (Wait)</option>
-                                                            </select>
-                                                        </div>
-                                                        {item.fulfillmentStatus === 'Shortlisted' && (
-                                                            <div className="input-group-p eta" style={{width: '80px'}}>
-                                                                <label>Days</label>
-                                                                <input 
-                                                                    type="number" 
-                                                                    value={item.estimatedArrivalDays || ''}
-                                                                    onChange={(e) => handleItemChange(index, 'estimatedArrivalDays', e.target.value)}
-                                                                    onWheel={(e) => e.target.blur()}
-                                                                    placeholder="ETA"
-                                                                    min="1"
-                                                                    disabled={isReadOnly}
-                                                                />
-                                                            </div>
-                                                        )}
-                                                        <div className="input-group-p price" style={{width: '90px'}}>
-                                                            <label>Price (₹)</label>
-                                                            <input 
-                                                                type="number" 
-                                                                value={item.price}
-                                                                onChange={(e) => handleItemChange(index, 'price', e.target.value)}
-                                                                onWheel={(e) => e.target.blur()}
-                                                                placeholder="Auto"
-                                                                min="0"
-                                                                disabled={isReadOnly}
-                                                                style={{ borderColor: errors.includes(index) && (item.price === '' || item.price === null || item.price === undefined) ? '#ef4444' : undefined }}
-                                                            />
-                                                        </div>
-                                                        {!isReadOnly && (
-                                                            <button className="btn-remove" style={{padding: '10px'}} onClick={() => handleRemoveItem(index)}>
-                                                                <Trash2 size={16} />
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                    <div style={{display: 'flex', gap: '8px', width: '100%', flexWrap: 'wrap', backgroundColor: '#f8fafc', padding: '10px', borderRadius: '8px', border: errors.includes(index) ? '1px solid #ef4444' : 'none'}}>
-                                                        {/*
-                                                        <div className="input-group-p" style={{flex: 1, minWidth: '120px'}}>
-                                                            <label style={{fontSize: '0.75rem'}}>Frequency</label>
-                                                            <select value={item.frequency || ''} onChange={(e) => handleItemChange(index, 'frequency', e.target.value)} disabled={isReadOnly} style={{padding: '8px', borderRadius: '6px', border: errors.includes(index) && !item.frequency ? '1px solid #ef4444' : '1px solid #cbd5e0', width: '100%'}}>
-                                                                <option value="" disabled>Select...</option>
-                                                                <option value="once a day">Once a day</option>
-                                                                <option value="twice a day">Twice a day</option>
-                                                                <option value="thrice a day">Thrice a day</option>
-                                                                <option value="four times a day">Four times a day</option>
-                                                                <option value="as needed">As needed</option>
-                                                            </select>
-                                                        </div>
-                                                        <div className="input-group-p" style={{flex: 2, minWidth: '220px'}}>
-                                                            <label style={{fontSize: '0.75rem'}}>Time (Multi-select)</label>
-                                                            <div style={{display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '4px'}}>
-                                                                {['morning', 'afternoon', 'evening', 'night'].map(t => {
-                                                                    const isSelected = item.time?.includes(t);
-                                                                    return (
-                                                                        <button 
-                                                                            key={t}
-                                                                            type="button"
-                                                                            disabled={isReadOnly}
-                                                                            onClick={() => {
-                                                                                let maxTimes = 1;
-                                                                                const freq = item.frequency || 'once a day';
-                                                                                if (freq === 'twice a day') maxTimes = 2;
-                                                                                else if (freq === 'thrice a day') maxTimes = 3;
-                                                                                else if (freq === 'four times a day') maxTimes = 4;
-                                                                                else if (freq === 'as needed') maxTimes = 4;
 
-                                                                                let currentTimes = item.time ? item.time.split(',').map(x=>x.trim()).filter(x=>x) : [];
-                                                                                
-                                                                                if (currentTimes.includes(t)) {
-                                                                                    currentTimes = currentTimes.filter(x => x !== t);
-                                                                                } else {
-                                                                                    if (maxTimes === 1) {
-                                                                                        currentTimes = [t]; // Auto-replace for single frequency
-                                                                                    } else if (currentTimes.length < maxTimes) {
-                                                                                        currentTimes.push(t);
-                                                                                    } else {
-                                                                                        currentTimes.shift(); // Deselect oldest
-                                                                                        currentTimes.push(t);
-                                                                                    }
-                                                                                }
-                                                                                handleItemChange(index, 'time', currentTimes.join(', '));
-                                                                            }}
-                                                                            style={{
-                                                                                padding: '4px 8px',
-                                                                                borderRadius: '12px',
-                                                                                border: isSelected ? '1px solid #3b82f6' : (errors.includes(index) && !item.time ? '1px solid #ef4444' : '1px solid #cbd5e0'),
-                                                                                backgroundColor: isSelected ? '#eff6ff' : '#ffffff',
-                                                                                color: isSelected ? '#1d4ed8' : (errors.includes(index) && !item.time ? '#ef4444' : '#64748b'),
-                                                                                fontSize: '0.75rem',
-                                                                                cursor: isReadOnly ? 'not-allowed' : 'pointer',
-                                                                                textTransform: 'capitalize',
-                                                                                fontWeight: isSelected ? '600' : 'normal'
-                                                                            }}
-                                                                        >
-                                                                            {t}
-                                                                        </button>
-                                                                    )
-                                                                })}
-                                                            </div>
+                                                        <div className="col-pack">
+                                                            <input 
+                                                                type="text"
+                                                                value={item.margPackName || ''}
+                                                                disabled
+                                                                tabIndex={-1}
+                                                                placeholder="1*10 T"
+                                                                className="marg-cell-input text-center marg-cell-locked"
+                                                            />
                                                         </div>
-                                                        <div className="input-group-p" style={{flex: 1, minWidth: '120px'}}>
-                                                            <label style={{fontSize: '0.75rem'}}>Food Relation</label>
-                                                            <select value={item.foodRelation || ''} onChange={(e) => handleItemChange(index, 'foodRelation', e.target.value)} disabled={isReadOnly} style={{padding: '8px', borderRadius: '6px', border: errors.includes(index) && !item.foodRelation ? '1px solid #ef4444' : '1px solid #cbd5e0', width: '100%'}}>
-                                                                <option value="" disabled>Select...</option>
-                                                                <option value="before food">Before food</option>
-                                                                <option value="after food">After food</option>
-                                                                <option value="empty stomach">Empty stomach</option>
-                                                                <option value="with food">With food</option>
-                                                            </select>
-                                                        </div>
-                                                        <div className="input-group-p" style={{flex: 1, minWidth: '100px'}}>
-                                                            <label style={{fontSize: '0.75rem'}}>Intake Method</label>
-                                                            <select value={item.intakeMethod || ''} onChange={(e) => handleItemChange(index, 'intakeMethod', e.target.value)} disabled={isReadOnly} style={{padding: '8px', borderRadius: '6px', border: errors.includes(index) && !item.intakeMethod ? '1px solid #ef4444' : '1px solid #cbd5e0', width: '100%'}}>
-                                                                <option value="" disabled>Select...</option>
-                                                                <option value="with water">With water</option>
-                                                                <option value="with milk">With milk</option>
-                                                                <option value="dry">Dry</option>
-                                                                <option value="dissolved in water">Dissolve in water</option>
-                                                            </select>
-                                                        </div>
-                                                        */}
-                                                        <div className="input-group-p" style={{flex: 1, minWidth: '120px'}}>
-                                                            <label style={{fontSize: '0.75rem'}}>Batch</label>
+
+                                                        <div className="col-batch">
                                                             {item.batches && item.batches.length > 0 ? (
                                                                 <select 
                                                                     value={item.margBatch || ''} 
                                                                     onChange={(e) => {
                                                                         const b = item.batches.find(x => x.Batch === e.target.value);
                                                                         handleItemChange(index, 'margBatch', e.target.value);
-                                                                        if (b && b.Expiry) handleItemChange(index, 'margExpiry', new Date(b.Expiry).toISOString().split('T')[0]);
-                                                                        if (b && (b.MRP || b.RateA)) handleItemChange(index, 'price', b.MRP || b.RateA);
+                                                                        if (b && b.Expiry) handleItemChange(index, 'margExpiry', formatMargExpiry(b.Expiry));
+                                                                        if (b && (b.MRP || b.RateA)) {
+                                                                            const pSize = parsePackSize(item.margPackName, item.margPack);
+                                                                            const unitMrp = Number(b.MRP || b.RateA);
+                                                                            handleItemChange(index, 'mrpPerStrip', pSize > 1 ? Number((unitMrp * pSize).toFixed(2)) : unitMrp);
+                                                                        }
+                                                                        if (b && b.Discount !== undefined) handleItemChange(index, 'discountPercent', b.Discount);
                                                                     }} 
-                                                                    disabled={isReadOnly} 
-                                                                    style={{padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e0', width: '100%'}}
+                                                                    disabled={isReadOnly}
+                                                                    className="marg-cell-input"
                                                                 >
                                                                     <option value="">Select...</option>
                                                                     {item.batches.map(b => (
-                                                                        <option key={b.Batch} value={b.Batch}>{b.Batch} (Stk: {b.Stock})</option>
+                                                                        <option key={b.Batch} value={b.Batch}>{b.Batch} ({b.Stock})</option>
                                                                     ))}
                                                                 </select>
                                                             ) : (
@@ -777,42 +749,199 @@ const AdminPrescriptions = () => {
                                                                     type="text" 
                                                                     value={item.margBatch || ''} 
                                                                     onChange={(e) => handleItemChange(index, 'margBatch', e.target.value)} 
-                                                                    disabled={isReadOnly || (!item.isManualAllowed)} 
-                                                                    style={{padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e0', width: '100%', backgroundColor: (isReadOnly || (!item.isManualAllowed)) ? '#f1f5f9' : '#ffffff'}} 
-                                                                    placeholder={(!item.isManualAllowed && !item.margPID) ? "Search MARG first..." : "Batch No"}
+                                                                    disabled={isReadOnly || (!item.isManualAllowed && !item.margPID)} 
+                                                                    className="marg-cell-input text-center"
+                                                                    placeholder="Batch"
                                                                 />
                                                             )}
                                                         </div>
-                                                        <div className="input-group-p" style={{flex: 1, minWidth: '120px'}}>
-                                                            <label style={{fontSize: '0.75rem'}}>Expiry</label>
+
+                                                        <div className="col-stri">
+                                                            <input 
+                                                                type="number"
+                                                                value={item.strips ?? 1}
+                                                                onChange={(e) => handleItemChange(index, 'strips', e.target.value)}
+                                                                onWheel={(e) => e.target.blur()}
+                                                                min="0"
+                                                                disabled={isReadOnly}
+                                                                className="marg-cell-input text-right"
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-tab">
+                                                            <input 
+                                                                type="number"
+                                                                value={item.margPack > 1 ? (item.looseTabs ?? 0) : 0}
+                                                                onChange={(e) => handleItemChange(index, 'looseTabs', e.target.value)}
+                                                                onWheel={(e) => e.target.blur()}
+                                                                min="0"
+                                                                disabled={isReadOnly || item.margPack <= 1}
+                                                                tabIndex={item.margPack <= 1 ? -1 : undefined}
+                                                                className={`marg-cell-input text-right ${item.margPack <= 1 ? 'marg-cell-locked' : ''}`}
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-mrp">
+                                                            <input 
+                                                                type="number"
+                                                                step="0.01"
+                                                                value={item.mrpPerStrip ?? ''}
+                                                                disabled
+                                                                tabIndex={-1}
+                                                                placeholder="0.00"
+                                                                className="marg-cell-input text-right marg-cell-locked"
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-dis">
+                                                            <input 
+                                                                type="number"
+                                                                step="0.01"
+                                                                value={item.discountPercent ?? 0}
+                                                                onChange={(e) => handleItemChange(index, 'discountPercent', e.target.value)}
+                                                                onWheel={(e) => e.target.blur()}
+                                                                placeholder="0.00"
+                                                                min="0"
+                                                                max="100"
+                                                                disabled={isReadOnly}
+                                                                className="marg-cell-input text-right"
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-gst">
+                                                            <input 
+                                                                type="number"
+                                                                step="0.01"
+                                                                value={item.sgstPercent ?? 0}
+                                                                disabled
+                                                                tabIndex={-1}
+                                                                className="marg-cell-input text-right marg-cell-locked"
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-gst">
+                                                            <input 
+                                                                type="number"
+                                                                step="0.01"
+                                                                value={item.cgstPercent ?? 0}
+                                                                disabled
+                                                                tabIndex={-1}
+                                                                className="marg-cell-input text-right marg-cell-locked"
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-amount">
+                                                            <input 
+                                                                type="number"
+                                                                step="0.01"
+                                                                value={item.price}
+                                                                disabled
+                                                                tabIndex={-1}
+                                                                placeholder="0.00"
+                                                                className="marg-cell-input text-right amount-bold marg-cell-locked"
+                                                                style={{ borderColor: errors.includes(index) && (item.price === '' || item.price === null || item.price === undefined) ? '#ef4444' : undefined }}
+                                                            />
+                                                        </div>
+
+                                                        <div className="col-action">
+                                                            {!isReadOnly && verifiedItems.length > 1 && (
+                                                                <button type="button" className="btn-remove" style={{ padding: '7px' }} onClick={() => handleRemoveItem(index)}>
+                                                                    <Trash2 size={15} />
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="marg-billing-subrow">
+                                                        <div className="subrow-field">
+                                                            <label>Fulfillment:</label>
+                                                            <select 
+                                                                value={item.fulfillmentStatus || 'In Stock'} 
+                                                                onChange={(e) => handleItemChange(index, 'fulfillmentStatus', e.target.value)}
+                                                                disabled={isReadOnly}
+                                                            >
+                                                                <option value="In Stock">In Stock (Pack)</option>
+                                                                <option value="Shortlisted">Shortlist (Wait)</option>
+                                                            </select>
+                                                        </div>
+                                                        {item.fulfillmentStatus === 'Shortlisted' && (
+                                                            <div className="subrow-field">
+                                                                <label>ETA (Days):</label>
+                                                                <input 
+                                                                    type="number"
+                                                                    value={item.estimatedArrivalDays || ''}
+                                                                    onChange={(e) => handleItemChange(index, 'estimatedArrivalDays', e.target.value)}
+                                                                    onWheel={(e) => e.target.blur()}
+                                                                    placeholder="Days"
+                                                                    min="1"
+                                                                    disabled={isReadOnly}
+                                                                    style={{ width: '65px' }}
+                                                                />
+                                                            </div>
+                                                        )}
+                                                        <div className="subrow-field">
+                                                            <label>Expiry:</label>
                                                             <input 
                                                                 type="month" 
                                                                 value={item.margExpiry ? item.margExpiry.substring(0, 7) : ''} 
-                                                                onChange={(e) => handleItemChange(index, 'margExpiry', e.target.value)} 
-                                                                disabled={isReadOnly || (!item.isManualAllowed && !item.margPID)} 
-                                                                style={{padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e0', width: '100%', backgroundColor: (isReadOnly || (!item.isManualAllowed && !item.margPID)) ? '#f1f5f9' : '#ffffff'}}
+                                                                disabled
+                                                                tabIndex={-1}
+                                                                style={{ backgroundColor: '#f1f5f9', color: '#0f172a', cursor: 'default' }}
                                                             />
                                                         </div>
-                                                        <div className="input-group-p" style={{flex: 1, minWidth: '100px'}}>
-                                                            <label style={{fontSize: '0.75rem'}}>Bill No (VCN)</label>
+                                                        <div className="subrow-field">
+                                                            <label>Bill No (VCN):</label>
                                                             <input 
                                                                 type="text" 
                                                                 value={item.margBillNo || ''} 
                                                                 onChange={(e) => handleItemChange(index, 'margBillNo', e.target.value)} 
                                                                 disabled={isReadOnly || (!item.isManualAllowed)} 
-                                                                style={{padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e0', width: '100%', backgroundColor: (isReadOnly || (!item.isManualAllowed)) ? '#f1f5f9' : '#ffffff'}} 
-                                                                placeholder={(!item.isManualAllowed && !item.margPID) ? "Search MARG first..." : "Auto/Man"}
+                                                                placeholder={(!item.isManualAllowed && !item.margPID) ? "Auto" : "Bill No"}
+                                                                style={{ width: '95px' }}
                                                             />
+                                                        </div>
+                                                        <div className="subrow-field" style={{ marginLeft: 'auto', color: '#475569', fontWeight: '600' }}>
+                                                            Total Qty: {item.quantity || 0} {item.margPack > 1 ? 'Tabs' : 'Units'}
                                                         </div>
                                                     </div>
                                                 </div>
-
                                             ))}
-                                            {!isReadOnly && (
-                                                <button className="btn-add-p" onClick={handleAddItem}>
+                                        </div>
+
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '14px', flexWrap: 'wrap', gap: '12px' }}>
+                                            {!isReadOnly ? (
+                                                <button type="button" className="btn-add-p" onClick={handleAddItem}>
                                                     <Plus size={16} /> Add another item
                                                 </button>
-                                            )}
+                                            ) : <div />}
+                                            {(() => {
+                                                const totals = verifiedItems.reduce((acc, it) => {
+                                                    const amt = Number(it.price) || 0;
+                                                    const sgstR = Number(it.sgstPercent) || 0;
+                                                    const cgstR = Number(it.cgstPercent) || 0;
+                                                    const totalGstR = sgstR + cgstR;
+                                                    acc.amount += amt;
+                                                    if (totalGstR > 0 && amt > 0) {
+                                                        const taxable = amt / (1 + totalGstR / 100);
+                                                        acc.sgst += taxable * (sgstR / 100);
+                                                        acc.cgst += taxable * (cgstR / 100);
+                                                    }
+                                                    return acc;
+                                                }, { amount: 0, sgst: 0, cgst: 0 });
+                                                return (
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                                        {(totals.sgst > 0 || totals.cgst > 0) && (
+                                                            <div className="marg-gst-summary-pill">
+                                                                Incl. SGST: ₹{totals.sgst.toFixed(2)} + CGST: ₹{totals.cgst.toFixed(2)}
+                                                            </div>
+                                                        )}
+                                                        <div className="marg-grand-total-pill">
+                                                            <span>Total Amount:</span>
+                                                            <strong>₹{totals.amount.toFixed(2)}</strong>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
                                     </section>
 

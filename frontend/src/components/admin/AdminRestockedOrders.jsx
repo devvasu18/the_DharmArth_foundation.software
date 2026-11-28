@@ -56,16 +56,27 @@ const AdminRestockedOrders = () => {
 
     const handleRefundAdvance = async () => {
         if (!selectedOrder) return;
-        if (!window.confirm(`Refund advance token ₹${selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0} back to patient's wallet?`)) return;
+        const shortlisted = (selectedOrder.items || []).filter(i => i.fulfillmentStatus === 'Shortlisted');
+        const inStock = (selectedOrder.items || []).filter(i => i.fulfillmentStatus !== 'Shortlisted' && i.fulfillmentStatus !== 'Cancelled');
+        const isPartial = inStock.length > 0 && shortlisted.length > 0;
+        const estRefund = isPartial
+            ? Math.min(selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0, Number((shortlisted.reduce((s, i) => s + (Number(i.price) || 0), 0) * 0.5).toFixed(2)))
+            : (selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0);
+
+        const confirmMsg = isPartial
+            ? `Refund ₹${estRefund} (50% advance for ${shortlisted.length} unavailable item(s)) directly to customer's UPI/Card/Bank via Razorpay and pack the ${inStock.length} in-stock item(s)?`
+            : `Refund full advance ₹${estRefund} directly to customer's UPI/Card/Bank via Razorpay and cancel this order?`;
+
+        if (!window.confirm(confirmMsg)) return;
         setSubmitting(true);
         try {
             const res = await api.post(`/orders/${selectedOrder._id}/refund-advance`);
-            toast.success(res.data.message || 'Advance amount refunded successfully');
+            toast.success(res.data.message || 'Refund processed successfully');
             setSelectedOrder(null);
             fetchRestockedOrders();
         } catch (error) {
             console.error(error);
-            toast.error('Failed to process advance refund');
+            toast.error(error.response?.data?.message || 'Failed to process advance refund');
         } finally {
             setSubmitting(false);
         }
@@ -212,7 +223,7 @@ const AdminRestockedOrders = () => {
                                 disabled={submitting}
                                 onClick={handleRefundAdvance}
                             >
-                                <RotateCcw size={15} /> 1-Click Advance Refund to Wallet (SLA Limit Exceeded)
+                                <RotateCcw size={15} /> Refund Unavailable Item(s) via Razorpay & Notify Customer
                             </button>
                         </div>
                     )}

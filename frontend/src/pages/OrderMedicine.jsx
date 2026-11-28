@@ -23,13 +23,55 @@ const VerifiedItemRow = ({ item }) => {
     const [showDosage, setShowDosage] = useState(false);
     const hasDosage = item.time || item.frequency || item.foodRelation || item.intakeMethod || item.dosage;
 
+    const finalPrice = Number(item.price) || 0;
+    const disPct = Number(item.discountPercent) || 0;
+    const mrpTotal = disPct > 0 && disPct < 100 ? Number((finalPrice / (1 - disPct / 100)).toFixed(2)) : 0;
+    const savings = mrpTotal > finalPrice ? Number((mrpTotal - finalPrice).toFixed(2)) : 0;
+    const sgst = Number(item.sgstPercent) || 0;
+    const cgst = Number(item.cgstPercent) || 0;
+    const packSize = Number(item.margPack) || 1;
+    const strips = Number(item.strips) || 0;
+    const looseTabs = Number(item.looseTabs) || 0;
+    const qtyText = packSize > 1 && (strips > 0 || looseTabs > 0)
+        ? [strips > 0 ? `${strips} Strip` : '', looseTabs > 0 ? `${looseTabs} Tab` : ''].filter(Boolean).join(' + ')
+        : `${t('pharmacy.unit')}: ${item.quantity || 1}`;
+
     return (
         <div style={{ marginBottom: '15px', borderBottom: '2px solid #cbd5e0', paddingBottom: '10px' }}>
-            <div className="item-row" style={{ borderBottom: 'none', padding: 0, marginBottom: '8px' }}>
-                <div className="item-name" style={{ fontWeight: '600', color: '#2d3748', fontSize: '1.1rem' }}>
-                    {item.medicineName} ({t('pharmacy.unit')}: {item.quantity || 1})
+            <div className="item-row" style={{ borderBottom: 'none', padding: 0, marginBottom: '6px', alignItems: 'flex-start' }}>
+                <div style={{ flex: 1, paddingRight: '10px' }}>
+                    <div className="item-name" style={{ fontWeight: '600', color: '#2d3748', fontSize: '1.05rem' }}>
+                        {item.medicineName}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px', fontSize: '12px', color: '#4a5568' }}>
+                        {item.margPackName && (
+                            <span style={{ background: '#edf2f7', padding: '2px 7px', borderRadius: '4px', fontWeight: '600' }}>
+                                Pack: {item.margPackName}
+                            </span>
+                        )}
+                        <span style={{ background: '#edf2f7', padding: '2px 7px', borderRadius: '4px', fontWeight: '600' }}>
+                            {qtyText}
+                        </span>
+                        {disPct > 0 && (
+                            <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 7px', borderRadius: '4px', fontWeight: '700' }}>
+                                {disPct}% OFF{savings > 0 ? ` (Save ₹${savings.toFixed(2)})` : ''}
+                            </span>
+                        )}
+                        {(sgst > 0 || cgst > 0) && (
+                            <span style={{ color: '#64748b', padding: '2px 4px' }}>
+                                Incl. SGST {sgst}% + CGST {cgst}%
+                            </span>
+                        )}
+                    </div>
                 </div>
-                <div className="item-price" style={{ fontWeight: 'bold' }}>₹{Number(item.price || 0).toFixed(2)}</div>
+                <div style={{ textAlign: 'right' }}>
+                    {mrpTotal > finalPrice && (
+                        <div style={{ fontSize: '12px', color: '#94a3b8', textDecoration: 'line-through' }}>
+                            ₹{mrpTotal.toFixed(2)}
+                        </div>
+                    )}
+                    <div className="item-price" style={{ fontWeight: 'bold' }}>₹{finalPrice.toFixed(2)}</div>
+                </div>
             </div>
             {hasDosage ? (
                 <div style={{ marginTop: '0px' }}>
@@ -1045,8 +1087,40 @@ const OrderMedicine = () => {
         setCheckoutModalOpen(true);
     };
 
-    const calculateTotal = (items) => {
+    const calculateSubtotal = (items) => {
         return (items || []).filter(i => i.isAvailable).reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+    };
+
+    const calculatePlatformFee = (subtotal) => {
+        if (!pharmacyConfig) return 0;
+        return subtotal * ((pharmacyConfig.platformFeePercent || 0) / 100);
+    };
+
+    const calculateDeliveryCharge = (subtotal) => {
+        if (!pharmacyConfig) return 0;
+        if (pharmacyConfig.deliveryChargeType === 'flat') {
+            return Number(pharmacyConfig.flatDeliveryCharge) || 0;
+        }
+        if (subtotal < (pharmacyConfig.percentDeliveryThreshold || 0)) {
+            return subtotal * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
+        }
+        return subtotal * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
+    };
+
+    const calculateTotal = (items) => {
+        const subtotal = calculateSubtotal(items);
+        return subtotal + calculatePlatformFee(subtotal) + calculateDeliveryCharge(subtotal);
+    };
+
+    const loadRazorpay = () => {
+        if (window.Razorpay) return Promise.resolve(true);
+        return new Promise((resolve) => {
+            const script = document.createElement('script');
+            script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+            script.onload = () => resolve(true);
+            script.onerror = () => resolve(false);
+            document.body.appendChild(script);
+        });
     };
 
     const handleCheckoutSubmit = async (e) => {
@@ -1066,6 +1140,78 @@ const OrderMedicine = () => {
         setCheckoutLoading(true);
         setCheckoutError(null);
         try {
+            const total = calculateTotal(selectedPrescription.verifiedItems);
+
+            if (paymentMethod === 'Online') {
+                const { data: rzpOrder } = await api.post('/payment/create-order', {
+                    amount: total,
+                    prescriptionId: selectedPrescription._id,
+                    type: 'prescription',
+                    userId: user?._id || selectedPrescription.user?._id || selectedPrescription.user,
+                    email: user?.email || 'guest@dharmarth.org',
+                    contact: shippingDetails.phone || user?.mobile,
+                    shippingAddress: shippingDetails
+                });
+
+                const isLoaded = await loadRazorpay();
+                if (!isLoaded) {
+                    setCheckoutError('Razorpay SDK failed to load. Please check your internet connection.');
+                    setCheckoutLoading(false);
+                    return;
+                }
+
+                const options = {
+                    key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+                    amount: rzpOrder.amount,
+                    currency: rzpOrder.currency,
+                    name: 'The Dharmarth Medical Foundation',
+                    description: `Medicine Order for ${user?.name || 'Patient'}`,
+                    order_id: rzpOrder.order_id,
+                    handler: async (response) => {
+                        try {
+                            setCheckoutLoading(true);
+                            const { data: verifyData } = await api.post('/payment/verify-payment', {
+                                razorpay_order_id: response.razorpay_order_id,
+                                razorpay_payment_id: response.razorpay_payment_id,
+                                razorpay_signature: response.razorpay_signature
+                            });
+
+                            if (verifyData.success) {
+                                toast.success('Payment Successful!');
+                                setCheckoutSuccess(true);
+                                fetchOrders();
+                                setTimeout(() => {
+                                    setCheckoutModalOpen(false);
+                                    fetchHistory();
+                                    setHistoryTab('orders');
+                                }, 2000);
+                            } else {
+                                setCheckoutError('Payment verification failed.');
+                            }
+                        } catch (err) {
+                            setCheckoutError(err.response?.data?.message || 'Error verifying payment.');
+                        } finally {
+                            setCheckoutLoading(false);
+                        }
+                    },
+                    prefill: {
+                        name: user?.name || '',
+                        email: user?.email || '',
+                        contact: shippingDetails.phone || user?.mobile || ''
+                    },
+                    theme: { color: '#00bfa5' },
+                    modal: {
+                        ondismiss: () => {
+                            setCheckoutLoading(false);
+                        }
+                    }
+                };
+
+                const rzp = new window.Razorpay(options);
+                rzp.open();
+                return;
+            }
+
             await api.post(`/prescriptions/${selectedPrescription._id}/approve`, {
                 shippingAddress: shippingDetails,
                 paymentMethod
@@ -1080,7 +1226,9 @@ const OrderMedicine = () => {
         } catch (err) {
             setCheckoutError(err.response?.data?.message || t('pharmacy.checkoutFailed'));
         } finally {
-            setCheckoutLoading(false);
+            if (paymentMethod !== 'Online') {
+                setCheckoutLoading(false);
+            }
         }
     };
 
@@ -2495,10 +2643,34 @@ const OrderMedicine = () => {
                             {selectedPrescription.verifiedItems.filter(i => i.isAvailable).map((item, idx) => (
                                 <VerifiedItemRow key={idx} item={item} />
                             ))}
-                            <div className="checkout-total">
-                                <span>{t('pharmacy.grandTotal')}</span>
-                                <span>₹{(Number(calculateTotal(selectedPrescription.verifiedItems)) || 0).toFixed(2)}</span>
-                            </div>
+                            {(() => {
+                                const sub = calculateSubtotal(selectedPrescription.verifiedItems);
+                                const pFee = calculatePlatformFee(sub);
+                                const dFee = calculateDeliveryCharge(sub);
+                                const grandTotal = sub + pFee + dFee;
+                                return (
+                                    <div style={{ marginTop: '12px', borderTop: '1px dashed #cbd5e0', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
+                                            <span>Subtotal</span>
+                                            <span>₹{sub.toFixed(2)}</span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
+                                            <span>Platform Fee ({pharmacyConfig?.platformFeePercent || 0}%)</span>
+                                            <span>₹{pFee.toFixed(2)}</span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
+                                            <span>Delivery Fee</span>
+                                            <span style={{ color: dFee === 0 ? '#16a34a' : undefined, fontWeight: dFee === 0 ? '700' : undefined }}>
+                                                {dFee === 0 ? 'FREE' : `₹${dFee.toFixed(2)}`}
+                                            </span>
+                                        </div>
+                                        <div className="checkout-total" style={{ marginTop: '4px', paddingTop: '8px', borderTop: '1px solid #e2e8f0' }}>
+                                            <span>{t('pharmacy.grandTotal')}</span>
+                                            <span>₹{grandTotal.toFixed(2)}</span>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
                         </div>
                         {checkoutSuccess ? (
                             <div className="checkout-alert alert-success">

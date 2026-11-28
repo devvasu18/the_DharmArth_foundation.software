@@ -22,11 +22,16 @@ const orderSchema = new mongoose.Schema({
         intakeMethod: String,
         fulfillmentStatus: { 
             type: String, 
-            enum: ['Packed', 'Shortlisted', 'Received'], 
+            enum: ['Packed', 'Shortlisted', 'Received', 'Cancelled'], 
             default: 'Packed' 
         },
         margPID: String,
         margPack: Number,
+        margPackName: String,
+        strips: Number,
+        looseTabs: Number,
+        mrpPerStrip: Number,
+        discountPercent: Number,
         sgstPercent: Number,
         cgstPercent: Number,
         margBatch: String,
@@ -61,6 +66,7 @@ const orderSchema = new mongoose.Schema({
         revisedTotalOnArrival: Number,
         balanceDue: { type: Number, default: 0 },
         restockedAt: Date,
+        restockedNotifiedAt: Date,
         refundStatus: { type: String, enum: ['None', 'Eligible', 'Processed'], default: 'None' }
     },
     doctorConsultation: {

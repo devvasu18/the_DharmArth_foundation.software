@@ -33,10 +33,85 @@ const SharedTracker = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [imageModalSrc, setImageModalSrc] = useState(null);
+    const [payingBalance, setPayingBalance] = useState(false);
 
     useEffect(() => {
         fetchOrder();
     }, [orderId]);
+
+    const loadRazorpay = () => {
+        if (window.Razorpay) return Promise.resolve(true);
+        return new Promise((resolve) => {
+            const script = document.createElement('script');
+            script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+            script.onload = () => resolve(true);
+            script.onerror = () => resolve(false);
+            document.body.appendChild(script);
+        });
+    };
+
+    const handlePayPendingBalance = async () => {
+        if (!order || !order.advancePaymentDetails?.balanceDue) return;
+        setPayingBalance(true);
+        try {
+            const { data: rzpOrder } = await api.post('/payment/create-order', {
+                amount: order.advancePaymentDetails.balanceDue,
+                orderId: order._id,
+                type: 'order_balance',
+                userId: order.user?._id || order.user,
+                email: order.user?.email || 'guest@dharmarth.org',
+                contact: order.shippingAddress?.phone || order.user?.mobile
+            });
+
+            const isLoaded = await loadRazorpay();
+            if (!isLoaded) {
+                alert('Razorpay SDK failed to load. Please check your internet connection.');
+                setPayingBalance(false);
+                return;
+            }
+
+            const options = {
+                key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+                amount: rzpOrder.amount,
+                currency: rzpOrder.currency,
+                name: 'The Dharmarth Medical Foundation',
+                description: `Pending Balance for Order #${order._id.slice(-6).toUpperCase()}`,
+                order_id: rzpOrder.order_id,
+                handler: async (response) => {
+                    try {
+                        const { data: verifyData } = await api.post('/payment/verify-payment', {
+                            razorpay_order_id: response.razorpay_order_id,
+                            razorpay_payment_id: response.razorpay_payment_id,
+                            razorpay_signature: response.razorpay_signature
+                        });
+                        if (verifyData.success) {
+                            await fetchOrder();
+                        } else {
+                            alert('Payment verification failed.');
+                        }
+                    } catch (err) {
+                        alert('Error verifying payment.');
+                    } finally {
+                        setPayingBalance(false);
+                    }
+                },
+                prefill: {
+                    name: order.user?.name || '',
+                    contact: order.shippingAddress?.phone || order.user?.mobile || ''
+                },
+                theme: { color: '#00bfa5' },
+                modal: {
+                    ondismiss: () => setPayingBalance(false)
+                }
+            };
+
+            const rzp = new window.Razorpay(options);
+            rzp.open();
+        } catch (err) {
+            alert(err.response?.data?.message || 'Failed to initiate balance payment');
+            setPayingBalance(false);
+        }
+    };
 
     const fetchOrder = async () => {
         try {
@@ -242,16 +317,49 @@ const SharedTracker = () => {
 
                                     <div style={{ borderTop: '1px dashed #e2e8f0', margin: '15px 0', paddingTop: '15px' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                                            <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: '600' }}>Items Total</span>
+                                            <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: '600' }}>Order Total</span>
                                             <span style={{ fontSize: '13px', color: '#475569', fontWeight: '700' }}>₹{order.totalAmount.toFixed(2)}</span>
                                         </div>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>
-                                            <span style={{ fontSize: '15px', color: '#1e293b', fontWeight: '800' }}>Amount Paid</span>
-                                            <div style={{ textAlign: 'right' }}>
-                                                <div style={{ fontSize: '22px', color: '#16a34a', fontWeight: '900', lineHeight: '1' }}>₹{order.totalAmount.toFixed(2)}</div>
-                                                <div style={{ fontSize: '10px', color: '#16a34a', fontWeight: '700', textTransform: 'uppercase', marginTop: '4px' }}>✓ Transaction Success</div>
+                                        {order.advancePaymentDetails?.isAdvanceOrder && (
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                                                <span style={{ fontSize: '13px', color: '#64748b', fontWeight: '600' }}>Advance Paid</span>
+                                                <span style={{ fontSize: '13px', color: '#16a34a', fontWeight: '700' }}>₹{(order.advancePaymentDetails.advanceAmountPaid || 0).toFixed(2)}</span>
                                             </div>
-                                        </div>
+                                        )}
+                                        {order.advancePaymentDetails?.isAdvanceOrder && (order.advancePaymentDetails.balanceDue || 0) > 0 ? (
+                                            <div style={{ marginTop: '12px', padding: '14px', borderRadius: '14px', background: '#fffbeb', border: '1px solid #fcd34d' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                                                    <span style={{ fontSize: '14px', color: '#92400e', fontWeight: '800' }}>Pending Balance Due</span>
+                                                    <span style={{ fontSize: '20px', color: '#b45309', fontWeight: '900' }}>₹{order.advancePaymentDetails.balanceDue.toFixed(2)}</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={handlePayPendingBalance}
+                                                    disabled={payingBalance}
+                                                    style={{
+                                                        width: '100%',
+                                                        padding: '12px',
+                                                        borderRadius: '10px',
+                                                        border: 'none',
+                                                        background: '#d97706',
+                                                        color: '#fff',
+                                                        fontWeight: '800',
+                                                        fontSize: '14px',
+                                                        cursor: payingBalance ? 'not-allowed' : 'pointer'
+                                                    }}
+                                                >
+                                                    {payingBalance ? 'Opening Payment...' : `Pay Pending ₹${order.advancePaymentDetails.balanceDue.toFixed(2)} Now`}
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>
+                                                <span style={{ fontSize: '15px', color: '#1e293b', fontWeight: '800' }}>Amount Paid</span>
+                                                <div style={{ textAlign: 'right' }}>
+                                                    <div style={{ fontSize: '22px', color: '#16a34a', fontWeight: '900', lineHeight: '1' }}>₹{order.totalAmount.toFixed(2)}</div>
+                                                    <div style={{ fontSize: '10px', color: '#16a34a', fontWeight: '700', textTransform: 'uppercase', marginTop: '4px' }}>✓ Transaction Success</div>
+                                                </div>
+                                            </div>
+                                        )}
 
                                         <button
                                             onClick={() => window.open(`${API_BASE_URL}/api/orders/public/${order._id}/invoice`, '_blank')}

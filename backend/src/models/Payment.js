@@ -50,9 +50,14 @@ const paymentSchema = new mongoose.Schema({
         ref: 'Prescription',
         required: false
     },
+    orderId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Order',
+        required: false
+    },
     type: {
         type: String,
-        enum: ['donation', 'prescription'],
+        enum: ['donation', 'prescription', 'order_balance'],
         default: 'donation'
     }
 }, {

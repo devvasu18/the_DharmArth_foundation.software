@@ -141,13 +141,33 @@ class MargErpService {
         return alternative ? alternative.name : "No alternative in stock";
     }
 
+    static async deductStockForItems(items = []) {
+        for (const item of items) {
+            const qty = Number(item.quantity) || 0;
+            if (qty <= 0 || !item.margPID) continue;
+
+            const pidStr = String(item.margPID).trim();
+            const pidNum = Number(pidStr);
+            const filter = !isNaN(pidNum)
+                ? { $or: [{ Code: pidStr }, { PID: pidNum }] }
+                : { Code: pidStr };
+
+            const prod = await MargProduct.findOne(filter);
+            if (prod) {
+                prod.Stock = Math.max(0, (Number(prod.Stock) || 0) - qty);
+                await prod.save();
+            }
+        }
+    }
+
     /**
-     * Deduct MongoDB MargProduct.Stock and push order to MARG ERP once payment is Completed.
+     * Deduct MongoDB MargProduct.Stock and push order to MARG ERP once payment is received.
      * Idempotent via margOrderDetails.stockDeducted flag.
      * @param {Object} order - Mongoose Order document
      */
     static async deductMongoStockAndPushToMarg(order) {
-        if (!order || order.paymentDetails?.status !== 'Completed') {
+        const payStatus = order?.paymentDetails?.status;
+        if (!order || (payStatus !== 'Completed' && payStatus !== 'Partially Paid')) {
             return null;
         }
 
@@ -158,22 +178,8 @@ class MargErpService {
         );
 
         if (lockedOrder) {
-            for (const item of lockedOrder.items || []) {
-                const qty = Number(item.quantity) || 0;
-                if (qty <= 0 || !item.margPID) continue;
-
-                const pidStr = String(item.margPID).trim();
-                const pidNum = Number(pidStr);
-                const filter = !isNaN(pidNum)
-                    ? { $or: [{ Code: pidStr }, { PID: pidNum }] }
-                    : { Code: pidStr };
-
-                const prod = await MargProduct.findOne(filter);
-                if (prod) {
-                    prod.Stock = Math.max(0, (Number(prod.Stock) || 0) - qty);
-                    await prod.save();
-                }
-            }
+            const inStockItems = (lockedOrder.items || []).filter(i => i.fulfillmentStatus !== 'Shortlisted');
+            await this.deductStockForItems(inStockItems);
         }
 
         if (order.margOrderDetails?.margStatus !== 'Pushed') {

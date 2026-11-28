@@ -60,7 +60,9 @@ const Navbar = () => {
                                     </div>
                                     <div className="notif-body">
                                         <p>{notif.message}</p>
-                                        <span className="notif-time">{new Date(notif.createdAt).toLocaleDateString()}</span>
+                                        <span className="notif-time">
+                                            {new Date(notif.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                        </span>
                                     </div>
                                 </div>
                             ))

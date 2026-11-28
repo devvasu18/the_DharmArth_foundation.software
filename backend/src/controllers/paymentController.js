@@ -17,54 +17,71 @@ const generateTransactionId = () => {
  */
 exports.createOrder = async (req, res) => {
     try {
-        const { amount: frontendAmount, currency = 'INR', userId, email, contact, prescriptionId, type = 'donation', shippingAddress } = req.body;
+        const { amount: frontendAmount, currency = 'INR', userId, email, contact, prescriptionId, orderId: balanceOrderId, type = 'donation', shippingAddress } = req.body;
 
-        if (!frontendAmount || (!userId && type === 'donation')) {
+        if (!frontendAmount && type === 'donation') {
+            return res.status(400).json({ success: false, message: 'Amount and userId are required' });
+        }
+        if (type === 'donation' && !userId) {
             return res.status(400).json({ success: false, message: 'Amount and userId are required' });
         }
 
-        let amount = frontendAmount;
+        let amount = Number(frontendAmount) || 0;
 
-        // Security: Recalculate amount if it's a prescription order
+        // Security: Recalculate amount if it's a prescription order (100% In Stock + 50% Advance for Shortlisted)
         if (type === 'prescription' && prescriptionId) {
             const Prescription = require('../models/Prescription');
             const prescription = await Prescription.findById(prescriptionId);
             if (!prescription) {
                 return res.status(404).json({ success: false, message: 'Prescription not found' });
             }
-            
-            const subtotal = prescription.verifiedItems
-                .filter(item => item.isAvailable)
-                .reduce((acc, item) => acc + (item.price || 0), 0);
-            
+
+            const inStockSubtotal = prescription.verifiedItems
+                .filter(item => item.fulfillmentStatus !== 'Shortlisted' && (item.isAvailable !== false || Number(item.price) > 0))
+                .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+
+            const shortlistedTotal = prescription.verifiedItems
+                .filter(item => item.fulfillmentStatus === 'Shortlisted' && Number(item.price) > 0)
+                .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+
+            const shortlistedAdvance = Number((shortlistedTotal * 0.5).toFixed(2));
+            const payableSubtotal = inStockSubtotal + shortlistedAdvance;
+
             const { getPharmacyConfig } = require('./settingsController');
             const config = await getPharmacyConfig();
-            
+
             const gst = 0; // GST is already inclusive in medicine MRP
-            const platformFee = subtotal * (config.platformFeePercent / 100);
-            
+            const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
+
             let deliveryCharge = 0;
-            if (config.deliveryChargeType === 'flat') {
-                deliveryCharge = config.flatDeliveryCharge;
-            } else {
-                if (subtotal < config.percentDeliveryThreshold) {
-                    deliveryCharge = subtotal * (config.percentDeliveryBelowThreshold / 100);
+            if (payableSubtotal > 0) {
+                if (config.deliveryChargeType === 'flat') {
+                    deliveryCharge = config.flatDeliveryCharge || 0;
+                } else if (payableSubtotal < config.percentDeliveryThreshold) {
+                    deliveryCharge = payableSubtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
                 } else {
-                    deliveryCharge = subtotal * (config.percentDeliveryAboveThreshold / 100);
+                    deliveryCharge = payableSubtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
                 }
             }
-            
-            const calculatedAmount = subtotal + gst + platformFee + deliveryCharge;
-            
-            // If frontend amount is significantly different, we might want to log it, 
-            // but we'll use the calculated one for security.
-            amount = calculatedAmount;
+
+            amount = Number((payableSubtotal + gst + platformFee + deliveryCharge).toFixed(2));
 
             // Store shipping address in prescription for later completion
             if (shippingAddress) {
                 prescription.pendingShippingAddress = shippingAddress;
                 await prescription.save();
             }
+        } else if (type === 'order_balance' && balanceOrderId) {
+            const Order = require('../models/Order');
+            const targetOrder = await Order.findById(balanceOrderId);
+            if (!targetOrder) {
+                return res.status(404).json({ success: false, message: 'Order not found' });
+            }
+            const balanceDue = Number(targetOrder.advancePaymentDetails?.balanceDue) || 0;
+            if (balanceDue <= 0) {
+                return res.status(400).json({ success: false, message: 'No pending balance due on this order' });
+            }
+            amount = Number(balanceDue.toFixed(2));
         }
 
         const transaction_id = generateTransactionId();
@@ -87,7 +104,8 @@ exports.createOrder = async (req, res) => {
             status: 'created',
             email,
             contact,
-            prescriptionId,
+            prescriptionId: type === 'prescription' ? prescriptionId : undefined,
+            orderId: type === 'order_balance' ? balanceOrderId : undefined,
             type
         });
 
@@ -147,6 +165,12 @@ exports.verifyPayment = async (req, res) => {
                 if (payment.type === 'prescription') {
                     const prescriptionService = require('../services/prescriptionService');
                     const orderResult = await prescriptionService.completeOrder(razorpay_order_id, razorpay_payment_id, io);
+                    if (orderResult) {
+                        orderId = orderResult._id;
+                    }
+                } else if (payment.type === 'order_balance') {
+                    const prescriptionService = require('../services/prescriptionService');
+                    const orderResult = await prescriptionService.completeBalancePayment(razorpay_order_id, razorpay_payment_id, io);
                     if (orderResult) {
                         orderId = orderResult._id;
                     }
@@ -293,6 +317,9 @@ exports.handleWebhook = async (req, res) => {
                         if (payment.type === 'prescription') {
                             const prescriptionService = require('../services/prescriptionService');
                             await prescriptionService.completeOrder(order_id, payment_id, io);
+                        } else if (payment.type === 'order_balance') {
+                            const prescriptionService = require('../services/prescriptionService');
+                            await prescriptionService.completeBalancePayment(order_id, payment_id, io);
                         } else {
                             await donationService.completeDonation(order_id, payment_id, io);
                         }

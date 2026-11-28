@@ -190,7 +190,7 @@ const updateOrderStatus = async (req, res) => {
 // @access  Private
 const downloadInvoice = async (req, res) => {
     try {
-        const order = await Order.findById(req.params.id).populate('user', 'name email');
+        const order = await Order.findById(req.params.id).populate('user', 'name email mobile');
         if (!order) return res.status(404).json({ message: 'Order not found' });
 
         // Security check: only the owner or an admin can download, 
@@ -287,12 +287,12 @@ const getRestockedAdvanceOrders = async (req, res) => {
 const recalculateRestockedPrice = async (req, res) => {
     try {
         const { revisedTotal, items } = req.body;
-        const order = await Order.findById(req.params.id);
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile');
         if (!order) return res.status(404).json({ message: 'Order not found' });
 
         const advancePaid = order.advancePaymentDetails?.advanceAmountPaid || 0;
         const newTotal = Number(revisedTotal) || order.totalAmount;
-        const balanceDue = Math.max(0, newTotal - advancePaid);
+        const balanceDue = Number(Math.max(0, newTotal - advancePaid).toFixed(2));
 
         order.totalAmount = newTotal;
         if (order.financials) {
@@ -301,19 +301,40 @@ const recalculateRestockedPrice = async (req, res) => {
         order.advancePaymentDetails.revisedTotalOnArrival = newTotal;
         order.advancePaymentDetails.balanceDue = balanceDue;
         order.advancePaymentDetails.restockedAt = new Date();
-        order.status = 'Ready for Packing';
+        order.advancePaymentDetails.restockedNotifiedAt = new Date();
+        order.status = balanceDue > 0 ? 'Advance Paid' : 'Ready for Packing';
 
         if (items && Array.isArray(items)) {
             order.items = items;
         }
 
         order.statusHistory.push({
-            status: 'Ready for Packing',
+            status: order.status,
             note: `Stock arrived. Price revised to ₹${newTotal}. Advance paid ₹${advancePaid}. Balance due ₹${balanceDue}.`
         });
 
         await order.save();
-        res.json({ message: 'Price recalculated and moved to Ready for Packing', order });
+
+        if (balanceDue > 0) {
+            const custMobile = order.shippingAddress?.phone || order.user?.mobile;
+            if (custMobile) {
+                const whatsappService = require('../services/whatsappService');
+                const frontendUrl = (process.env.FRONTEND_URL || 'https://www.tdmf.com').replace(/\/$/, '');
+                const shortId = order._id.toString().slice(-6).toUpperCase();
+                const payLink = `${frontendUrl}/track/${order._id}`;
+                const msg = `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की दवाई स्टॉक में आ गई है! कृपया शेष राशि ₹${balanceDue.toFixed(2)} का भुगतान इस लिंक से पूरा करें:\n${payLink}\n\nYour restocked medicine for Order #${shortId} is ready. Please pay pending balance ₹${balanceDue.toFixed(2)} here: ${payLink}`;
+                whatsappService.sendMessage(custMobile, msg, { type: 'restock_balance_due', orderId: order._id }).catch(e =>
+                    console.error('[WhatsApp] Restock balance notification failed:', e.message)
+                );
+            }
+        }
+
+        res.json({
+            message: balanceDue > 0
+                ? `Price updated. Customer notified on WhatsApp for pending balance ₹${balanceDue}.`
+                : 'Price recalculated and moved to Ready for Packing',
+            order
+        });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -359,38 +380,102 @@ const markOrderPacked = async (req, res) => {
     }
 };
 
-// @desc    1-Click Advance Order Refund (SLA Exceeded)
+// @desc    1-Click Advance Order Refund (Razorpay Direct + Partial Shortlisted Support + WhatsApp Notice)
 // @route   POST /api/orders/:id/refund-advance
 // @access  Private (Admin / Pharmacist)
 const refundAdvanceOrder = async (req, res) => {
     try {
-        const order = await Order.findById(req.params.id).populate('user');
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile walletBalance');
         if (!order) return res.status(404).json({ message: 'Order not found' });
 
-        const advanceAmount = order.advancePaymentDetails?.advanceAmountPaid || 0;
-        if (advanceAmount > 0 && order.user) {
-            order.user.walletBalance = (order.user.walletBalance || 0) + advanceAmount;
-            await order.user.save();
+        if (order.advancePaymentDetails?.refundStatus === 'Processed') {
+            return res.status(400).json({ message: 'Refund has already been processed for this order' });
         }
 
-        order.status = 'Cancelled';
-        if (order.advancePaymentDetails) {
-            order.advancePaymentDetails.refundStatus = 'Processed';
+        const advancePaid = Number(order.advancePaymentDetails?.advanceAmountPaid) || 0;
+        const shortlistedItems = (order.items || []).filter(i => i.fulfillmentStatus === 'Shortlisted');
+        const inStockItems = (order.items || []).filter(i => i.fulfillmentStatus !== 'Shortlisted' && i.fulfillmentStatus !== 'Cancelled');
+        const isPartialRefund = inStockItems.length > 0 && shortlistedItems.length > 0;
+
+        let refundAmount = advancePaid;
+        if (isPartialRefund) {
+            const shortlistedTotal = shortlistedItems.reduce((sum, i) => sum + (Number(i.price) || 0), 0);
+            refundAmount = Math.min(advancePaid, Number((shortlistedTotal * 0.5).toFixed(2)));
         }
-        if (order.paymentDetails) {
-            order.paymentDetails.status = 'Refunded';
+
+        let refundMode = 'Razorpay (UPI/Card/Bank)';
+        let razorpayRefundId = null;
+
+        if (refundAmount > 0) {
+            if (!order.paymentDetails?.transactionId) {
+                return res.status(400).json({ message: 'Razorpay payment ID not found for this order. Cannot process Razorpay refund.' });
+            }
+            const razorpay = require('../config/razorpay');
+            const rzpRefund = await razorpay.payments.refund(order.paymentDetails.transactionId, {
+                amount: Math.round(refundAmount * 100),
+                notes: {
+                    orderId: String(order._id),
+                    type: isPartialRefund ? 'partial_shortlisted_refund' : 'full_advance_refund'
+                }
+            });
+            razorpayRefundId = rzpRefund?.id || null;
+        }
+
+        if (isPartialRefund) {
+            order.items.forEach(item => {
+                if (item.fulfillmentStatus === 'Shortlisted') {
+                    item.fulfillmentStatus = 'Cancelled';
+                }
+            });
+            const inStockSubtotal = inStockItems.reduce((sum, i) => sum + (Number(i.price) || 0), 0);
+            const fees = (Number(order.financials?.platformFee) || 0) + (Number(order.financials?.deliveryCharge) || 0);
+            order.totalAmount = Number((inStockSubtotal + fees).toFixed(2));
+            if (order.financials) order.financials.subtotal = Number(inStockSubtotal.toFixed(2));
+            order.advancePaymentDetails.advanceAmountPaid = Number(Math.max(0, advancePaid - refundAmount).toFixed(2));
+            order.advancePaymentDetails.balanceDue = 0;
+            order.advancePaymentDetails.refundStatus = 'Processed';
+            order.paymentDetails.status = 'Completed';
+            order.status = 'Ready for Packing';
+        } else {
+            order.status = 'Cancelled';
+            if (order.advancePaymentDetails) {
+                order.advancePaymentDetails.balanceDue = 0;
+                order.advancePaymentDetails.refundStatus = 'Processed';
+            }
+            if (order.paymentDetails) {
+                order.paymentDetails.status = 'Refunded';
+            }
         }
 
         order.statusHistory.push({
-            status: 'Cancelled',
-            note: `Advance token ₹${advanceAmount} refunded to user wallet due to procurement SLA timeframe limit.`,
+            status: order.status,
+            note: `${isPartialRefund ? 'Partial shortlisted' : 'Full advance'} refund of ₹${refundAmount} processed via ${refundMode}${razorpayRefundId ? ` (Refund ID: ${razorpayRefundId})` : ''}.`,
             updatedAt: new Date()
         });
 
         await order.save();
-        res.json({ message: `Advance amount ₹${advanceAmount} refunded to patient wallet successfully`, order });
+
+        // Send WhatsApp refund confirmation to customer
+        const custMobile = order.shippingAddress?.phone || order.user?.mobile;
+        if (custMobile && refundAmount > 0) {
+            const whatsappService = require('../services/whatsappService');
+            const shortId = order._id.toString().slice(-6).toUpperCase();
+            const itemNames = shortlistedItems.map(i => i.name).filter(Boolean).join(', ');
+            const msg = isPartialRefund
+                ? `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की अनुपलब्ध दवाई (${itemNames}) की अग्रिम राशि ₹${refundAmount.toFixed(2)} आपके ${refundMode} में रिफंड कर दी गई है${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}। शेष उपलब्ध दवाइयाँ पैक करके भेजी जा रही हैं।\n\nYour advance of ₹${refundAmount.toFixed(2)} for unavailable item(s) (${itemNames}) in Order #${shortId} has been refunded to your ${refundMode}${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}. Remaining in-stock medicines are being packed for delivery.`
+                : `नमस्ते ${order.user?.name || ''}, दवाई स्टॉक में उपलब्ध न होने के कारण आपका ऑर्डर #${shortId} रद्द कर दिया गया है और आपकी अग्रिम राशि ₹${refundAmount.toFixed(2)} आपके ${refundMode} में रिफंड कर दी गई है${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}।\n\nYour Order #${shortId} was cancelled as the medicine could not be restocked. Your advance of ₹${refundAmount.toFixed(2)} has been refunded to your ${refundMode}${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}.`;
+            whatsappService.sendMessage(custMobile, msg, { type: 'advance_refund', orderId: order._id }).catch(e =>
+                console.error('[WhatsApp] Refund notification failed:', e.message)
+            );
+        }
+
+        res.json({
+            message: `${isPartialRefund ? 'Partial' : 'Full'} refund of ₹${refundAmount} initiated via ${refundMode}${isPartialRefund ? '. In-stock items moved to Ready for Packing.' : '.'}`,
+            order
+        });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        console.error('Refund Advance Order Error:', error);
+        res.status(500).json({ message: error.error?.description || error.message || 'Refund failed' });
     }
 };
 

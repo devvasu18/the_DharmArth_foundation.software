@@ -25,8 +25,10 @@ import './OrderMedicine.css'; // Reuse existing styles
 import { useConfirm } from '../context/ConfirmContext';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
+import { useTranslation } from 'react-i18next';
 
 const OrderHistory = () => {
+    const { t } = useTranslation();
     const navigate = useNavigate();
     const { showAlert } = useConfirm();
     const [historyTab, setHistoryTab] = useState('prescriptions');
@@ -53,7 +55,7 @@ const OrderHistory = () => {
             setMyOrders(oRes.data || []);
         } catch (err) {
             console.error('Failed to fetch history', err);
-            toast.error('Could not load history');
+            toast.error(t('orderHistory.loadFailed'));
         } finally {
             setLoading(false);
         }
@@ -63,46 +65,47 @@ const OrderHistory = () => {
         setIsSyncing(true);
         await fetchHistory();
         setIsSyncing(false);
-        toast.success('History updated!');
+        toast.success(t('orderHistory.updated'));
     };
 
     const handleCopyLink = (prescriptionId) => {
         const url = `${window.location.origin}/checkout/${prescriptionId}`;
         navigator.clipboard.writeText(url);
-        toast.success('Checkout Link Copied!');
+        toast.success(t('orderHistory.linkCopied'));
     };
 
     const getStatusBadge = (status) => {
         switch (status) {
-            case 'Pending': return <span className="status-badge pending">Pending Review</span>;
-            case 'Verified': return <span className="status-badge verified">Verified & Ready</span>;
-            case 'Rejected': return <span className="status-badge rejected">Rejected</span>;
-            case 'Ordered': return <span className="status-badge verified">Ordered</span>;
+            case 'Pending': return <span className="status-badge pending">{t('orderHistory.rxStatuses.Pending')}</span>;
+            case 'Verified': return <span className="status-badge verified">{t('orderHistory.rxStatuses.Verified')}</span>;
+            case 'Rejected': return <span className="status-badge rejected">{t('orderHistory.rxStatuses.Rejected')}</span>;
+            case 'Ordered': return <span className="status-badge verified">{t('orderHistory.rxStatuses.Ordered')}</span>;
             default: return <span className="status-badge">{status}</span>;
         }
     };
 
     const getOrderStatusBadge = (status) => {
+        const label = t(`orderHistory.orderStatuses.${status}`, { defaultValue: status });
         switch (status) {
-            case 'Payment Pending': return <span className="status-badge pending" style={{ background: '#fffbeb', color: '#d97706' }}>Payment Pending</span>;
-            case 'Processing': return <span className="status-badge verified" style={{ background: '#eff6ff', color: '#2563eb' }}>Processing</span>;
-            case 'Ready for Packing': return <span className="status-badge verified" style={{ background: '#fef3c7', color: '#d97706' }}>Ready for Packing</span>;
-            case 'Ready for Dispatch': return <span className="status-badge verified" style={{ background: '#ecfdf5', color: '#059669' }}>Ready for Dispatch</span>;
-            case 'Out for Delivery': return <span className="status-badge verified" style={{ background: '#fdf2f8', color: '#db2777' }}>Out for Delivery</span>;
-            case 'Delivered': return <span className="status-badge verified" style={{ background: '#f0fdf4', color: '#16a34a' }}>Delivered</span>;
-            case 'Cancelled': return <span className="status-badge rejected">Cancelled</span>;
-            default: return <span className="status-badge">{status}</span>;
+            case 'Payment Pending': return <span className="status-badge pending" style={{ background: '#fffbeb', color: '#d97706' }}>{label}</span>;
+            case 'Processing': return <span className="status-badge verified" style={{ background: '#eff6ff', color: '#2563eb' }}>{label}</span>;
+            case 'Ready for Packing': return <span className="status-badge verified" style={{ background: '#fef3c7', color: '#d97706' }}>{label}</span>;
+            case 'Ready for Dispatch': return <span className="status-badge verified" style={{ background: '#ecfdf5', color: '#059669' }}>{label}</span>;
+            case 'Out for Delivery': return <span className="status-badge verified" style={{ background: '#fdf2f8', color: '#db2777' }}>{label}</span>;
+            case 'Delivered': return <span className="status-badge verified" style={{ background: '#f0fdf4', color: '#16a34a' }}>{label}</span>;
+            case 'Cancelled': return <span className="status-badge rejected">{label}</span>;
+            default: return <span className="status-badge">{label}</span>;
         }
     };
 
     const getTrackingSteps = (order) => {
         const steps = [
-            { id: 'placed', label: 'Order Placed', icon: <Clipboard size={20} />, active: true, done: true },
-            { id: 'processing', label: 'Processing', icon: <Package size={20} />, active: order.status === 'Processing', done: ['Processing', 'Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
-            { id: 'packing', label: 'Ready for Packing', icon: <Package size={20} />, active: order.status === 'Ready for Packing', done: ['Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
-            { id: 'dispatch', label: 'Ready for Dispatch', icon: <Truck size={20} />, active: order.status === 'Ready for Dispatch', done: ['Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
-            { id: 'out', label: 'Out for Delivery', icon: <Truck size={20} />, active: order.status === 'Out for Delivery', done: ['Out for Delivery', 'Delivered'].includes(order.status) },
-            { id: 'delivered', label: 'Delivered', icon: <CheckCircle size={20} />, active: order.status === 'Delivered', done: order.status === 'Delivered' }
+            { id: 'placed', label: t('orderHistory.orderStatuses.Order Placed'), icon: <Clipboard size={20} />, active: true, done: true },
+            { id: 'processing', label: t('orderHistory.orderStatuses.Processing'), icon: <Package size={20} />, active: order.status === 'Processing', done: ['Processing', 'Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'packing', label: t('orderHistory.orderStatuses.Ready for Packing'), icon: <Package size={20} />, active: order.status === 'Ready for Packing', done: ['Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'dispatch', label: t('orderHistory.orderStatuses.Ready for Dispatch'), icon: <Truck size={20} />, active: order.status === 'Ready for Dispatch', done: ['Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'out', label: t('orderHistory.orderStatuses.Out for Delivery'), icon: <Truck size={20} />, active: order.status === 'Out for Delivery', done: ['Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'delivered', label: t('orderHistory.orderStatuses.Delivered'), icon: <CheckCircle size={20} />, active: order.status === 'Delivered', done: order.status === 'Delivered' }
         ];
         return steps;
     };
@@ -114,8 +117,8 @@ const OrderHistory = () => {
                 <div className="page-header history-header">
                     <div className="header-text">
 
-                        <h1>Order History</h1>
-                        <p>Track your active orders and previous prescriptions</p>
+                        <h1>{t('orderHistory.title')}</h1>
+                        <p>{t('orderHistory.subtitle')}</p>
                     </div>
 
                 </div>
@@ -126,13 +129,13 @@ const OrderHistory = () => {
                             className={`tab-btn ${historyTab === 'prescriptions' ? 'active' : ''}`}
                             onClick={() => setHistoryTab('prescriptions')}
                         >
-                            Prescriptions ({prescriptions.length})
+                            {t('orderHistory.prescriptionsTab', { count: prescriptions.length })}
                         </button>
                         <button
                             className={`tab-btn ${historyTab === 'orders' ? 'active' : ''}`}
                             onClick={() => setHistoryTab('orders')}
                         >
-                            Track Orders ({myOrders.length})
+                            {t('orderHistory.ordersTab', { count: myOrders.length })}
                         </button>
                     </div>
 
@@ -140,14 +143,14 @@ const OrderHistory = () => {
                         {loading ? (
                             <div className="empty-state-cool" style={{ padding: '100px 0' }}>
                                 <div className="loader" style={{ borderTopColor: '#3182ce', margin: '0 auto 20px' }}></div>
-                                <p>Loading your history...</p>
+                                <p>{t('orderHistory.loading')}</p>
                             </div>
                         ) : historyTab === 'prescriptions' ? (
                             prescriptions.length === 0 ? (
                                 <div className="empty-state-cool">
                                     <FileText size={64} strokeWidth={1} style={{ opacity: 0.2, marginBottom: '20px' }} />
-                                    <p>No prescriptions found</p>
-                                    <span style={{ color: '#94a3b8' }}>Upload a prescription to get started!</span>
+                                    <p>{t('orderHistory.noPrescriptions')}</p>
+                                    <span style={{ color: '#94a3b8' }}>{t('orderHistory.uploadToStart')}</span>
                                 </div>
                             ) : (
                                 prescriptions.map(p => (
@@ -163,7 +166,7 @@ const OrderHistory = () => {
                                             <div className="meta-row">
                                                 <div className="meta-info">
                                                     <span className="order-date">{new Date(p.createdAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
-                                                    <span className="order-id">ID: #{p._id.slice(-8)}</span>
+                                                    <span className="order-id">{t('orderHistory.idPrefix', { id: p._id.slice(-8) })}</span>
                                                     {p.orderSource === 'Created by Medical/Admin' && (
                                                         <span style={{
                                                             fontSize: '11px',
@@ -176,7 +179,7 @@ const OrderHistory = () => {
                                                             marginTop: '4px',
                                                             width: 'fit-content'
                                                         }}>
-                                                            Created by Medical/Admin
+                                                            {t('orderHistory.createdByAdmin')}
                                                         </span>
                                                     )}
                                                 </div>
@@ -190,7 +193,7 @@ const OrderHistory = () => {
                                                             className="btn-submit-premium"
                                                             onClick={() => navigate(`/checkout/${p._id}`)}
                                                         >
-                                                            <Zap size={18} fill="currentColor" /> Checkout Now
+                                                            <Zap size={18} fill="currentColor" /> {t('orderHistory.checkoutNow')}
                                                         </button>
                                                         <button
                                                             className="btn-action-secondary share-link-btn"
@@ -202,10 +205,10 @@ const OrderHistory = () => {
                                                 ) : (
                                                     <div className="status-msg-box">
                                                         <p>
-                                                            {p.status === 'Pending' ? 'Our pharmacist is currently verifying your prescription. You will receive a notification once it is ready.' :
-                                                                p.status === 'Rejected' ? `Sorry, this was rejected: ${p.adminNote || 'Invalid prescription image'}` :
-                                                                    p.status === 'Ordered' ? 'This prescription has already been converted into an order.' :
-                                                                        'Request is under review.'}
+                                                            {p.status === 'Pending' ? t('orderHistory.pendingMsg') :
+                                                                p.status === 'Rejected' ? t('orderHistory.rejectedMsg', { reason: p.adminNote || t('orderHistory.invalidImage') }) :
+                                                                    p.status === 'Ordered' ? t('orderHistory.orderedMsg') :
+                                                                        t('orderHistory.underReviewMsg')}
                                                         </p>
                                                     </div>
                                                 )}
@@ -218,8 +221,8 @@ const OrderHistory = () => {
                             myOrders.length === 0 ? (
                                 <div className="empty-state-cool">
                                     <Package size={64} strokeWidth={1} style={{ opacity: 0.2, marginBottom: '20px' }} />
-                                    <p>No orders yet</p>
-                                    <span style={{ color: '#94a3b8' }}>Once you place an order, you can track it here!</span>
+                                    <p>{t('orderHistory.noOrders')}</p>
+                                    <span style={{ color: '#94a3b8' }}>{t('orderHistory.placeOrderToTrack')}</span>
                                 </div>
                             ) : (
                                 myOrders.map(order => (
@@ -238,7 +241,7 @@ const OrderHistory = () => {
                                         <div className="order-meta">
                                             <div className="meta-row">
                                                 <div className="meta-info">
-                                                    <span className="order-date">Order #{order._id.slice(-8)}</span>
+                                                    <span className="order-date">{t('orderHistory.orderPrefix', { id: order._id.slice(-8) })}</span>
                                                     <span className="order-id">{new Date(order.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} • ₹{order.totalAmount}</span>
                                                     {order.orderSource === 'Created by Medical/Admin' && (
                                                         <span style={{
@@ -252,7 +255,7 @@ const OrderHistory = () => {
                                                             marginTop: '4px',
                                                             width: 'fit-content'
                                                         }}>
-                                                            Created by Medical/Admin
+                                                            {t('orderHistory.createdByAdmin')}
                                                         </span>
                                                     )}
                                                 </div>
@@ -267,13 +270,13 @@ const OrderHistory = () => {
                                                         setShowTrackerModal(true);
                                                     }}
                                                 >
-                                                    view status
+                                                    {t('orderHistory.viewStatus')}
                                                 </button>
                                                 <button
                                                     className="btn-action-secondary external-link-btn"
                                                     onClick={() => navigate(`/track/${order._id}`)}
                                                 >
-                                                    Track Order  <ExternalLink size={16} />
+                                                    {t('orderHistory.trackOrder')} <ExternalLink size={16} />
                                                 </button>
                                             </div>
                                         </div>
@@ -291,8 +294,8 @@ const OrderHistory = () => {
                     <div className="premium-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '600px' }}>
                         <div className="modal-header-gradient">
                             <div>
-                                <span className="order-badge">Order Tracker</span>
-                                <h2>Order #{selectedOrder._id.slice(-8)}</h2>
+                                <span className="order-badge">{t('orderHistory.orderTracker')}</span>
+                                <h2>{t('orderHistory.orderPrefix', { id: selectedOrder._id.slice(-8) })}</h2>
                             </div>
                             <button className="close-btn-light" onClick={() => setShowTrackerModal(false)}>
                                 <X size={20} />
@@ -311,7 +314,7 @@ const OrderHistory = () => {
                                         </div>
                                         <div style={{ paddingTop: '8px' }}>
                                             <h4 style={{ margin: 0, color: step.done || step.active ? '#1e293b' : '#94a3b8', fontWeight: '700' }}>{step.label}</h4>
-                                            {step.done && <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#10b981', fontWeight: '600' }}>Completed</p>}
+                                            {step.done && <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#10b981', fontWeight: '600' }}>{t('orderHistory.completed')}</p>}
                                         </div>
                                     </div>
                                 ))}
@@ -320,7 +323,7 @@ const OrderHistory = () => {
                             <div style={{ marginTop: '30px', padding: '20px', background: '#f8fafc', borderRadius: '16px', border: '1px solid #f1f5f9' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '15px', color: '#475569' }}>
                                     <MapPin size={18} />
-                                    <span style={{ fontWeight: '700' }}>Delivery Address</span>
+                                    <span style={{ fontWeight: '700' }}>{t('orderHistory.deliveryAddress')}</span>
                                 </div>
                                 <p style={{ margin: 0, color: '#64748b', fontSize: '14px', lineHeight: '1.6' }}>
                                     {selectedOrder.shippingAddress?.street},<br />

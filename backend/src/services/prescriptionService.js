@@ -23,9 +23,11 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             return existingOrder;
         }
 
-        // 1. Create the formal Order record
-        const availableItems = prescription.verifiedItems.filter(item => item.isAvailable);
-        const orderItems = availableItems.map(item => ({
+        // 1. Create the formal Order record (include In Stock + Shortlisted items)
+        const orderItemsList = prescription.verifiedItems.filter(
+            item => item.fulfillmentStatus === 'Shortlisted' || item.isAvailable !== false || Number(item.price) > 0
+        );
+        const orderItems = orderItemsList.map(item => ({
             name: item.medicineName,
             quantity: item.quantity || 1,
             price: item.price,
@@ -36,6 +38,11 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             intakeMethod: item.intakeMethod,
             margPID: item.margPID ? String(item.margPID) : undefined,
             margPack: item.margPack,
+            margPackName: item.margPackName,
+            strips: item.strips,
+            looseTabs: item.looseTabs,
+            mrpPerStrip: item.mrpPerStrip,
+            discountPercent: item.discountPercent,
             sgstPercent: item.sgstPercent,
             cgstPercent: item.cgstPercent,
             margBatch: item.margBatch,
@@ -44,43 +51,61 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             fulfillmentStatus: item.fulfillmentStatus === 'Shortlisted' ? 'Shortlisted' : 'Packed'
         }));
 
-        const subtotal = availableItems.reduce((acc, item) => acc + (item.price || 0), 0);
-        
+        const inStockSubtotal = orderItemsList
+            .filter(i => i.fulfillmentStatus !== 'Shortlisted')
+            .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+        const shortlistedTotal = orderItemsList
+            .filter(i => i.fulfillmentStatus === 'Shortlisted')
+            .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+        const hasShortlistedItems = shortlistedTotal > 0 || orderItems.some(i => i.fulfillmentStatus === 'Shortlisted');
+        const shortlistedAdvance = Number((shortlistedTotal * 0.5).toFixed(2));
+        const payableSubtotal = inStockSubtotal + shortlistedAdvance;
+        const fullSubtotal = inStockSubtotal + shortlistedTotal;
+
         const { getPharmacyConfig } = require('../controllers/settingsController');
         const config = await getPharmacyConfig();
-        
+
         const gst = 0; // GST is already inclusive in medicine MRP
-        const platformFee = subtotal * (config.platformFeePercent / 100);
-        
+        const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
+
         let deliveryCharge = 0;
-        if (config.deliveryChargeType === 'flat') {
-            deliveryCharge = config.flatDeliveryCharge;
-        } else {
-            if (subtotal < config.percentDeliveryThreshold) {
-                deliveryCharge = subtotal * (config.percentDeliveryBelowThreshold / 100);
+        if (payableSubtotal > 0) {
+            if (config.deliveryChargeType === 'flat') {
+                deliveryCharge = config.flatDeliveryCharge || 0;
+            } else if (payableSubtotal < config.percentDeliveryThreshold) {
+                deliveryCharge = payableSubtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
             } else {
-                deliveryCharge = subtotal * (config.percentDeliveryAboveThreshold / 100);
+                deliveryCharge = payableSubtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
             }
         }
+
+        const balanceDue = Number(Math.max(0, shortlistedTotal - shortlistedAdvance).toFixed(2));
 
         const newOrder = await Order.create({
             user: prescription.user?._id || payment.userId,
             prescription: prescription._id,
             items: orderItems,
-            totalAmount: payment.amount,
+            totalAmount: Number((fullSubtotal + platformFee + deliveryCharge).toFixed(2)),
             financials: {
-                subtotal,
+                subtotal: fullSubtotal,
                 gst,
                 platformFee,
                 deliveryCharge
+            },
+            advancePaymentDetails: {
+                isAdvanceOrder: hasShortlistedItems,
+                tokenPercentage: 50,
+                advanceAmountPaid: payment.amount,
+                originalEstimatedTotal: Number((fullSubtotal + platformFee + deliveryCharge).toFixed(2)),
+                balanceDue: hasShortlistedItems ? balanceDue : 0
             },
             shippingAddress: prescription.pendingShippingAddress || {},
             paymentDetails: {
                 method: 'Online',
                 transactionId: paymentId,
-                status: 'Completed'
+                status: hasShortlistedItems && balanceDue > 0 ? 'Partially Paid' : 'Completed'
             },
-            status: 'Processing',
+            status: hasShortlistedItems ? 'Advance Paid' : 'Processing',
             orderType: 'Medicine',
             orderSource: prescription.orderSource || 'Website'
         });
@@ -120,6 +145,71 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         return newOrder;
     } catch (error) {
         console.error("Error in prescriptionService.completeOrder:", error);
+        return null;
+    }
+};
+
+/**
+ * Handles pending balance payment completion for restocked advance orders
+ */
+exports.completeBalancePayment = async (razorpayOrderId, paymentId, io) => {
+    try {
+        const Payment = require('../models/Payment');
+        const payment = await Payment.findOne({ order_id: razorpayOrderId });
+        if (!payment || payment.type !== 'order_balance' || !payment.orderId) {
+            return null;
+        }
+
+        const order = await Order.findById(payment.orderId).populate('user');
+        if (!order) return null;
+
+        if ((order.advancePaymentDetails?.balanceDue || 0) <= 0 && order.paymentDetails?.status === 'Completed') {
+            return order;
+        }
+
+        const newlyFulfilledItems = (order.items || []).filter(i => i.fulfillmentStatus === 'Shortlisted');
+        order.items.forEach(item => {
+            if (item.fulfillmentStatus === 'Shortlisted') {
+                item.fulfillmentStatus = 'Packed';
+            }
+        });
+
+        order.advancePaymentDetails.advanceAmountPaid = Number(((order.advancePaymentDetails.advanceAmountPaid || 0) + (Number(payment.amount) || 0)).toFixed(2));
+        order.advancePaymentDetails.balanceDue = 0;
+        order.paymentDetails.status = 'Completed';
+        order.paymentDetails.transactionId = paymentId;
+        order.status = 'Ready for Packing';
+        order.statusHistory.push({
+            status: 'Ready for Packing',
+            note: `Pending balance ₹${payment.amount} paid online (Razorpay: ${paymentId}). Ready for packing.`
+        });
+
+        await order.save();
+
+        const MargErpService = require('./margErpService');
+        if (newlyFulfilledItems.length > 0) {
+            MargErpService.deductStockForItems(newlyFulfilledItems).catch(err => {
+                console.error(`[MARG ERP] Restocked stock deduction failed for order #${order._id}:`, err?.message || err);
+            });
+        }
+        MargErpService.pushOrderToMarg(order).catch(err => {
+            console.error(`[MARG ERP] Push failed after balance payment for order #${order._id}:`, err?.message || err);
+        });
+
+        if (order.user) {
+            await NotificationService.notify({
+                userId: order.user._id,
+                type: 'ORDER_CONFIRMED',
+                message: `Your pending balance of ₹${payment.amount} for Order #${order._id.toString().slice(-6).toUpperCase()} is paid. Order is now Ready for Packing!`,
+                referenceId: order._id,
+                onModel: 'Order',
+                io
+            });
+        }
+
+        return order;
+    } catch (error) {
+        console.error("Error in prescriptionService.completeBalancePayment:", error);
         return null;
     }
 };

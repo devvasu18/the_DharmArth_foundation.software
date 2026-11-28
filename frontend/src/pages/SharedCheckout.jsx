@@ -20,8 +20,10 @@ import toast from 'react-hot-toast';
 import './SharedCheckout.css';
 import SimplifyDosage from '../components/SimplifyDosage';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from 'react-i18next';
 
 const SharedCheckout = () => {
+    const { t } = useTranslation();
     const { id } = useParams();
     const navigate = useNavigate();
     const [prescription, setPrescription] = useState(null);
@@ -309,20 +311,35 @@ const SharedCheckout = () => {
         }
     };
 
-    const calculateSubtotal = () => {
+    const calculateInStockSubtotal = () => {
         if (!prescription || !prescription.verifiedItems) return 0;
         return prescription.verifiedItems
             .filter(i => i.fulfillmentStatus !== 'Shortlisted' && (i.isAvailable !== false || Number(i.price) > 0))
             .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
     };
 
+    const calculateShortlistedTotal = () => {
+        if (!prescription || !prescription.verifiedItems) return 0;
+        return prescription.verifiedItems
+            .filter(i => i.fulfillmentStatus === 'Shortlisted' && Number(i.price) > 0)
+            .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+    };
+
+    const calculateShortlistedAdvance = () => {
+        return Number((calculateShortlistedTotal() * 0.5).toFixed(2));
+    };
+
+    const calculateSubtotal = () => {
+        return Number((calculateInStockSubtotal() + calculateShortlistedAdvance()).toFixed(2));
+    };
+
     const calculatePlatformFee = (subtotal) => {
-        if (!pharmacyConfig) return 0;
+        if (!pharmacyConfig || subtotal <= 0) return 0;
         return subtotal * (pharmacyConfig.platformFeePercent / 100);
     };
 
     const calculateDeliveryCharge = (subtotal) => {
-        if (!pharmacyConfig) return 0;
+        if (!pharmacyConfig || subtotal <= 0) return 0;
         if (pharmacyConfig.deliveryChargeType === 'flat') {
             return pharmacyConfig.flatDeliveryCharge;
         } else {
@@ -341,16 +358,16 @@ const SharedCheckout = () => {
         return subtotal + platformFee + deliveryCharge;
     };
 
-    if (loading) return <div className="loading-state-shared"><div className="spinner"></div><p>Fetching your verified invoice...</p></div>;
+    if (loading) return <div className="loading-state-shared"><div className="spinner"></div><p>{t('sharedCheckout.fetchingInvoice')}</p></div>;
 
     if (error && !success) return (
         <div className="shared-checkout-page">
             <Navbar />
             <div className="error-container-shared">
                 <AlertCircle size={64} color="#ef4444" />
-                <h2>Verification Error</h2>
+                <h2>{t('sharedCheckout.verificationError')}</h2>
                 <p>{error}</p>
-                <button className="btn-back" onClick={() => navigate('/order-medicine')}>Return to Pharmacy</button>
+                <button className="btn-back" onClick={() => navigate('/order-medicine')}>{t('sharedCheckout.returnToPharmacy')}</button>
             </div>
             <Footer />
         </div>
@@ -365,25 +382,36 @@ const SharedCheckout = () => {
                         <CheckCircle size={80} color="#10b981" />
                     </div>
                 </div>
-                <h2>Payment Successful!</h2>
+                <h2>{t('sharedCheckout.paymentSuccessful')}</h2>
                 <div className="order-summary-box-success">
                     <div className="success-row">
-                        <span>Paid For</span>
+                        <span>{t('sharedCheckout.paidFor')}</span>
                         <strong>{prescription.user?.name}</strong>
                     </div>
                     <div className="success-row">
-                        <span>Total Amount</span>
+                        <span>{t('sharedCheckout.totalAmount')}</span>
                         <strong className="success-price">₹{prescription.totalPaid?.toFixed(2) || calculateTotal().toFixed(2)}</strong>
                     </div>
                 </div>
 
-                <p className="success-subtext">The order has been finalized and processed. You can monitor the real-time delivery status using the link below.</p>
+                <p className="success-subtext">{t('sharedCheckout.orderFinalizedNote')}</p>
 
                 <div className="success-actions">
+                    {prescription.orderId && (
+                        <a
+                            href={`${API_BASE_URL}/api/orders/public/${prescription.orderId}/invoice`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-track-p"
+                            style={{ background: '#0f172a', textDecoration: 'none' }}
+                        >
+                            <FileText size={20} /> {t('sharedCheckout.downloadReceipt')}
+                        </a>
+                    )}
                     <button className="btn-track-p" onClick={() => navigate(`/track/${prescription.orderId}`)}>
-                        <Truck size={20} /> Track Your Order
+                        <Truck size={20} /> {t('sharedCheckout.trackOrder')}
                     </button>
-                    <button className="btn-secondary-p" onClick={() => navigate('/')}>Return to Home</button>
+                    <button className="btn-secondary-p" onClick={() => navigate('/')}>{t('sharedCheckout.returnHome')}</button>
                 </div>
             </div>
             <Footer />
@@ -396,10 +424,10 @@ const SharedCheckout = () => {
 
             <div className="checkout-banner">
                 <div className="container">
-                    <div className="banner-content">
+                    {/* <div className="banner-content">
                         <h1>Secure Prescription Checkout</h1>
                         <p>Verify your medicines and finalize delivery for Order Identity #{id.slice(-8).toUpperCase()}</p>
-                    </div>
+                    </div> */}
                 </div>
             </div>
 
@@ -412,20 +440,25 @@ const SharedCheckout = () => {
                             <section className="pane-card dosage-instructions">
                                 <div className="card-header-p">
                                     <Info size={20} />
-                                    <h3>Patient Details</h3>
+                                    <h3>{t('sharedCheckout.patientDetails')}</h3>
+                                    {!prescription.image && (
+                                        <span className="manual-order-pill">
+                                            <Package size={13} /> {t('sharedCheckout.manualOrder')}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="patient-meta-shared">
                                     <div className="meta-info-shared">
                                         <div className="meta-p">
-                                            <span className="label">Prescription Holder</span>
+                                            <span className="label">{t('sharedCheckout.prescriptionHolder')}</span>
                                             <span className="val">{prescription.user?.name}</span>
                                         </div>
                                         <div className="meta-p">
-                                            <span className="label">Contact</span>
+                                            <span className="label">{t('sharedCheckout.contact')}</span>
                                             <span className="val">{prescription.user?.mobile}</span>
                                         </div>
                                     </div>
-                                    {prescription.image ? (
+                                    {prescription.image && (
                                         <div className="presc-mini-shared" onClick={() => setImageModalSrc(prescription.image)}>
                                             <img
                                                 src={prescription.image.startsWith('http') ? prescription.image : `${API_BASE_URL}${prescription.image.startsWith('/') ? '' : '/'}${prescription.image}`}
@@ -433,75 +466,61 @@ const SharedCheckout = () => {
                                             />
                                             <div className="mini-overlay">
                                                 <Search size={16} />
-                                                <span>View</span>
+                                                <span>{t('sharedCheckout.view')}</span>
                                             </div>
-                                        </div>
-                                    ) : (
-                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', width: '80px', height: '80px', cursor: 'default' }}>
-                                            <Package size={28} color="#2563eb" style={{ opacity: 0.8 }} />
-                                            <span style={{ fontSize: '9px', color: '#1d4ed8', fontWeight: 'bold', marginTop: '4px', textAlign: 'center' }}>Manual Order</span>
                                         </div>
                                     )}
                                 </div>
                                 {prescription.adminNote && (
                                     <div className="admin-note-shared">
-                                        <p><strong>Pharmacist Note:</strong> {prescription.adminNote}</p>
+                                        <p><strong>{t('sharedCheckout.pharmacistNote')}</strong> {prescription.adminNote}</p>
                                     </div>
                                 )}
-                            </section>                            {/* 2. Shipping Address */}
-                            <section className="pane-card form-card" style={{ padding: '24px' }}>
-                                <div className="card-header-p" style={{ marginBottom: '15px' }}>
+                            </section>
+
+                            {/* 2. Shipping Address */}
+                            <section className="pane-card form-card">
+                                <div className="card-header-p">
                                     <MapPin size={20} />
-                                    <h3>Delivery Address</h3>
+                                    <h3>{t('sharedCheckout.deliveryAddress')}</h3>
                                 </div>
 
-                                <div style={{
-                                    background: '#f8fafc',
-                                    border: '1px solid #e2e8f0',
-                                    borderRadius: '16px',
-                                    padding: '20px',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '15px'
-                                }}>
-                                    <div>
-                                        <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>Street Address</span>
-                                        <span style={{ fontSize: '15px', color: '#1e293b', fontWeight: '600', lineHeight: '1.4' }}>
+                                <div className="address-summary-box">
+                                    <div className="address-street-block">
+                                        <span className="addr-label">{t('sharedCheckout.streetAddress')}</span>
+                                        <span className="addr-value-lg">
                                             {shippingDetails.street || 'N/A'}
                                         </span>
                                     </div>
 
-                                    <div className="address-grid-details">
+                                    <div className="address-grid-compact">
                                         <div>
-                                            <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>City</span>
-                                            <span style={{ fontSize: '14px', color: '#1e293b', fontWeight: '600' }}>{shippingDetails.city || 'N/A'}</span>
+                                            <span className="addr-label">{t('sharedCheckout.city')}</span>
+                                            <span className="addr-value">{shippingDetails.city || 'N/A'}</span>
                                         </div>
                                         <div>
-                                            <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>State</span>
-                                            <span style={{ fontSize: '14px', color: '#1e293b', fontWeight: '600' }}>{shippingDetails.state || 'N/A'}</span>
+                                            <span className="addr-label">{t('sharedCheckout.state')}</span>
+                                            <span className="addr-value">{shippingDetails.state || 'N/A'}</span>
                                         </div>
                                         <div>
-                                            <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>PIN Code</span>
-                                            <span style={{ fontSize: '14px', color: '#1e293b', fontWeight: '700' }}>{shippingDetails.zip || 'N/A'}</span>
+                                            <span className="addr-label">{t('sharedCheckout.pinCode')}</span>
+                                            <span className="addr-value">{shippingDetails.zip || 'N/A'}</span>
                                         </div>
-                                    </div>
-
-                                    {(shippingDetails.phone || prescription.user?.mobile) && (
-                                        <div className="address-contact-grid">
+                                        {(shippingDetails.phone || prescription.user?.mobile) && (
                                             <div>
-                                                <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>Contact Phone</span>
-                                                <span style={{ fontSize: '14px', color: '#1e293b', fontWeight: '600' }}>
+                                                <span className="addr-label">{t('sharedCheckout.contactPhone')}</span>
+                                                <span className="addr-value">
                                                     {shippingDetails.phone || prescription.user?.mobile}
                                                 </span>
                                             </div>
-                                            {shippingDetails.altPhone && (
-                                                <div>
-                                                    <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>Alternate Phone</span>
-                                                    <span style={{ fontSize: '14px', color: '#1e293b', fontWeight: '600' }}>{shippingDetails.altPhone}</span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
+                                        )}
+                                        {shippingDetails.altPhone && (
+                                            <div>
+                                                <span className="addr-label">{t('sharedCheckout.alternatePhone')}</span>
+                                                <span className="addr-value">{shippingDetails.altPhone}</span>
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
                             </section>
                         </div>
@@ -512,35 +531,56 @@ const SharedCheckout = () => {
                                 <section className="pane-card items-card">
                                     <div className="card-header-p">
                                         <Package size={20} />
-                                        <h3>Medicine List</h3>
+                                        <h3>{t('sharedCheckout.medicineList')}</h3>
                                     </div>
                                     <div className="verified-items-list-shared">
-                                        {prescription.verifiedItems.map((item, index) => (
-                                            <div key={index} className={`v-item-card ${item.fulfillmentStatus === 'Shortlisted' ? 'shortlisted' : ''}`}>
-                                                <div className="v-item-header">
-                                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        {prescription.verifiedItems.map((item, index) => {
+                                            const finalPrice = Number(item.price) || 0;
+                                            const disPct = Number(item.discountPercent) || 0;
+                                            const mrpTotal = disPct > 0 && disPct < 100 ? Number((finalPrice / (1 - disPct / 100)).toFixed(2)) : 0;
+                                            const savings = mrpTotal > finalPrice ? Number((mrpTotal - finalPrice).toFixed(2)) : 0;
+                                            const sgst = Number(item.sgstPercent) || 0;
+                                            const cgst = Number(item.cgstPercent) || 0;
+                                            const packSize = Number(item.margPack) || 1;
+                                            const strips = Number(item.strips) || 0;
+                                            const looseTabs = Number(item.looseTabs) || 0;
+                                            const qtyText = packSize > 1 && (strips > 0 || looseTabs > 0)
+                                                ? [strips > 0 ? `${strips} ${t('sharedCheckout.strip')}` : '', looseTabs > 0 ? `${looseTabs} ${t('sharedCheckout.tab')}` : ''].filter(Boolean).join(' + ')
+                                                : `${t('sharedCheckout.qty')}: ${item.quantity || 1}`;
+
+                                            return (
+                                                <div key={index} className={`v-item-card ${item.fulfillmentStatus === 'Shortlisted' ? 'shortlisted' : ''}`}>
+                                                    <div className="v-item-top-row">
                                                         <span className="med-name">{item.medicineName}</span>
-                                                        {item.fulfillmentStatus === 'Shortlisted' && (
-                                                            <span style={{ fontSize: '10px', color: '#f59e0b', fontWeight: '700', textTransform: 'uppercase', marginTop: '2px' }}>
-                                                                ⌛ Shortlisted (Arrival in {item.estimatedArrivalDays || 3} days)
+                                                        <div className="v-item-price-col">
+                                                            {mrpTotal > finalPrice && (
+                                                                <span className="med-mrp-strike">₹{mrpTotal.toFixed(2)}</span>
+                                                            )}
+                                                            <span className="med-price">₹{finalPrice.toFixed(2)}</span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="v-item-badges-row">
+                                                        {item.margPackName && (
+                                                            <span className="v-badge-neutral">{t('sharedCheckout.pack')}: {item.margPackName}</span>
+                                                        )}
+                                                        <span className="v-badge-neutral">{qtyText}</span>
+                                                        {disPct > 0 && (
+                                                            <span className="v-badge-discount">
+                                                                {disPct}% {t('sharedCheckout.off')}{savings > 0 ? ` • ${t('sharedCheckout.save')} ₹${savings.toFixed(2)}` : ''}
+                                                            </span>
+                                                        )}
+                                                        {(sgst > 0 || cgst > 0) && (
+                                                            <span className="v-badge-gst">
+                                                                {t('sharedCheckout.inclGst', { sgst, cgst })}
                                                             </span>
                                                         )}
                                                     </div>
-                                                    <span className="med-price">₹{item.price?.toFixed(2)}</span>
-                                                </div>
+                                                    {item.fulfillmentStatus === 'Shortlisted' && (
+                                                        <span className="v-badge-shortlisted">
+                                                            ⌛ {t('sharedCheckout.shortlistedArrival', { days: item.estimatedArrivalDays || 3 })}
+                                                        </span>
+                                                    )}
                                                 <div className="med-details-shared">
-                                                    {/* <button
-                                                        type="button"
-                                                        className="btn-link-dosage"
-                                                        onClick={() => {
-                                                            const newShow = { ...showDosageMap };
-                                                            newShow[index] = !newShow[index];
-                                                            setShowDosageMap(newShow);
-                                                        }}
-                                                    >
-                                                        {showDosageMap[index] ? 'Hide Timing' : 'View Timing'}
-                                                    </button> */}
-
                                                     {showDosageMap[index] && (
                                                         <div className="dosage-popover-shared">
                                                             <SimplifyDosage
@@ -554,27 +594,42 @@ const SharedCheckout = () => {
                                                     )}
                                                 </div>
                                             </div>
-                                        ))}
+                                        );
+                                        })}
                                     </div>
                                     <div className="order-summary-footer">
+                                        {calculateInStockSubtotal() > 0 && (
+                                            <div className="summary-row">
+                                                <span>{t('sharedCheckout.subtotal')}</span>
+                                                <span>₹{calculateInStockSubtotal().toFixed(2)}</span>
+                                            </div>
+                                        )}
+                                        {calculateShortlistedTotal() > 0 && (
+                                            <>
+                                                <div className="summary-row" style={{ color: '#d97706', fontWeight: '600' }}>
+                                                    <span>{t('sharedCheckout.shortlistedAdvance')}</span>
+                                                    <span>₹{calculateShortlistedAdvance().toFixed(2)}</span>
+                                                </div>
+                                                <div className="summary-row" style={{ fontSize: '0.82rem', color: '#64748b' }}>
+                                                    <span>{t('sharedCheckout.remainingOnArrival')}</span>
+                                                    <span>₹{(calculateShortlistedTotal() - calculateShortlistedAdvance()).toFixed(2)}</span>
+                                                </div>
+                                            </>
+                                        )}
                                         <div className="summary-row">
-                                            <span>Subtotal</span>
-                                            <span>₹{calculateSubtotal().toFixed(2)}</span>
-                                        </div>
-                                        <div className="summary-row">
-                                            <span>Platform Fee ({pharmacyConfig?.platformFeePercent || 0}%)</span>
+                                            <span>{t('sharedCheckout.platformFee', { percent: pharmacyConfig?.platformFeePercent || 0 })}</span>
                                             <span>₹{calculatePlatformFee(calculateSubtotal()).toFixed(2)}</span>
                                         </div>
                                         <div className="summary-row">
-                                            <span>Delivery Fee</span>
+                                            <span>{t('sharedCheckout.deliveryFee')}</span>
                                             {calculateDeliveryCharge(calculateSubtotal()) === 0 ? (
-                                                <span className="free">FREE</span>
+                                                <span className="free">{t('sharedCheckout.free')}</span>
                                             ) : (
                                                 <span>₹{calculateDeliveryCharge(calculateSubtotal()).toFixed(2)}</span>
                                             )}
                                         </div>
                                         <div className="total-row-shared">
-                                            <span>Total</span>
+                                            <span>{t('sharedCheckout.total')}</span>
                                             <span>₹{calculateTotal().toFixed(2)}</span>
                                         </div>
                                     </div>
@@ -584,13 +639,13 @@ const SharedCheckout = () => {
                                 <section className="pane-card payment-card">
                                     <div className="card-header-p">
                                         {prescription.approvalRequired && !prescription.userApproved ? <AlertCircle size={20} color="#f59e0b" /> : <CreditCard size={20} />}
-                                        <h3>{prescription.approvalRequired && !prescription.userApproved ? 'Action Required' : 'Payment Method'}</h3>
+                                        <h3>{prescription.approvalRequired && !prescription.userApproved ? t('sharedCheckout.actionRequired') : t('sharedCheckout.paymentMethod')}</h3>
                                     </div>
 
                                     {prescription.approvalRequired && !prescription.userApproved ? (
                                         <div className="approval-warning-box">
                                             <p style={{ fontSize: '13px', color: '#92400e', marginBottom: '15px', lineHeight: '1.5' }}>
-                                                Some medicines in your order are currently out of stock. By approving this <strong>Provision Bill</strong>, we will pack and reserve your in-stock items while we wait for the remaining medicines to arrive.
+                                                {t('sharedCheckout.provisionNote')}
                                             </p>
                                             <button
                                                 type="button"
@@ -599,36 +654,17 @@ const SharedCheckout = () => {
                                                 onClick={handleApproveProvision}
                                                 disabled={checkoutLoading}
                                             >
-                                                {checkoutLoading ? 'Processing...' : 'Approve Provision Bill'}
+                                                {checkoutLoading ? t('sharedCheckout.processing') : t('sharedCheckout.approveProvision')}
                                             </button>
                                         </div>
                                     ) : (
                                         <>
-                                            <div className="payment-options-shared" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                                {pharmacyConfig?.allowOnlinePayment !== false && (
-                                                    <div className={`pay-opt ${paymentMethod === 'Online' ? 'active' : ''}`} onClick={() => setPaymentMethod('Online')}>
-                                                        <div className="check-dot"></div>
-                                                        <span>💳 Online Payment Gateway (UPI / Cards / Netbanking)</span>
-                                                    </div>
-                                                )}
-                                                {/* Temporarily disabled Village Partner COD
-                                                {pharmacyConfig?.allowPartnerCod !== false && (
-                                                    <div className={`pay-opt ${paymentMethod === 'PARTNER_COD' ? 'active' : ''}`} onClick={() => setPaymentMethod('PARTNER_COD')}>
-                                                        <div className="check-dot"></div>
-                                                        <span>🏪 Village Partner COD (गाँव की दुकान पर नकद भुगतान)</span>
-                                                    </div>
-                                                )}
-                                                */}
-                                            </div>
-
                                             <button type="submit" className="btn-finalize-order" disabled={checkoutLoading}>
-                                                {checkoutLoading ? 'Processing...' : (
-                                                    paymentMethod === 'PARTNER_COD'
-                                                        ? `Confirm Order with Village Partner COD (₹${calculateTotal().toFixed(2)})`
-                                                        : `Pay ₹${calculateTotal().toFixed(2)} & Complete Order`
+                                                {checkoutLoading ? t('sharedCheckout.processing') : (
+                                                    t('sharedCheckout.payAmount', { amount: calculateTotal().toFixed(2) })
                                                 )}
                                             </button>
-                                            <p className="secure-p"><CheckCircle size={12} /> SSL Secure & Verified Health Logistics</p>
+                                         {/*   <p className="secure-p"><CheckCircle size={12} /> {t('sharedCheckout.secureNote')}</p>  */}
                                         </>
                                     )}
                                 </section>

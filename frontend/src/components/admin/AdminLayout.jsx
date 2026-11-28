@@ -658,7 +658,9 @@ const AdminLayout = () => {
                                                     </div>
                                                     <div className="notif-content">
                                                         <p className="notif-msg">{notif.message}</p>
-                                                        <span className="notif-time">{new Date(notif.createdAt).toLocaleTimeString()}</span>
+                                                        <span className="notif-time">
+                                                            {new Date(notif.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                                        </span>
                                                     </div>
                                                 </div>
                                             ))

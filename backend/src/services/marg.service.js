@@ -185,6 +185,15 @@ class MargService {
 
         if (ops.length > 0) {
             await MargProduct.bulkWrite(ops, { ordered: false });
+            const restockedCodes = productList
+                .filter(p => Number(p.stock || p.Stock || 0) > 0)
+                .map(p => String(p.code || p.Code || p.ProductCode || '').trim())
+                .filter(Boolean);
+            if (restockedCodes.length > 0) {
+                this.checkAndNotifyRestockedAdvanceOrders(restockedCodes).catch(err =>
+                    console.error('[MARG] Restock notification check failed:', err.message)
+                );
+            }
         }
     }
 
@@ -204,6 +213,116 @@ class MargService {
 
         if (ops.length > 0) {
             await MargProduct.bulkWrite(ops, { ordered: false });
+            const restockedCodes = stockList
+                .filter(s => Number(s.Stock || s.stock || 0) > 0)
+                .map(s => String(s.Code || s.code || '').trim())
+                .filter(Boolean);
+            if (restockedCodes.length > 0) {
+                this.checkAndNotifyRestockedAdvanceOrders(restockedCodes).catch(err =>
+                    console.error('[MARG] Restock notification check failed:', err.message)
+                );
+            }
+        }
+    }
+
+    /**
+     * Check if any Advance Paid orders have Shortlisted items that just came back in stock.
+     * Recalculates revised price/balance if MRP changed, notifies Admin and sends WhatsApp link to Customer.
+     */
+    async checkAndNotifyRestockedAdvanceOrders(restockedCodes = []) {
+        if (!restockedCodes.length) return;
+
+        const Order = require('../models/Order');
+        const User = require('../models/User');
+        const Notification = require('../models/Notification');
+        const whatsappService = require('./whatsappService');
+
+        const waitingOrders = await Order.find({
+            'advancePaymentDetails.isAdvanceOrder': true,
+            status: 'Advance Paid',
+            'advancePaymentDetails.restockedNotifiedAt': { $in: [null, undefined] },
+            items: {
+                $elemMatch: {
+                    fulfillmentStatus: 'Shortlisted',
+                    margPID: { $in: restockedCodes }
+                }
+            }
+        }).populate('user', 'name mobile');
+
+        if (!waitingOrders.length) return;
+
+        const frontendUrl = (process.env.FRONTEND_URL || 'https://www.tdmf.com').replace(/\/$/, '');
+        const admins = await User.find({
+            $or: [{ role: 'Admin' }, { roles: 'Admin' }]
+        }).select('_id').lean();
+
+        for (const order of waitingOrders) {
+            let anyItemRestocked = false;
+            let newItemsTotal = 0;
+
+            for (const item of order.items || []) {
+                if (item.fulfillmentStatus === 'Shortlisted' && item.margPID && restockedCodes.includes(String(item.margPID))) {
+                    const prod = await MargProduct.findOne({ Code: String(item.margPID) }).lean();
+                    if (prod && Number(prod.Stock) > 0) {
+                        anyItemRestocked = true;
+                        const packSize = Number(item.margPack) || Number(prod.Pack) || 1;
+                        const rawUnitMrp = Number(prod.MRP) || 0;
+                        if (rawUnitMrp > 0) {
+                            const newMrpPerStrip = packSize > 1 ? Number((rawUnitMrp * packSize).toFixed(2)) : rawUnitMrp;
+                            const strips = Number(item.strips) || 0;
+                            const looseTabs = Number(item.looseTabs) || 0;
+                            const stripEq = packSize > 1 && (strips > 0 || looseTabs > 0)
+                                ? (strips + looseTabs / packSize)
+                                : (Number(item.quantity) || 1);
+                            const disPct = Number(item.discountPercent) || Number(prod.Discount) || 0;
+                            const newPrice = Number((stripEq * newMrpPerStrip * (1 - disPct / 100)).toFixed(2));
+                            item.mrpPerStrip = newMrpPerStrip;
+                            item.price = newPrice;
+                        }
+                    }
+                }
+                newItemsTotal += Number(item.price) || 0;
+            }
+
+            if (!anyItemRestocked) continue;
+
+            const fees = (Number(order.financials?.platformFee) || 0) + (Number(order.financials?.deliveryCharge) || 0);
+            const revisedTotal = Number((newItemsTotal + fees).toFixed(2));
+            const advancePaid = Number(order.advancePaymentDetails?.advanceAmountPaid) || 0;
+            const balanceDue = Number(Math.max(0, revisedTotal - advancePaid).toFixed(2));
+
+            order.totalAmount = revisedTotal;
+            if (order.financials) order.financials.subtotal = Number(newItemsTotal.toFixed(2));
+            order.advancePaymentDetails.revisedTotalOnArrival = revisedTotal;
+            order.advancePaymentDetails.balanceDue = balanceDue;
+            order.advancePaymentDetails.restockedAt = new Date();
+            order.advancePaymentDetails.restockedNotifiedAt = new Date();
+            order.statusHistory.push({
+                status: order.status,
+                note: `Out-of-stock item restocked in MARG. Revised total: ₹${revisedTotal}, Pending balance: ₹${balanceDue}.`
+            });
+            await order.save();
+
+            const shortId = order._id.toString().slice(-6).toUpperCase();
+            const payLink = `${frontendUrl}/track/${order._id}`;
+
+            // 1. Notify Admins in-app
+            for (const adm of admins) {
+                await Notification.create({
+                    type: 'RESTOCK_ALERT',
+                    user: adm._id,
+                    message: `Restock Alert: Advance Order #${shortId} (${order.user?.name || 'Customer'}) item is back in stock! Pending balance: ₹${balanceDue}.`,
+                    referenceId: order._id,
+                    onModel: 'Order'
+                });
+            }
+
+            // 2. Notify Customer via WhatsApp with pending amount & payment link
+            const custMobile = order.shippingAddress?.phone || order.user?.mobile;
+            if (custMobile) {
+                const msg = `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की आउट-ऑफ़-स्टॉक दवाई अब स्टॉक में आ गई है! कृपया शेष राशि ₹${balanceDue.toFixed(2)} का भुगतान पूरा करें ताकि आपका ऑर्डर पैक होकर डिलीवर हो सके:\n${payLink}\n\nGood news! Your out-of-stock medicine for Order #${shortId} is now back in stock. Please complete your pending balance of ₹${balanceDue.toFixed(2)} using this link: ${payLink}`;
+                await whatsappService.sendMessage(custMobile, msg, { type: 'restock_balance_due', orderId: order._id });
+            }
         }
     }
 

@@ -16,7 +16,8 @@ const notificationSchema = new mongoose.Schema({
             'PRESCRIPTION_UPLOADED', 
             'PRESCRIPTION_VERIFIED', 
             'ORDER_PAID',
-            'ORDER_ARRIVED_AT_PARTNER_SHOP'
+            'ORDER_ARRIVED_AT_PARTNER_SHOP',
+            'RESTOCK_ALERT'
         ]
     },
     user: {

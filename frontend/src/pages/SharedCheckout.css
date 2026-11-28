@@ -5,10 +5,10 @@
 }
 
 .checkout-banner {
-    background: linear-gradient(135deg, var(--secondary) 0%, #004d46 100%);
+    background: linear-gradient(90deg, var(--secondary) 0%, var(--primary) 100%);
     color: white;
-    padding: 60px 0;
-    text-align: center;
+    padding: 0;
+    height: 6px;
 }
 
 .banner-content h1 {
@@ -24,9 +24,9 @@
 }
 
 .checkout-main {
-    margin-top: -40px;
-    padding-bottom: 80px;
-    max-width: 1200px;
+    margin-top: 24px;
+    padding: 0 16px 60px;
+    max-width: 1140px;
     margin-left: auto;
     margin-right: auto;
 }
@@ -1078,5 +1078,157 @@
     }
     .help-footer {
         padding: 15px 20px 25px;
+    }
+}
+
+
+/* Polished Compact Checkout Enhancements */
+.manual-order-pill {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.address-summary-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.address-street-block {
+    padding-bottom: 12px;
+    border-bottom: 1px dashed #cbd5e1;
+}
+
+.addr-label {
+    font-size: 11px;
+    color: #94a3b8;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    display: block;
+    margin-bottom: 3px;
+}
+
+.addr-value-lg {
+    font-size: 14.5px;
+    color: #1e293b;
+    font-weight: 600;
+    line-height: 1.45;
+}
+
+.addr-value {
+    font-size: 14px;
+    color: #1e293b;
+    font-weight: 600;
+}
+
+.address-grid-compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+}
+
+.v-item-top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.v-item-price-col {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.med-mrp-strike {
+    font-size: 12px;
+    color: #94a3b8;
+    text-decoration: line-through;
+    font-weight: 500;
+}
+
+.v-item-badges-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.v-badge-neutral {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+}
+
+.v-badge-discount {
+    background: #dcfce7;
+    color: #15803d;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
+.v-badge-gst {
+    color: #64748b;
+    font-size: 11.5px;
+    font-weight: 500;
+}
+
+.v-badge-shortlisted {
+    display: inline-block;
+    font-size: 10.5px;
+    color: #d97706;
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-top: 6px;
+}
+
+@media (max-width: 768px) {
+    .pane-card {
+        padding: 20px 18px;
+        border-radius: 20px;
+        margin-bottom: 16px;
+    }
+    .card-header-p {
+        margin-bottom: 14px;
+    }
+    .patient-meta-shared {
+        padding: 16px;
+        margin-bottom: 12px;
+    }
+    .meta-info-shared {
+        gap: 14px;
+    }
+    .v-item-card {
+        padding: 14px 16px;
+    }
+    .order-summary-footer {
+        margin-top: 18px;
+        padding-top: 16px;
+    }
+    .total-row-shared {
+        font-size: 1.45rem;
+        padding-top: 14px;
     }
 }
