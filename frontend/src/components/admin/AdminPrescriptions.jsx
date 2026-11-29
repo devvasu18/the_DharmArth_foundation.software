@@ -487,7 +487,7 @@ const AdminPrescriptions = () => {
                                             <span><Phone size={12} /> {selected.user?.mobile || selected.guestMobile}</span>
                                             <span className="sep">•</span>
                                             <span><Calendar size={12} /> {new Date(selected.createdAt).toLocaleString()}</span>
-                                            {selected.orderSource === 'Created by Medical/Admin' && (
+                                            {['Created by Medical/Admin', 'Phone Call Intake'].includes(selected.orderSource) && (
                                                 <span style={{
                                                     fontSize: '11px',
                                                     color: '#1d4ed8',
@@ -498,7 +498,7 @@ const AdminPrescriptions = () => {
                                                     marginLeft: '10px',
                                                     display: 'inline-block'
                                                 }}>
-                                                    Created by Medical/Admin
+                                                    {selected.orderSource}
                                                 </span>
                                             )}
                                         </div>
@@ -589,6 +589,14 @@ const AdminPrescriptions = () => {
                                                         <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>कोर्स की अवधि (Course Duration):</div>
                                                         <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: '#059669' }}>
                                                             {selected.courseDays} दिन का कोर्स
+                                                        </div>
+                                                    </div>
+                                                )}
+                                                {selected.deliveryMode && (
+                                                    <div style={{ background: '#fff', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: 1, minWidth: '180px' }}>
+                                                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>डिलीवरी का तरीका (Delivery Mode):</div>
+                                                        <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: '#2563eb' }}>
+                                                            {selected.deliveryMode}
                                                         </div>
                                                     </div>
                                                 )}

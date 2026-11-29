@@ -5,6 +5,7 @@ const Prescription = require('../src/models/Prescription');
 const Order = require('../src/models/Order');
 const User = require('../src/models/User');
 const Settings = require('../src/models/Settings');
+const Notification = require('../src/models/Notification');
 
 // Mock auth middleware for customer
 let mockCurrentUser = {
@@ -57,9 +58,13 @@ describe('FR-06: Multi-Tier Payments, Partner COD & Order Creation', () => {
                 platformFeePercent: 0,
                 deliveryChargeType: 'flat',
                 flatDeliveryCharge: 30,
-                gstPercent: 0
+                gstPercent: 0,
+                allowPartnerCod: true,
+                partnerCodLocations: '331502, 331517, Chhapar, Sandwa'
             }
         });
+        jest.spyOn(User, 'findById').mockResolvedValue(mockCurrentUser);
+        jest.spyOn(Notification, 'create').mockResolvedValue({ _id: new mongoose.Types.ObjectId() });
     });
 
     afterEach(() => {

@@ -27,7 +27,7 @@ const validate = (req, res, next) => {
 };
 
 router.post('/', optionalProtect, upload.single('prescription'), uploadPrescription);
-router.post('/:id/re-submit', protect, reSubmitPrescription);
+router.post('/:id/re-submit', optionalProtect, reSubmitPrescription);
 router.get('/my', protect, getMyPrescriptions);
 router.get('/', protect, checkPermission('Prescription Management', 'view'), getAllPrescriptions);
 router.patch('/:id/verify', 
@@ -36,7 +36,8 @@ router.patch('/:id/verify',
     [
         body('status').isIn(['Verified', 'Rejected', 'Doctor Approval Pending']),
         body('adminNote').optional().isString(),
-        body('verifiedItems').if(body('status').isIn(['Verified', 'Doctor Approval Pending'])).isArray().notEmpty(),
+        body('verifiedItems').if(body('status').equals('Verified')).isArray({ min: 1 }),
+        body('verifiedItems').if(body('status').equals('Doctor Approval Pending')).optional().isArray(),
     ],
     validate,
     verifyPrescription
@@ -45,10 +46,7 @@ router.post('/admin-create', protect, checkPermission('Prescription Management',
 router.get('/user-lookup/:mobile', protect, checkPermission('Prescription Management', 'view'), adminLookupUser);
 router.get('/:id/public', getPublicPrescription);
 router.get('/guest-history/:mobile', getGuestHistory);
-router.post('/:id/approve', (req, res, next) => {
-    // Optional protection: if session exists, great. If not, we still allow for shareable links.
-    next();
-}, approveAndCreateOrder);
+router.post('/:id/approve', optionalProtect, approveAndCreateOrder);
 router.post('/:id/approve-provision', approveProvisionBill);
 
 module.exports = router;

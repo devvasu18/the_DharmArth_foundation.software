@@ -50,6 +50,9 @@ const getPharmacyConfig = async () => {
             percentDeliveryBelowThreshold: 10,
             percentDeliveryAboveThreshold: 5,
             gstPercent: 12,
+            allowOnlinePayment: true,
+            allowPartnerCod: false,
+            partnerCodLocations: '',
             dayTimeContactText: "Pharmacist will contact you in 10-20 minutes",
             nightTimeContactText: "Foundation will contact you at 8:30 AM",
             faqs: [],
@@ -65,6 +68,9 @@ const getPharmacyConfig = async () => {
     }
     // Ensure new fields have defaults if they don't exist in saved config
     const mergedConfig = {
+        allowOnlinePayment: true,
+        allowPartnerCod: false,
+        partnerCodLocations: '',
         dayTimeContactText: "Pharmacist will contact you in 10-20 minutes",
         nightTimeContactText: "Foundation will contact you at 8:30 AM",
         faqs: [],

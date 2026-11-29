@@ -19,6 +19,9 @@ const PharmacySettings = () => {
         percentDeliveryBelowThreshold: 10,
         percentDeliveryAboveThreshold: 5,
         gstPercent: 12,
+        allowOnlinePayment: true,
+        allowPartnerCod: false,
+        partnerCodLocations: '',
         serviceableVillages: 'छापर, सांडवा, बीदासर',
         acceptedPincodes: '331502, 331517, 331501',
         pincodeVillages: [
@@ -721,12 +724,29 @@ const PharmacySettings = () => {
                             <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', fontWeight: '600', cursor: 'pointer', padding: '12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                                 <input 
                                     type="checkbox" 
-                                    checked={config.allowPartnerCod !== false} 
+                                    checked={config.allowPartnerCod === true} 
                                     onChange={(e) => setConfig({...config, allowPartnerCod: e.target.checked})}
                                 />
-                                Allow Partner Cash-on-Delivery (COD)
+                                Allow Partner Cash-on-Delivery (PARTNER_COD)
                             </label>
                         </div>
+                        {config.allowPartnerCod === true && (
+                            <div style={{ marginTop: '14px', padding: '12px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
+                                <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#166534', marginBottom: '6px' }}>
+                                    Selected Locations for Partner COD (PIN Codes or Village/City names, comma-separated):
+                                </label>
+                                <input
+                                    type="text"
+                                    value={config.partnerCodLocations || ''}
+                                    onChange={(e) => setConfig({ ...config, partnerCodLocations: e.target.value })}
+                                    placeholder="e.g. 331502, छापर, सांडवा"
+                                    style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #86efac', fontSize: '13px' }}
+                                />
+                                <small style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#15803d' }}>
+                                    PARTNER_COD will ONLY be shown to customers whose PIN code or Village/City matches this list.
+                                </small>
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>

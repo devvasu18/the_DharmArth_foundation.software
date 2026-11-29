@@ -96,17 +96,28 @@ router.post('/orders/:id/handover-otp', protect, async (req, res) => {
             }
         }
 
+        const balanceDue = Number(order.advancePaymentDetails?.balanceDue) || 0;
+        const expectedCodAmount = balanceDue > 0
+            ? balanceDue
+            : (order.paymentDetails?.method === 'PARTNER_COD' ? (Number(order.totalAmount) || 0) : 0);
+
         order.status = 'Delivered';
         if (order.partnerShop) {
             order.partnerShop.codCollected = Boolean(cashCollected);
             if (cashCollected) {
-                order.partnerShop.codAmount = order.paymentDetails?.method === 'PARTNER_COD' 
-                    ? (order.advancePaymentDetails?.balanceDue || order.totalAmount) 
-                    : 0;
+                order.partnerShop.codAmount = expectedCodAmount;
             }
         }
 
-        if (order.paymentDetails?.method === 'PARTNER_COD') {
+        if (cashCollected && expectedCodAmount > 0) {
+            if (order.advancePaymentDetails) {
+                order.advancePaymentDetails.advanceAmountPaid = Number(((order.advancePaymentDetails.advanceAmountPaid || 0) + expectedCodAmount).toFixed(2));
+                order.advancePaymentDetails.balanceDue = 0;
+            }
+            if (order.paymentDetails) {
+                order.paymentDetails.status = 'Completed';
+            }
+        } else if (order.paymentDetails?.method === 'PARTNER_COD') {
             order.paymentDetails.status = 'Completed';
         }
 

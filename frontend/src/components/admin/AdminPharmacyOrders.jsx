@@ -21,9 +21,13 @@ import { useConfirm } from '../../context/ConfirmContext';
 import toast from 'react-hot-toast';
 
 const getStatusIndex = (status) => {
-    if (status === 'Awaiting Approval') return 0;
-    const order = ['Payment Pending', 'Processing', 'Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'];
-    return order.indexOf(status);
+    if (status === 'Awaiting Approval' || status === 'Payment Pending' || status === 'Doctor Consultation Pending') return 0;
+    if (status === 'Advance Paid' || status === 'Processing') return 1;
+    if (status === 'Ready for Packing') return 2;
+    if (status === 'Ready for Dispatch') return 3;
+    if (status === 'In Transit' || status === 'Arrived at Partner Shop' || status === 'Out for Delivery') return 4;
+    if (status === 'Delivered') return 5;
+    return -1;
 };
 
 const AdminPharmacyOrders = () => {
@@ -208,7 +212,7 @@ const AdminPharmacyOrders = () => {
                                                 <div className="info">
                                                     <span className="name">{order.user?.name || 'Guest User'}</span>
                                                     <span className="phone">{order.user?.mobile}</span>
-                                                    {order.orderSource === 'Created by Medical/Admin' && (
+                                                    {['Created by Medical/Admin', 'Phone Call Intake'].includes(order.orderSource) && (
                                                         <span style={{
                                                             fontSize: '9px',
                                                             backgroundColor: '#eff6ff',
@@ -220,7 +224,7 @@ const AdminPharmacyOrders = () => {
                                                             marginTop: '2px',
                                                             width: 'fit-content'
                                                         }}>
-                                                            Created by Medical/Admin
+                                                            {order.orderSource}
                                                         </span>
                                                     )}
                                                 </div>

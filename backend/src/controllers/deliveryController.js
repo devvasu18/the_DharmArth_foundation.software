@@ -157,7 +157,13 @@ exports.bulkAssignDelivery = async (req, res) => {
                 deliveryBoy.name,
                 vehicleName || bus?.busName || 'Vehicle',
                 pickupStoppage,
-                results.length // Pass count to service if supported, or just keep original
+                {
+                    busNumber: bus?.busNumber,
+                    dispatchedAt: new Date(),
+                    estimatedArrivalTime,
+                    busImage: bus?.image,
+                    orderCount: results.length
+                }
             );
         }
 
@@ -179,8 +185,8 @@ const processAssignment = async (data, sendNotification = true) => {
     const order = await Order.findById(orderId);
     if (!order) throw new Error(`Order ${orderId} not found`);
 
-    const isPaid = order.paymentDetails && order.paymentDetails.status === 'Completed';
-    const isCOD = order.paymentDetails && order.paymentDetails.method === 'COD';
+    const isPaid = order.paymentDetails && ['Completed', 'Partially Paid'].includes(order.paymentDetails.status);
+    const isCOD = order.paymentDetails && ['COD', 'PARTNER_COD'].includes(order.paymentDetails.method);
 
     if (!isPaid && !isCOD) {
         throw new Error(`Order ${orderId} is unpaid`);
@@ -229,18 +235,39 @@ const processAssignment = async (data, sendNotification = true) => {
         }
     });
 
-    // 4. WhatsApp Notification (if single assignment)
+    // 4. WhatsApp Notification to Delivery Boy & Delivery Partner (with bus photo, number, time, arrival time)
     if (sendNotification) {
         const User = require('../models/User');
+        const whatsappService = require('../services/whatsappService');
+        const dispatchMeta = {
+            busNumber: bus?.busNumber,
+            dispatchedAt: new Date(),
+            estimatedArrivalTime,
+            busImage: bus?.image
+        };
         const deliveryBoy = await User.findById(deliveryBoyId);
         if (deliveryBoy && deliveryBoy.mobile) {
-            const whatsappService = require('../services/whatsappService');
             await whatsappService.sendDeliveryAssignmentNotification(
                 deliveryBoy.mobile,
                 deliveryBoy.name,
                 vehicleName || bus?.busName || 'Vehicle',
-                pickupStoppage
+                pickupStoppage,
+                dispatchMeta
             );
+        }
+
+        // Also notify assigned Village Partner Shop if linked
+        if (order.partnerShop?.partnerId) {
+            const partnerUser = await User.findById(order.partnerShop.partnerId);
+            if (partnerUser && partnerUser.mobile) {
+                await whatsappService.sendDeliveryAssignmentNotification(
+                    partnerUser.mobile,
+                    partnerUser.name,
+                    vehicleName || bus?.busName || 'Vehicle',
+                    pickupStoppage,
+                    dispatchMeta
+                );
+            }
         }
     }
 
@@ -255,8 +282,8 @@ exports.getUnassignedOrders = async (req, res) => {
         const orders = await Order.find({
             status: 'Ready for Dispatch',
             $or: [
-                { 'paymentDetails.status': 'Completed' },
-                { 'paymentDetails.method': 'COD' }
+                { 'paymentDetails.status': { $in: ['Completed', 'Partially Paid'] } },
+                { 'paymentDetails.method': { $in: ['COD', 'PARTNER_COD'] } }
             ]
         })
         .populate('user', 'name mobile email')

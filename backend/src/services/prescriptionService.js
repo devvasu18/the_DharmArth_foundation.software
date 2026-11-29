@@ -107,7 +107,8 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             },
             status: hasShortlistedItems ? 'Advance Paid' : 'Processing',
             orderType: 'Medicine',
-            orderSource: prescription.orderSource || 'Website'
+            orderSource: prescription.orderSource || 'Website',
+            deliveryMode: prescription.deliveryMode || 'Bus / Partner Shop Pickup'
         });
 
         // 2. Update prescription state

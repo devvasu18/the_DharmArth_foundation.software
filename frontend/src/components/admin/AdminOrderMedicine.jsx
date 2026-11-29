@@ -528,43 +528,61 @@ const AdminOrderMedicine = () => {
     };
 
     if (createdPrescription) {
+        const isDocPending = createdPrescription.status === 'Doctor Approval Pending';
         const checkoutUrl = `${window.location.origin}/checkout/${createdPrescription._id}`;
         return (
             <div className="admin-order-medicine-premium">
                 <header className="page-header-admin">
                     <div className="title-area">
-                        <h1>Order Generated Successfully!</h1>
-                        <p>Share checkout payment link directly with the customer</p>
+                        <h1>{isDocPending ? 'Consultation Sent to Doctor!' : 'Order Generated Successfully!'}</h1>
+                        <p>
+                            {isDocPending
+                                ? 'Awaiting Doctor review and endorsement before customer checkout'
+                                : 'Share checkout payment link directly with the customer'}
+                        </p>
                     </div>
                 </header>
                 <div className="glass-card-admin order-success-card">
-                    <div className="success-icon-circle">
+                    <div className="success-icon-circle" style={isDocPending ? { background: '#f5f3ff', color: '#7c3aed' } : undefined}>
                         <Check size={48} />
                     </div>
-                    <h2>Medicine Order generated!</h2>
+                    <h2>{isDocPending ? 'Doctor Approval Pending' : 'Medicine Order generated!'}</h2>
                     <p style={{ color: '#475569', maxWidth: '600px', fontSize: '1.05rem' }}>
-                        Manual order has been successfully created under <b>{userName || 'Guest User'}</b> ({userMobile}).
-                        The order defaults to a <b>Verified</b> status and is awaiting payment completion from the user.
+                        {isDocPending ? (
+                            <>
+                                Manual order has been created under <b>{userName || 'Guest User'}</b> ({userMobile}) and routed to the <b>Doctor Dashboard</b>.
+                                Once the doctor approves, the checkout link will be sent automatically to the customer.
+                            </>
+                        ) : (
+                            <>
+                                Manual order has been successfully created under <b>{userName || 'Guest User'}</b> ({userMobile}).
+                                The order defaults to a <b>Verified</b> status and is awaiting payment completion from the user.
+                            </>
+                        )}
                     </p>
 
-                    <div className="checkout-link-box">
-                        <span className="checkout-link-text">{checkoutUrl}</span>
-                        <button className="btn-copy" onClick={handleCopyLink}>
-                            <Copy size={16} /> Copy
-                        </button>
-                    </div>
+                    {!isDocPending && (
+                        <div className="checkout-link-box">
+                            <span className="checkout-link-text">{checkoutUrl}</span>
+                            <button className="btn-copy" onClick={handleCopyLink}>
+                                <Copy size={16} /> Copy
+                            </button>
+                        </div>
+                    )}
 
                     <div style={{ display: 'flex', gap: '15px', marginTop: '20px' }}>
-                        <a 
-                            href={checkoutUrl} 
-                            target="_blank" 
-                            rel="noopener noreferrer" 
-                            style={{ textDecoration: 'none' }}
-                        >
-                            <button className="btn-copy" style={{ background: '#2563eb', padding: '12px 24px', fontSize: '0.95rem' }}>
-                                <Share2 size={16} /> Open Checkout page
-                            </button>
-                        </a>
+                        {!isDocPending && (
+                            <a 
+                                href={checkoutUrl} 
+                                target="_blank" 
+                                rel="noopener noreferrer" 
+                                style={{ textDecoration: 'none' }}
+                            >
+                                <button className="btn-copy" style={{ background: '#2563eb', padding: '12px 24px', fontSize: '0.95rem' }}>
+                                    <Share2 size={16} /> Open Checkout page
+                                </button>
+                            </a>
+                        )}
                         <button className="btn-primary-action" onClick={resetForm}>
                             Create Another Order
                         </button>

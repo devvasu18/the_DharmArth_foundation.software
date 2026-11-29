@@ -32,8 +32,6 @@ const SharedCheckout = () => {
     const [checkoutLoading, setCheckoutLoading] = useState(false);
     const [success, setSuccess] = useState(false);
     const [imageModalSrc, setImageModalSrc] = useState(null);
-    const [isDetecting, setIsDetecting] = useState(false);
-    const [showLocationHelp, setShowLocationHelp] = useState(false);
 
     const [shippingDetails, setShippingDetails] = useState({
         street: '',
@@ -44,71 +42,8 @@ const SharedCheckout = () => {
         altPhone: ''
     });
 
-    const detectLocation = () => {
-        if (!navigator.geolocation) {
-            toast.error("Geolocation is not supported by your browser");
-            return;
-        }
-
-        setIsDetecting(true);
-        navigator.geolocation.getCurrentPosition(
-            async (position) => {
-                try {
-                    const { latitude, longitude } = position.coords;
-                    const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-                    const response = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}`);
-                    const data = await response.json();
-
-                    if (data.status === 'OK' && data.results[0]) {
-                        const components = data.results[0].address_components;
-                        let street = data.results[0].formatted_address;
-                        let locality = '';
-                        let sublocality = '';
-                        let district = '';
-                        let state = '';
-                        let zip = '';
-
-                        components.forEach(c => {
-                            if (c.types.includes('locality')) locality = c.long_name;
-                            if (c.types.includes('sublocality_level_1') || c.types.includes('sublocality')) sublocality = c.long_name;
-                            if (c.types.includes('administrative_area_level_2')) district = c.long_name;
-                            if (c.types.includes('postal_town')) locality = locality || c.long_name;
-                            if (c.types.includes('administrative_area_level_1')) state = c.long_name;
-                            if (c.types.includes('postal_code')) zip = c.long_name;
-                        });
-
-                        const detectedCity = locality || sublocality || district || '';
-
-                        setShippingDetails(prev => ({
-                            ...prev,
-                            street,
-                            city: detectedCity || prev.city,
-                            state: state || prev.state,
-                            zip: zip || prev.zip
-                        }));
-                        toast.success("Location detected!");
-                    } else {
-                        toast.error("Failed to fetch address. Please enter manually.");
-                    }
-                } catch (error) {
-                    console.error("Location error:", error);
-                    toast.error("Error detecting location");
-                } finally {
-                    setIsDetecting(false);
-                }
-            },
-            (error) => {
-                setIsDetecting(false);
-                console.error("Location error:", error);
-                setShowLocationHelp(true);
-            }
-        );
-    };
     const [paymentMethod, setPaymentMethod] = useState('Online');
-    const [savedAddresses, setSavedAddresses] = useState([]);
-    const [isLoggedIn, setIsLoggedIn] = useState(false);
     const [showDosageMap, setShowDosageMap] = useState({});
-    const [isOrderingForOther, setIsOrderingForOther] = useState(false);
     const [pharmacyConfig, setPharmacyConfig] = useState(null);
 
     const { user: authUser } = useAuth();
@@ -117,7 +52,6 @@ const SharedCheckout = () => {
         fetchPrescription();
         fetchPharmacyConfig();
         if (authUser) {
-            setIsLoggedIn(true);
             fetchSavedAddresses();
         }
     }, [id, authUser]);
@@ -135,9 +69,8 @@ const SharedCheckout = () => {
         try {
             const res = await api.get('/users/profile');
             if (res.data.savedAddresses && res.data.savedAddresses.length > 0) {
-                setSavedAddresses(res.data.savedAddresses);
-                // Pre-fill with first address
-                setShippingDetails(res.data.savedAddresses[0]);
+                // Pre-fill with first address if prescription doesn't already provide one
+                setShippingDetails(prev => (prev.street ? prev : res.data.savedAddresses[0]));
             }
         } catch (err) {
             console.error("Failed to fetch saved addresses", err);
@@ -157,7 +90,6 @@ const SharedCheckout = () => {
             if (res.data.pendingShippingAddress && res.data.pendingShippingAddress.street) {
                 setShippingDetails(res.data.pendingShippingAddress);
             } else if (res.data.user?.savedAddresses && res.data.user.savedAddresses.length > 0) {
-                setSavedAddresses(res.data.user.savedAddresses);
                 setShippingDetails(res.data.user.savedAddresses[0]);
             }
 
@@ -165,22 +97,6 @@ const SharedCheckout = () => {
         } catch (err) {
             setError(err.response?.data?.message || 'Prescription not found or inaccessible.');
             setLoading(false);
-        }
-    };
-
-    const handleInputChange = (e) => {
-        const { name, value } = e.target;
-        setShippingDetails(prev => ({ ...prev, [name]: value }));
-    };
-
-    const handleAddressSelect = (addr) => {
-        setShippingDetails(addr);
-        // If the address has a phone number that is different from the prescription user's main mobile,
-        // we automatically show the phone fields.
-        if (addr.phone && addr.phone !== prescription.user?.mobile) {
-            setIsOrderingForOther(true);
-        } else {
-            setIsOrderingForOther(false);
         }
     };
 
@@ -659,9 +575,63 @@ const SharedCheckout = () => {
                                         </div>
                                     ) : (
                                         <>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
+                                                <label
+                                                    style={{
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: '10px',
+                                                        padding: '10px 12px',
+                                                        borderRadius: '8px',
+                                                        border: paymentMethod === 'Online' ? '2px solid #00bfa5' : '1px solid #e2e8f0',
+                                                        background: paymentMethod === 'Online' ? '#f0fdfa' : '#ffffff',
+                                                        cursor: 'pointer',
+                                                        fontSize: '13px',
+                                                        fontWeight: '600'
+                                                    }}
+                                                >
+                                                    <input
+                                                        type="radio"
+                                                        name="sharedPaymentMethod"
+                                                        value="Online"
+                                                        checked={paymentMethod === 'Online'}
+                                                        onChange={() => setPaymentMethod('Online')}
+                                                    />
+                                                    <span>{t('pharmacy.onlinePayment') || 'Online Payment (UPI / Cards / Netbanking)'}</span>
+                                                </label>
+
+                                                {pharmacyConfig?.allowPartnerCod === true && (
+                                                    <label
+                                                        style={{
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            gap: '10px',
+                                                            padding: '10px 12px',
+                                                            borderRadius: '8px',
+                                                            border: paymentMethod === 'PARTNER_COD' ? '2px solid #00bfa5' : '1px solid #e2e8f0',
+                                                            background: paymentMethod === 'PARTNER_COD' ? '#f0fdfa' : '#ffffff',
+                                                            cursor: 'pointer',
+                                                            fontSize: '13px',
+                                                            fontWeight: '600'
+                                                        }}
+                                                    >
+                                                        <input
+                                                            type="radio"
+                                                            name="sharedPaymentMethod"
+                                                            value="PARTNER_COD"
+                                                            checked={paymentMethod === 'PARTNER_COD'}
+                                                            onChange={() => setPaymentMethod('PARTNER_COD')}
+                                                        />
+                                                        <span>Partner Cash-on-Delivery (PARTNER_COD)</span>
+                                                    </label>
+                                                )}
+                                            </div>
+
                                             <button type="submit" className="btn-finalize-order" disabled={checkoutLoading}>
                                                 {checkoutLoading ? t('sharedCheckout.processing') : (
-                                                    t('sharedCheckout.payAmount', { amount: calculateTotal().toFixed(2) })
+                                                    paymentMethod === 'PARTNER_COD'
+                                                        ? `Place Order (Partner COD • ₹${calculateTotal().toFixed(2)})`
+                                                        : t('sharedCheckout.payAmount', { amount: calculateTotal().toFixed(2) })
                                                 )}
                                             </button>
                                          {/*   <p className="secure-p"><CheckCircle size={12} /> {t('sharedCheckout.secureNote')}</p>  */}
@@ -683,53 +653,6 @@ const SharedCheckout = () => {
                             alt="Full View"
                         />
                         <button className="btn-close-modal-p" onClick={() => setImageModalSrc(null)}>✕</button>
-                    </div>
-                </div>
-            )}
-
-            {/* Location Help Modal */}
-            {showLocationHelp && (
-                <div className="location-help-overlay" onClick={() => setShowLocationHelp(false)}>
-                    <div className="location-help-card" onClick={e => e.stopPropagation()}>
-                        <div className="help-header">
-                            <div className="help-icon-circle">
-                                <MapPin size={28} color="#3182ce" />
-                            </div>
-                            <h3>How to Enable Location</h3>
-                            <button className="close-help" onClick={() => setShowLocationHelp(false)}>✕</button>
-                        </div>
-
-                        <div className="help-body">
-                            <p className="help-intro">For a faster checkout, please allow location access in your browser settings:</p>
-
-                            <div className="instruction-image">
-                                <img src="/assets/images/location_guide.png" alt="Location Guide" />
-                            </div>
-
-                            <div className="steps-list">
-                                <div className="step-item">
-                                    <span className="step-num">1</span>
-                                    <p>Click the <strong>Lock</strong> or <strong>Info</strong> icon in the address bar.</p>
-                                </div>
-                                <div className="step-item">
-                                    <span className="step-num">2</span>
-                                    <p>Find <strong>Location</strong> and toggle it to <strong>Allow</strong>.</p>
-                                </div>
-                                <div className="step-item">
-                                    <span className="step-num">3</span>
-                                    <p>Refresh the page and try again.</p>
-                                </div>
-                            </div>
-
-                            <div className="help-note">
-                                <Info size={16} />
-                                <span>Alternatively, you can enter your address manually in the form.</span>
-                            </div>
-                        </div>
-
-                        <div className="help-footer">
-                            <button className="btn-got-it" onClick={() => setShowLocationHelp(false)}>Got It</button>
-                        </div>
                     </div>
                 </div>
             )}

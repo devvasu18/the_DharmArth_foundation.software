@@ -58,6 +58,11 @@ const orderSchema = new mongoose.Schema({
         type: Number,
         default: 15
     },
+    deliveryMode: {
+        type: String,
+        enum: ['Home Delivery', 'Bus / Partner Shop Pickup'],
+        default: 'Bus / Partner Shop Pickup'
+    },
     advancePaymentDetails: {
         isAdvanceOrder: { type: Boolean, default: false },
         tokenPercentage: { type: Number, default: 50 },

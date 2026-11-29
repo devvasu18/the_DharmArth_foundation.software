@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import {
     Sparkles, PackageCheck, AlertCircle, IndianRupee,
-    ArrowRight, CheckCircle, RefreshCw, Send, Clock, RotateCcw
+    ArrowRight, CheckCircle, RefreshCw, Send, Clock, RotateCcw, BellRing
 } from 'lucide-react';
 import './AdminRestockedOrders.css';
 
@@ -13,21 +13,97 @@ const AdminRestockedOrders = () => {
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [revisedTotal, setRevisedTotal] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    const [restockedPids, setRestockedPids] = useState({});
+    const [restockAlarmActive, setRestockAlarmActive] = useState(false);
+    const prevCountRef = useRef(0);
+    const prevReadyCountRef = useRef(0);
+
+    const playRestockAlarm = () => {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const audioCtx = new AudioCtx();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(980, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.9);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.9);
+        } catch (e) {
+            // Browser autoplay policy may block until user interacts
+        }
+    };
 
     useEffect(() => {
         fetchRestockedOrders();
+        const interval = setInterval(() => {
+            fetchRestockedOrders(true);
+        }, 30000);
+        return () => clearInterval(interval);
     }, []);
 
-    const fetchRestockedOrders = async () => {
-        setLoading(true);
+    const fetchRestockedOrders = async (isPoll = false) => {
+        if (!isPoll) {
+            setLoading(true);
+            try {
+                await api.post('/orders/advance-orders/check-restock');
+            } catch (e) {
+                // Non-fatal
+            }
+        }
         try {
             const res = await api.get('/orders/advance-orders/restocked');
-            setOrders(res.data);
+            const list = res.data || [];
+            setOrders(list);
+
+            // Check MARG ERP stock for shortlisted items in advance orders
+            const pids = [];
+            list.forEach(o => {
+                (o.items || []).forEach(it => {
+                    if (it.fulfillmentStatus === 'Shortlisted' && it.margPID) {
+                        pids.push(it.margPID);
+                    }
+                });
+            });
+
+            let availability = {};
+            if (pids.length > 0) {
+                try {
+                    const stockRes = await api.post('/marg/check-stock-bulk', { pids: [...new Set(pids)] });
+                    availability = stockRes.data?.availability || {};
+                    setRestockedPids(availability);
+                } catch (err) {
+                    // Non-fatal if MARG is offline
+                }
+            }
+
+            const readyOrdersCount = list.filter(o =>
+                Boolean(o.advancePaymentDetails?.restockedAt) ||
+                (o.items || []).some(it => it.fulfillmentStatus === 'Shortlisted' && it.margPID && availability[it.margPID] === true)
+            ).length;
+
+            if (
+                (prevCountRef.current > 0 && list.length > prevCountRef.current) ||
+                (readyOrdersCount > prevReadyCountRef.current)
+            ) {
+                setRestockAlarmActive(true);
+                playRestockAlarm();
+                toast.success('Advance order medicine stock arrived! Ready for completion.', { duration: 6000 });
+            } else if (readyOrdersCount > 0 && !isPoll) {
+                setRestockAlarmActive(true);
+            }
+
+            prevCountRef.current = list.length;
+            prevReadyCountRef.current = readyOrdersCount;
         } catch (error) {
             console.error(error);
-            toast.error('Failed to load restocked advance orders');
+            if (!isPoll) toast.error('Failed to load restocked advance orders');
         } finally {
-            setLoading(false);
+            if (!isPoll) setLoading(false);
         }
     };
 
@@ -92,10 +168,36 @@ const AdminRestockedOrders = () => {
                     </h1>
                     <p>Fulfill waiting advance orders whose out-of-stock items have arrived in MARG ERP. Recalculate price hikes and trigger packing.</p>
                 </div>
-                <button className="btn-refresh" onClick={fetchRestockedOrders}>
+                <button className="btn-refresh" onClick={() => fetchRestockedOrders(false)}>
                     <RefreshCw size={16} /> Refresh Restock Queue
                 </button>
             </div>
+
+            {restockAlarmActive && (
+                <div style={{
+                    background: '#fef3c7',
+                    border: '1.5px solid #f59e0b',
+                    borderRadius: '12px',
+                    padding: '12px 18px',
+                    marginBottom: '16px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px'
+                }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#92400e', fontWeight: '700', fontSize: '14px' }}>
+                        <BellRing size={20} color="#d97706" />
+                        <span>Restock Arrival Alert: Advance order medicines have arrived in MARG ERP! Please recalculate & complete orders.</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setRestockAlarmActive(false)}
+                        style={{ background: '#d97706', color: '#fff', border: 'none', borderRadius: '8px', padding: '6px 12px', fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}
+                    >
+                        Acknowledge
+                    </button>
+                </div>
+            )}
 
             {loading ? (
                 <div className="loading-card">
@@ -127,9 +229,18 @@ const AdminRestockedOrders = () => {
                                 <tbody>
                                     {orders.map((o) => {
                                         const advancePaid = o.advancePaymentDetails?.advanceAmountPaid || 0;
+                                        const isRestocked = Boolean(o.advancePaymentDetails?.restockedAt) ||
+                                            (o.items || []).some(it => it.fulfillmentStatus === 'Shortlisted' && it.margPID && restockedPids[it.margPID] === true);
                                         return (
                                             <tr key={o._id} className={selectedOrder?._id === o._id ? 'selected-row' : ''}>
-                                                <td><strong>#{o._id.slice(-6).toUpperCase()}</strong></td>
+                                                <td>
+                                                    <strong>#{o._id.slice(-6).toUpperCase()}</strong>
+                                                    {isRestocked && (
+                                                        <div style={{ fontSize: '10px', fontWeight: '700', color: '#15803d', background: '#dcfce7', padding: '2px 6px', borderRadius: '6px', display: 'inline-block', marginTop: '3px' }}>
+                                                            ✓ Stock Arrived
+                                                        </div>
+                                                    )}
+                                                </td>
                                                 <td>
                                                     <div>{o.user?.name || 'Customer'}</div>
                                                     <small className="text-muted">{o.user?.mobile}</small>

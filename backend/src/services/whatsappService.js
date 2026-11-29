@@ -464,15 +464,30 @@ class WhatsappService {
     /**
      * Specialized: Send Delivery Assignment WhatsApp Notification
      */
-    async sendDeliveryAssignmentNotification(mobile, name, vehicleName, pickupStoppage) {
+    async sendDeliveryAssignmentNotification(mobile, name, vehicleName, pickupStoppage, details = {}) {
         const lang = await this._getRecipientLanguage(mobile);
+        const busNumber = details?.busNumber || 'N/A';
+        const dispatchTime = details?.dispatchedAt
+            ? new Date(details.dispatchedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+            : new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        const arrivalTime = details?.estimatedArrivalTime || 'As per schedule';
+        const busPhoto = details?.busImage ? `\nBus Photo: ${details.busImage}` : '';
+
         const template = await this._getTemplate('whatsapp_delivery_assignment_template', lang)
             || (lang === 'hi'
-                ? "नमस्ते {name}, आपको एक नया कूरियर सौंपा गया है। कृपया इसे {pickupStoppage} पर {vehicleName} बस को सौंपें। सुरक्षित यात्रा! 🚚"
-                : "Hello {name}, a new courier has been assigned to you. Please deliver it to the bus {vehicleName} at {pickupStoppage}. Safe travels! 🚚");
+                ? "नमस्ते {name}, डिस्पैच अलर्ट! बस: {vehicleName} (नंबर: {busNumber}), स्टॉप: {pickupStoppage}, डिस्पैच समय: {dispatchTime}, अनुमानित आगमन: {arrivalTime}। कृपया समय पर प्राप्त करें। 🚚{busPhoto}"
+                : "Hello {name}, Dispatch Alert! Bus: {vehicleName} (No: {busNumber}), Stop: {pickupStoppage}, Dispatch Time: {dispatchTime}, Est. Arrival: {arrivalTime}. Please receive on time. 🚚{busPhoto}");
 
-        const message = this._replacePlaceholders(template, { name, vehicleName, pickupStoppage });
-        return this.sendMessage(mobile, message, { type: 'delivery_assignment' });
+        const message = this._replacePlaceholders(template, {
+            name,
+            vehicleName,
+            pickupStoppage,
+            busNumber,
+            dispatchTime,
+            arrivalTime,
+            busPhoto
+        });
+        return this.sendMessage(mobile, message, { type: 'delivery_assignment', mediaUrl: details?.busImage });
     }
 
     /**

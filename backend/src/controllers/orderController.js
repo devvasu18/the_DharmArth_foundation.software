@@ -163,7 +163,7 @@ const getAllOrders = async (req, res) => {
 // @access  Private/Admin
 const updateOrderStatus = async (req, res) => {
     try {
-        const order = await Order.findById(req.params.id);
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile');
         if (!order) return res.status(404).json({ message: 'Order not found' });
 
         const { status, note } = req.body;
@@ -178,6 +178,45 @@ const updateOrderStatus = async (req, res) => {
 
         order.statusHistory.push({ status, note });
         await order.save();
+
+        // Notify customer via in-app notification, socket, and WhatsApp (non-blocking)
+        try {
+            const io = req.app.get('io');
+            const shortId = order._id.toString().slice(-6).toUpperCase();
+            const frontendUrl = (process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '');
+            const trackLink = `${frontendUrl}/track/${order._id}`;
+            const statusMsg = `Your medicine order #${shortId} status is now: ${status}.${note ? ` Note: ${note}` : ''}`;
+
+            if (order.user?._id) {
+                const notificationService = require('../services/notificationService');
+                await notificationService.notify({
+                    userId: order.user._id,
+                    type: 'SYSTEM',
+                    message: statusMsg,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    io
+                });
+                if (io) {
+                    io.to(`user_${order.user._id}`).emit('order_status_updated', {
+                        orderId: order._id,
+                        status,
+                        note
+                    });
+                }
+            }
+
+            const custMobile = order.shippingAddress?.phone || order.user?.mobile;
+            if (custMobile) {
+                const whatsappService = require('../services/whatsappService');
+                const waMsg = `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} का स्टेटस अपडेट होकर "${status}" हो गया है। लाइव ट्रैक करें: ${trackLink}\n\nOrder #${shortId} status updated to: ${status}. Track live: ${trackLink}`;
+                whatsappService.sendMessage(custMobile, waMsg, { type: 'order_status_update', orderId: order._id }).catch(e =>
+                    console.error('[WhatsApp] Order status notification failed:', e.message)
+                );
+            }
+        } catch (notifErr) {
+            console.error('Order status notification error:', notifErr);
+        }
 
         res.json(order);
     } catch (error) {
@@ -506,6 +545,74 @@ const pushOrderToMarg = async (req, res) => {
     }
 };
 
+// @desc    Switch remaining balance on an advance order to Partner COD
+// @route   POST /api/orders/public/:id/balance-partner-cod
+// @access  Public (via tracking link)
+const selectBalancePartnerCod = async (req, res) => {
+    try {
+        const order = await Order.findById(req.params.id);
+        if (!order) {
+            return res.status(404).json({ message: 'Order not found' });
+        }
+
+        const balanceDue = Number(order.advancePaymentDetails?.balanceDue) || 0;
+        if (balanceDue <= 0) {
+            return res.status(400).json({ message: 'No pending balance due on this order' });
+        }
+
+        const { getPharmacyConfig } = require('./settingsController');
+        const config = await getPharmacyConfig();
+        if (config.allowPartnerCod !== true) {
+            return res.status(400).json({ message: 'Partner Cash-on-Delivery is currently disabled by admin' });
+        }
+
+        const allowedLocs = String(config.partnerCodLocations || '')
+            .split(',')
+            .map(s => s.trim().toLowerCase())
+            .filter(Boolean);
+        const pin = String(order.shippingAddress?.zip || '').trim().toLowerCase();
+        const village = String(order.shippingAddress?.villageName || '').trim().toLowerCase();
+        const city = String(order.shippingAddress?.city || '').trim().toLowerCase();
+        const isLocAllowed = allowedLocs.length > 0 && (
+            (pin && allowedLocs.includes(pin)) ||
+            (village && allowedLocs.includes(village)) ||
+            (city && allowedLocs.includes(city))
+        );
+        if (!isLocAllowed) {
+            return res.status(400).json({ message: 'Partner Cash-on-Delivery is not available for this delivery location' });
+        }
+
+        if (!order.paymentDetails) order.paymentDetails = {};
+        order.paymentDetails.method = 'PARTNER_COD';
+        if (['Advance Paid', 'Payment Pending'].includes(order.status)) {
+            order.status = 'Ready for Packing';
+        }
+        order.statusHistory.push({
+            status: order.status,
+            note: `Customer opted to pay remaining balance ₹${balanceDue.toFixed(2)} via Partner COD on delivery.`
+        });
+        await order.save();
+
+        res.json({ message: 'Remaining balance set to Partner COD', order });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// @desc    Manually trigger MARG ERP restock auto-detection for pending advance orders
+// @route   POST /api/orders/advance-orders/check-restock
+// @access  Private (Admin / Pharmacist)
+const checkAdvanceRestockNow = async (req, res) => {
+    try {
+        const MargErpService = require('../services/margErpService');
+        const io = req.app.get('io');
+        const result = await MargErpService.detectRestockedAdvanceOrders(io);
+        res.json(result);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     getMyOrders,
     getOrderById,
@@ -519,5 +626,7 @@ module.exports = {
     getPackingQueue,
     markOrderPacked,
     refundAdvanceOrder,
-    pushOrderToMarg
+    pushOrderToMarg,
+    selectBalancePartnerCod,
+    checkAdvanceRestockNow
 };

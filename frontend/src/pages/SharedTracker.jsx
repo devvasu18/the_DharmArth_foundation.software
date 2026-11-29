@@ -34,9 +34,13 @@ const SharedTracker = () => {
     const [error, setError] = useState(null);
     const [imageModalSrc, setImageModalSrc] = useState(null);
     const [payingBalance, setPayingBalance] = useState(false);
+    const [pharmacyConfig, setPharmacyConfig] = useState(null);
 
     useEffect(() => {
         fetchOrder();
+        api.get('/settings/pharmacy/public')
+            .then(res => setPharmacyConfig(res.data))
+            .catch(() => {});
     }, [orderId]);
 
     const loadRazorpay = () => {
@@ -109,6 +113,36 @@ const SharedTracker = () => {
             rzp.open();
         } catch (err) {
             alert(err.response?.data?.message || 'Failed to initiate balance payment');
+            setPayingBalance(false);
+        }
+    };
+
+    const isPartnerCodAvailableForOrder = (() => {
+        if (!order || pharmacyConfig?.allowPartnerCod !== true) return false;
+        const allowedLocs = String(pharmacyConfig?.partnerCodLocations || '')
+            .split(',')
+            .map(s => s.trim().toLowerCase())
+            .filter(Boolean);
+        if (allowedLocs.length === 0) return false;
+        const pin = String(order.shippingAddress?.zip || '').trim().toLowerCase();
+        const village = String(order.shippingAddress?.villageName || '').trim().toLowerCase();
+        const city = String(order.shippingAddress?.city || '').trim().toLowerCase();
+        return Boolean(
+            (pin && allowedLocs.includes(pin)) ||
+            (village && allowedLocs.includes(village)) ||
+            (city && allowedLocs.includes(city))
+        );
+    })();
+
+    const handleSelectBalancePartnerCod = async () => {
+        if (!order || !order.advancePaymentDetails?.balanceDue) return;
+        setPayingBalance(true);
+        try {
+            await api.post(`/orders/public/${order._id}/balance-partner-cod`);
+            await fetchOrder();
+        } catch (err) {
+            alert(err.response?.data?.message || 'Failed to switch balance to Partner COD');
+        } finally {
             setPayingBalance(false);
         }
     };
@@ -219,9 +253,9 @@ const SharedTracker = () => {
                                                     <div style={{ fontSize: '13px', color: '#065f46', marginTop: '4px' }}>
                                                         दुकान: <strong>{order.partnerShop?.shopName || 'गाँव पार्टनर शॉप'}</strong> {order.partnerShop?.location ? `(${order.partnerShop.location})` : ''}
                                                     </div>
-                                                    {order.paymentDetails?.method === 'PARTNER_COD' && (
+                                                    {(order.paymentDetails?.method === 'PARTNER_COD' || (Number(order.advancePaymentDetails?.balanceDue) || 0) > 0) && (
                                                         <div style={{ marginTop: '6px', fontSize: '12px', fontWeight: '700', color: '#b45309' }}>
-                                                            नकद भुगतान (Partner COD): ₹{order.totalAmount} दुकान पर जमा करें
+                                                            नकद भुगतान (Partner COD): ₹{(Number(order.advancePaymentDetails?.balanceDue) || 0) > 0 ? order.advancePaymentDetails.balanceDue : order.totalAmount} दुकान पर जमा करें
                                                         </div>
                                                     )}
                                                 </div>
@@ -348,8 +382,34 @@ const SharedTracker = () => {
                                                         cursor: payingBalance ? 'not-allowed' : 'pointer'
                                                     }}
                                                 >
-                                                    {payingBalance ? 'Opening Payment...' : `Pay Pending ₹${order.advancePaymentDetails.balanceDue.toFixed(2)} Now`}
+                                                    {payingBalance ? 'Opening Payment...' : `Pay Pending ₹${order.advancePaymentDetails.balanceDue.toFixed(2)} Online`}
                                                 </button>
+                                                {isPartnerCodAvailableForOrder && order.paymentDetails?.method !== 'PARTNER_COD' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleSelectBalancePartnerCod}
+                                                        disabled={payingBalance}
+                                                        style={{
+                                                            width: '100%',
+                                                            marginTop: '8px',
+                                                            padding: '10px',
+                                                            borderRadius: '10px',
+                                                            border: '1.5px solid #0d9488',
+                                                            background: '#f0fdfa',
+                                                            color: '#0f766e',
+                                                            fontWeight: '800',
+                                                            fontSize: '13px',
+                                                            cursor: payingBalance ? 'not-allowed' : 'pointer'
+                                                        }}
+                                                    >
+                                                        Pay ₹{order.advancePaymentDetails.balanceDue.toFixed(2)} on Delivery (Partner COD)
+                                                    </button>
+                                                )}
+                                                {order.paymentDetails?.method === 'PARTNER_COD' && (
+                                                    <div style={{ marginTop: '8px', fontSize: '12px', fontWeight: '700', color: '#0f766e', textAlign: 'center' }}>
+                                                        ✓ Selected: Pay ₹{order.advancePaymentDetails.balanceDue.toFixed(2)} in cash at Partner Shop on pickup
+                                                    </div>
+                                                )}
                                             </div>
                                         ) : (
                                             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>

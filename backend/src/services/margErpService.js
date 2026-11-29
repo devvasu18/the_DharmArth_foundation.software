@@ -314,6 +314,104 @@ class MargErpService {
         const margService = require('./marg.service');
         return await margService.sync();
     }
+
+    /**
+     * Auto-detect restock arrival in MARG ERP for pending Advance Orders
+     * Flags matching orders with restockedAt and notifies Admin via Socket & Notification
+     */
+    static async detectRestockedAdvanceOrders(io = null) {
+        try {
+            const Order = require('../models/Order');
+            const MargProduct = require('../models/MargProduct');
+            const notificationService = require('./notificationService');
+
+            const pendingAdvanceOrders = await Order.find({
+                'advancePaymentDetails.isAdvanceOrder': true,
+                'advancePaymentDetails.restockedAt': { $exists: false },
+                status: { $in: ['Advance Paid', 'Ready for Packing', 'Processing'] },
+                'items.fulfillmentStatus': 'Shortlisted'
+            });
+
+            if (!pendingAdvanceOrders || pendingAdvanceOrders.length === 0) {
+                return { checkedCount: 0, restockedOrderIds: [] };
+            }
+
+            const pids = [];
+            pendingAdvanceOrders.forEach(order => {
+                (order.items || []).forEach(item => {
+                    if (item.fulfillmentStatus === 'Shortlisted' && item.margPID) {
+                        pids.push(item.margPID);
+                    }
+                });
+            });
+
+            if (pids.length === 0) {
+                return { checkedCount: pendingAdvanceOrders.length, restockedOrderIds: [] };
+            }
+
+            const uniquePids = [...new Set(pids)];
+            const stringPids = uniquePids.map(String);
+            const numberPids = uniquePids.map(Number).filter(n => !isNaN(n));
+
+            const inStockProducts = await MargProduct.find({
+                $or: [
+                    { Code: { $in: stringPids } },
+                    { PID: { $in: numberPids } }
+                ],
+                Stock: { $gt: 0 }
+            }).lean();
+
+            const inStockSet = new Set();
+            inStockProducts.forEach(p => {
+                if (p.Code) inStockSet.add(String(p.Code));
+                if (p.PID !== undefined && p.PID !== null) inStockSet.add(String(p.PID));
+            });
+
+            const restockedOrderIds = [];
+
+            for (const order of pendingAdvanceOrders) {
+                const restockedNames = [];
+                (order.items || []).forEach(item => {
+                    if (item.fulfillmentStatus === 'Shortlisted' && item.margPID && inStockSet.has(String(item.margPID))) {
+                        restockedNames.push(item.name || item.margPID);
+                    }
+                });
+
+                if (restockedNames.length > 0) {
+                    if (!order.advancePaymentDetails) order.advancePaymentDetails = {};
+                    order.advancePaymentDetails.restockedAt = new Date();
+                    order.statusHistory.push({
+                        status: order.status,
+                        note: `Auto-detected restock in MARG ERP for: ${restockedNames.join(', ')}`
+                    });
+                    await order.save();
+                    restockedOrderIds.push(order._id);
+
+                    const shortId = order._id.toString().slice(-6).toUpperCase();
+                    await notificationService.notify({
+                        userId: null,
+                        type: 'RESTOCK_ALERT',
+                        message: `Restock detected in MARG ERP for Advance Order #${shortId} (${restockedNames.join(', ')}). Ready to recalculate & complete.`,
+                        referenceId: order._id,
+                        onModel: 'Order',
+                        io
+                    });
+
+                    if (io) {
+                        io.to('admin_notifications').emit('restock_alert', {
+                            orderId: order._id,
+                            items: restockedNames
+                        });
+                    }
+                }
+            }
+
+            return { checkedCount: pendingAdvanceOrders.length, restockedOrderIds };
+        } catch (error) {
+            console.error('[MARG ERP] Restock auto-detection failed:', error.message);
+            return { checkedCount: 0, restockedOrderIds: [], error: error.message };
+        }
+    }
 }
 
 module.exports = MargErpService;

@@ -92,6 +92,7 @@ exports.uploadPrescription = async (req, res) => {
             notes: req.body.notes,
             courseDays: (req.body.courseDays && Number(req.body.courseDays) > 0) ? Number(req.body.courseDays) : 15,
             needAllMedicines: req.body.needAllMedicines || 'ALL',
+            deliveryMode: req.body.deliveryMode || 'Bus / Partner Shop Pickup',
             faqAnswers: parsedFaqAnswers,
             guestName: guestInfo.name,
             guestMobile: guestInfo.mobile,
@@ -189,10 +190,13 @@ exports.verifyPrescription = async (req, res) => {
         // If status is Doctor Approval Pending
         const isDocReq = status === 'Doctor Approval Pending' || Boolean(req.body.requiresDoctorConsultation);
         if (isDocReq) {
+            const nonEmptyItems = Array.isArray(verifiedItems)
+                ? verifiedItems.filter(item => item.medicineName && item.medicineName.trim() !== '')
+                : [];
             let itemsToSave = [];
-            if (verifiedItems && verifiedItems.length > 0) {
-                const itemsWithStock = await MargErpService.checkStockAndPrice(verifiedItems);
-                itemsToSave = verifiedItems.map(item => {
+            if (nonEmptyItems.length > 0) {
+                const itemsWithStock = await MargErpService.checkStockAndPrice(nonEmptyItems);
+                itemsToSave = nonEmptyItems.map(item => {
                     const stockInfo = itemsWithStock.find(si => si.medicineName === item.medicineName);
                     const isAvailable = item.fulfillmentStatus === 'Shortlisted'
                         ? false
@@ -300,79 +304,113 @@ exports.approveAndCreateOrder = async (req, res) => {
         // For shareable links, we allow skip of ownership check if the prescription is verified.
         // If req.user is missing, it's a guest payment for someone else.
 
-        // Filter out unavailable items (items that are shortlisted or explicitly unavailable without a price)
-        const availableItems = prescription.verifiedItems.filter(item => 
-            item.fulfillmentStatus !== 'Shortlisted' && (item.isAvailable !== false || Number(item.price) > 0)
+        // Include In Stock + Shortlisted items (matching completeOrder & paymentController)
+        const orderItemsList = prescription.verifiedItems.filter(item => 
+            item.fulfillmentStatus === 'Shortlisted' || item.isAvailable !== false || Number(item.price) > 0
         );
-        if (availableItems.length === 0) {
+        if (orderItemsList.length === 0) {
             return res.status(400).json({ message: 'No items are currently available' });
         }
 
-        let subtotal = 0;
-        const orderItems = availableItems.map(item => {
-            subtotal += (item.price || 0);
-            return {
-                name: item.medicineName,
-                quantity: item.quantity || 1,
-                price: item.price,
-                dosage: item.dosage,
-                frequency: item.frequency,
-                time: item.time,
-                foodRelation: item.foodRelation,
-                intakeMethod: item.intakeMethod,
-                margPID: item.margPID ? String(item.margPID) : undefined,
-                margPack: item.margPack,
-                margPackName: item.margPackName,
-                strips: item.strips,
-                looseTabs: item.looseTabs,
-                mrpPerStrip: item.mrpPerStrip,
-                discountPercent: item.discountPercent,
-                sgstPercent: item.sgstPercent,
-                cgstPercent: item.cgstPercent,
-                margBatch: item.margBatch,
-                margExpiry: item.margExpiry,
-                margBillNo: item.margBillNo,
-                fulfillmentStatus: item.fulfillmentStatus === 'Shortlisted' ? 'Shortlisted' : 'Packed'
-            };
-        });
+        const orderItems = orderItemsList.map(item => ({
+            name: item.medicineName,
+            quantity: item.quantity || 1,
+            price: item.price,
+            dosage: item.dosage,
+            frequency: item.frequency,
+            time: item.time,
+            foodRelation: item.foodRelation,
+            intakeMethod: item.intakeMethod,
+            margPID: item.margPID ? String(item.margPID) : undefined,
+            margPack: item.margPack,
+            margPackName: item.margPackName,
+            strips: item.strips,
+            looseTabs: item.looseTabs,
+            mrpPerStrip: item.mrpPerStrip,
+            discountPercent: item.discountPercent,
+            sgstPercent: item.sgstPercent,
+            cgstPercent: item.cgstPercent,
+            margBatch: item.margBatch,
+            margExpiry: item.margExpiry,
+            margBillNo: item.margBillNo,
+            fulfillmentStatus: item.fulfillmentStatus === 'Shortlisted' ? 'Shortlisted' : 'Packed'
+        }));
+
+        const inStockSubtotal = orderItemsList
+            .filter(i => i.fulfillmentStatus !== 'Shortlisted')
+            .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+        const shortlistedTotal = orderItemsList
+            .filter(i => i.fulfillmentStatus === 'Shortlisted')
+            .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+        const hasShortlistedItems = shortlistedTotal > 0 || orderItems.some(i => i.fulfillmentStatus === 'Shortlisted');
+        const shortlistedAdvance = Number((shortlistedTotal * 0.5).toFixed(2));
+        const payableSubtotal = inStockSubtotal + shortlistedAdvance;
+        const fullSubtotal = inStockSubtotal + shortlistedTotal;
 
         // Financial Calculations
         const { getPharmacyConfig } = require('./settingsController');
         const config = await getPharmacyConfig();
 
         const gst = 0; // GST is already inclusive in medicine MRP
-        const platformFee = subtotal * (config.platformFeePercent / 100);
+        const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
         
         let deliveryCharge = 0;
-        if (config.deliveryChargeType === 'flat') {
-            deliveryCharge = config.flatDeliveryCharge;
-        } else {
-            // Percent based
-            if (subtotal < config.percentDeliveryThreshold) {
-                deliveryCharge = subtotal * (config.percentDeliveryBelowThreshold / 100);
+        if (payableSubtotal > 0) {
+            if (config.deliveryChargeType === 'flat') {
+                deliveryCharge = config.flatDeliveryCharge || 0;
+            } else if (payableSubtotal < config.percentDeliveryThreshold) {
+                deliveryCharge = payableSubtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
             } else {
-                deliveryCharge = subtotal * (config.percentDeliveryAboveThreshold / 100);
+                deliveryCharge = payableSubtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
             }
         }
 
-        const totalAmount = subtotal + gst + platformFee + deliveryCharge;
+        const totalAmount = Number((fullSubtotal + gst + platformFee + deliveryCharge).toFixed(2));
+        const payableTotal = Number((payableSubtotal + gst + platformFee + deliveryCharge).toFixed(2));
+        const shortlistedRemaining = Number(Math.max(0, shortlistedTotal - shortlistedAdvance).toFixed(2));
 
-        const hasShortlistedItems = orderItems.some(i => i.fulfillmentStatus === 'Shortlisted');
         const isPartnerCod = paymentMethod === 'PARTNER_COD';
         const isWallet = paymentMethod === 'Wallet';
 
+        if (isPartnerCod) {
+            if (config.allowPartnerCod !== true) {
+                return res.status(400).json({ message: 'Partner Cash-on-Delivery is currently disabled by admin' });
+            }
+            const allowedLocs = String(config.partnerCodLocations || '')
+                .split(',')
+                .map(s => s.trim().toLowerCase())
+                .filter(Boolean);
+            const shipPin = String(shippingAddress?.zip || '').trim().toLowerCase();
+            const shipVillage = String(shippingAddress?.villageName || '').trim().toLowerCase();
+            const shipCity = String(shippingAddress?.city || '').trim().toLowerCase();
+            const isLocAllowed = allowedLocs.length > 0 && (
+                (shipPin && allowedLocs.includes(shipPin)) ||
+                (shipVillage && allowedLocs.includes(shipVillage)) ||
+                (shipCity && allowedLocs.includes(shipCity))
+            );
+            if (!isLocAllowed) {
+                return res.status(400).json({ message: 'Partner Cash-on-Delivery is not available for your delivery location' });
+            }
+        }
+
         let initialOrderStatus = 'Payment Pending';
         let initialPaymentStatus = 'Pending';
+        let advanceAmountPaid = 0;
+        let balanceDue = totalAmount;
 
         if (isPartnerCod) {
             initialOrderStatus = 'Ready for Packing';
             initialPaymentStatus = 'Pending';
+            advanceAmountPaid = 0;
+            balanceDue = totalAmount;
         } else if (isWallet) {
-            if (req.user && req.user.walletBalance >= totalAmount) {
-                req.user.walletBalance -= totalAmount;
+            if (req.user && req.user.walletBalance >= payableTotal) {
+                req.user.walletBalance -= payableTotal;
                 await req.user.save();
-                initialOrderStatus = 'Ready for Packing';
-                initialPaymentStatus = 'Completed';
+                initialOrderStatus = hasShortlistedItems ? 'Advance Paid' : 'Ready for Packing';
+                initialPaymentStatus = hasShortlistedItems && shortlistedRemaining > 0 ? 'Partially Paid' : 'Completed';
+                advanceAmountPaid = payableTotal;
+                balanceDue = hasShortlistedItems ? shortlistedRemaining : 0;
             } else {
                 return res.status(400).json({ message: 'Insufficient wallet balance' });
             }
@@ -385,7 +423,7 @@ exports.approveAndCreateOrder = async (req, res) => {
             items: orderItems,
             totalAmount,
             financials: {
-                subtotal,
+                subtotal: fullSubtotal,
                 gst,
                 platformFee,
                 deliveryCharge
@@ -395,9 +433,9 @@ exports.approveAndCreateOrder = async (req, res) => {
             advancePaymentDetails: {
                 isAdvanceOrder: hasShortlistedItems,
                 tokenPercentage: 50,
-                advanceAmountPaid: isPartnerCod ? 0 : totalAmount,
+                advanceAmountPaid,
                 originalEstimatedTotal: totalAmount,
-                balanceDue: 0
+                balanceDue
             },
             shippingAddress,
             partnerShop: {
@@ -408,7 +446,10 @@ exports.approveAndCreateOrder = async (req, res) => {
                 method: paymentMethod || 'Online',
                 status: initialPaymentStatus
             },
-            status: initialOrderStatus
+            status: initialOrderStatus,
+            orderType: 'Medicine',
+            orderSource: prescription.orderSource || 'Website',
+            deliveryMode: prescription.deliveryMode || 'Bus / Partner Shop Pickup'
         });
 
         // Mutate prescription state to prevent overlapping checkout duplication
@@ -457,11 +498,37 @@ exports.approveAndCreateOrder = async (req, res) => {
         }
         // -------------------------------------------------------------
 
-        // Deduct MongoDB stock and push order to MARG ERP ONLY when payment is received
-        if (initialPaymentStatus === 'Completed') {
+        // Deduct MongoDB stock and push order to MARG ERP when payment is completed or Partner COD is confirmed for packing
+        if (initialPaymentStatus === 'Completed' || isPartnerCod) {
             MargErpService.deductMongoStockAndPushToMarg(order).catch(err => {
-                console.error(`[MARG ERP] Paid order stock/push failed for order ${order._id}:`, err?.message || err);
+                console.error(`[MARG ERP] Order stock/push failed for order ${order._id}:`, err?.message || err);
             });
+        }
+
+        // Notify user and admin
+        try {
+            const io = req.app.get('io');
+            const orderUser = await User.findById(prescription.user);
+            if (orderUser) {
+                await notificationService.notify({
+                    userId: orderUser._id,
+                    type: 'SYSTEM',
+                    message: `Your medicine order #${order._id.toString().slice(-6).toUpperCase()} has been placed (${paymentMethod || 'Online'}).`,
+                    referenceId: prescription._id,
+                    onModel: 'Prescription',
+                    io
+                });
+                await notificationService.notify({
+                    userId: null,
+                    type: 'ORDER_PAID',
+                    message: `New ${paymentMethod || 'Online'} medicine order #${order._id.toString().slice(-6).toUpperCase()} placed by ${orderUser.name || 'Customer'}.`,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    io
+                });
+            }
+        } catch (notifErr) {
+            console.error('Order notification error:', notifErr);
         }
 
         res.status(201).json(order);
@@ -533,9 +600,20 @@ exports.reSubmitPrescription = async (req, res) => {
             return res.status(404).json({ message: 'Original prescription not found' });
         }
 
+        const ownerUserId = req.user?._id || oldPrescription.user;
+        if (!ownerUserId) {
+            return res.status(400).json({ message: 'User identification required for re-order' });
+        }
+
         // Create a new record using the same image and user
         const newPrescription = await Prescription.create({
-            user: req.user._id,
+            user: ownerUserId,
+            guestName: oldPrescription.guestName,
+            guestMobile: oldPrescription.guestMobile,
+            pendingShippingAddress: oldPrescription.pendingShippingAddress,
+            courseDays: oldPrescription.courseDays || 15,
+            needAllMedicines: oldPrescription.needAllMedicines || 'ALL',
+            deliveryMode: oldPrescription.deliveryMode || 'Bus / Partner Shop Pickup',
             image: oldPrescription.image,
             status: 'Pending',
             notes: `Re-order request from previous prescription #${oldPrescription._id.toString().slice(-6)}.`,
@@ -545,7 +623,7 @@ exports.reSubmitPrescription = async (req, res) => {
 
         // Notify admin
         const io = req.app.get('io');
-        const user = await User.findById(req.user._id);
+        const user = await User.findById(ownerUserId);
         await notificationService.notifyPrescriptionUploadedAdmin(newPrescription, user, io);
 
         res.status(201).json(newPrescription);
@@ -654,21 +732,32 @@ exports.createAdminOrder = async (req, res) => {
 
         // Add verification log
         prescription.verificationLog.push({
-            status: 'Verified',
+            status: isDocReq ? 'Doctor Approval Pending' : 'Verified',
             updatedBy: req.user._id,
-            note: 'Order manually generated by Medical/Admin'
+            note: isDocReq
+                ? 'Sent to Doctor Dashboard for clinical consultation and approval'
+                : 'Order manually generated by Medical/Admin'
         });
         await prescription.save();
 
-        // Send automatic WhatsApp/SMS notifications with the checkout link to the customer!
+        // Notify customer with checkout link ONLY when already Verified; otherwise alert Doctor Dashboard
         try {
-            const populatedPrescription = await Prescription.findById(prescription._id).populate('user');
-            if (populatedPrescription && populatedPrescription.user) {
-                const io = req.app.get('io');
-                await notificationService.notifyPrescriptionVerifiedUser(populatedPrescription, populatedPrescription.user, io);
+            const io = req.app.get('io');
+            if (isDocReq) {
+                if (io) {
+                    io.to('admin_notifications').emit('doctor_consultation_requested', {
+                        prescriptionId: prescription._id,
+                        patientName: userName || user.name
+                    });
+                }
+            } else {
+                const populatedPrescription = await Prescription.findById(prescription._id).populate('user');
+                if (populatedPrescription && populatedPrescription.user) {
+                    await notificationService.notifyPrescriptionVerifiedUser(populatedPrescription, populatedPrescription.user, io);
+                }
             }
         } catch (notifErr) {
-            console.error("Failed to send checkout notification to customer:", notifErr);
+            console.error('Failed to send notification:', notifErr);
         }
 
         res.status(201).json(prescription);

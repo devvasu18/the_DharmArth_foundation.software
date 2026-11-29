@@ -32,6 +32,11 @@ const prescriptionSchema = new mongoose.Schema({
         enum: ['ALL', 'PARTIAL'],
         default: 'ALL'
     },
+    deliveryMode: {
+        type: String,
+        enum: ['Home Delivery', 'Bus / Partner Shop Pickup'],
+        default: 'Bus / Partner Shop Pickup'
+    },
     orderSource: {
         type: String,
         enum: ['Website', 'Created by Medical/Admin', 'Phone Call Intake'],

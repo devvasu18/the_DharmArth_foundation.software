@@ -14,7 +14,9 @@ const notificationSchema = new mongoose.Schema({
             'PAYOUT', 
             'EVENT', 
             'PRESCRIPTION_UPLOADED', 
-            'PRESCRIPTION_VERIFIED', 
+            'PRESCRIPTION_VERIFIED',
+            'ORDER_CONFIRMED',
+            'APPROVAL_REQUIRED', 
             'ORDER_PAID',
             'ORDER_ARRIVED_AT_PARTNER_SHOP',
             'RESTOCK_ALERT'

@@ -13,6 +13,18 @@ jest.mock('../src/middlewares/authMiddleware', () => ({
     checkPermission: () => (req, res, next) => next()
 }));
 
+jest.mock('../src/config/razorpay', () => ({
+    payments: {
+        refund: jest.fn().mockResolvedValue({ id: 'rfnd_test_123' })
+    }
+}));
+
+jest.mock('../src/services/whatsappService', () => ({
+    sendMessage: jest.fn().mockResolvedValue(true)
+}));
+
+const razorpay = require('../src/config/razorpay');
+
 const app = express();
 app.use(express.json());
 app.use('/api/orders', orderRoutes);
@@ -38,7 +50,9 @@ describe('FR-05 & Workflow B: Advance Orders, Restock Queue & Dynamic Price Hike
                 save: jest.fn().mockResolvedValue(true)
             };
 
-            jest.spyOn(Order, 'findById').mockResolvedValue(mockOrder);
+            jest.spyOn(Order, 'findById').mockReturnValue({
+                populate: jest.fn().mockResolvedValue(mockOrder)
+            });
 
             const res = await request(app)
                 .post('/api/orders/ord_adv_1/recalculate-price')
@@ -47,17 +61,19 @@ describe('FR-05 & Workflow B: Advance Orders, Restock Queue & Dynamic Price Hike
                 });
 
             expect(res.statusCode).toBe(200);
-            expect(res.body.message).toContain('Price recalculated');
+            expect(res.body.message).toContain('pending balance ₹75');
             // Mathematical formula check: Balance Due = New Total (130) - Advance Paid (55) = 75
             expect(mockOrder.totalAmount).toBe(130);
             expect(mockOrder.advancePaymentDetails.balanceDue).toBe(75);
             expect(mockOrder.advancePaymentDetails.revisedTotalOnArrival).toBe(130);
-            expect(mockOrder.status).toBe('Ready for Packing');
+            expect(mockOrder.status).toBe('Advance Paid');
             expect(mockOrder.save).toHaveBeenCalled();
         });
 
         test('NEGATIVE: should return 404 when recalculating price for non-existent order', async () => {
-            jest.spyOn(Order, 'findById').mockResolvedValue(null);
+            jest.spyOn(Order, 'findById').mockReturnValue({
+                populate: jest.fn().mockResolvedValue(null)
+            });
 
             const res = await request(app)
                 .post('/api/orders/invalid_order_id/recalculate-price')
@@ -69,22 +85,24 @@ describe('FR-05 & Workflow B: Advance Orders, Restock Queue & Dynamic Price Hike
     });
 
     describe('1-Click Advance Refund SLA (Procurement Timeframe Limit Exceeded)', () => {
-        test('POSITIVE: should refund advance token back to customer wallet and cancel order', async () => {
+        test('POSITIVE: should refund advance token via Razorpay and cancel order', async () => {
             const mockUser = {
                 _id: 'user_pat_1',
-                walletBalance: 200,
-                save: jest.fn().mockResolvedValue(true)
+                name: 'Patient One',
+                mobile: '9876543210',
+                walletBalance: 200
             };
 
             const mockOrder = {
                 _id: 'ord_adv_2',
                 user: mockUser,
+                items: [{ name: 'RareMed', price: 300, fulfillmentStatus: 'Shortlisted' }],
                 advancePaymentDetails: {
                     isAdvanceOrder: true,
                     advanceAmountPaid: 150,
                     refundStatus: 'None'
                 },
-                paymentDetails: { status: 'Partially Paid' },
+                paymentDetails: { status: 'Partially Paid', transactionId: 'pay_rzp_1' },
                 statusHistory: [],
                 save: jest.fn().mockResolvedValue(true)
             };
@@ -97,13 +115,13 @@ describe('FR-05 & Workflow B: Advance Orders, Restock Queue & Dynamic Price Hike
                 .post('/api/orders/ord_adv_2/refund-advance');
 
             expect(res.statusCode).toBe(200);
-            expect(res.body.message).toContain('₹150 refunded to patient wallet');
-            // Wallet should increase by advance paid: 200 + 150 = 350
-            expect(mockUser.walletBalance).toBe(350);
+            expect(razorpay.payments.refund).toHaveBeenCalledWith('pay_rzp_1', expect.objectContaining({
+                amount: 15000
+            }));
+            expect(res.body.message).toContain('₹150');
             expect(mockOrder.status).toBe('Cancelled');
             expect(mockOrder.advancePaymentDetails.refundStatus).toBe('Processed');
             expect(mockOrder.paymentDetails.status).toBe('Refunded');
-            expect(mockUser.save).toHaveBeenCalled();
             expect(mockOrder.save).toHaveBeenCalled();
         });
 

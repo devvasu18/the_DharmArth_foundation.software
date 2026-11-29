@@ -169,8 +169,9 @@ const PartnerShopDashboard = () => {
                                 </div>
                             ) : (
                                 inShopOrders.map((order) => {
-                                    const isCod = order.paymentDetails?.method === 'PARTNER_COD';
-                                    const amountToCollect = order.advancePaymentDetails?.balanceDue || order.totalAmount;
+                                    const balanceDue = Number(order.advancePaymentDetails?.balanceDue) || 0;
+                                    const isCod = order.paymentDetails?.method === 'PARTNER_COD' || balanceDue > 0;
+                                    const amountToCollect = balanceDue > 0 ? balanceDue : order.totalAmount;
                                     return (
                                         <div key={order._id} className="partner-order-card in-shop">
                                             <div className="card-top">
@@ -252,7 +253,7 @@ const PartnerShopDashboard = () => {
                                     />
                                 </div>
 
-                                {selectedOrder.paymentDetails?.method === 'PARTNER_COD' && (
+                                {(selectedOrder.paymentDetails?.method === 'PARTNER_COD' || (Number(selectedOrder.advancePaymentDetails?.balanceDue) || 0) > 0) && (
                                     <div className="cod-confirm-checkbox">
                                         <label>
                                             <input
@@ -260,7 +261,7 @@ const PartnerShopDashboard = () => {
                                                 checked={cashCollected}
                                                 onChange={(e) => setCashCollected(e.target.checked)}
                                             />
-                                            I have collected cash ₹{selectedOrder.advancePaymentDetails?.balanceDue || selectedOrder.totalAmount}
+                                            I have collected cash ₹{(Number(selectedOrder.advancePaymentDetails?.balanceDue) || 0) > 0 ? selectedOrder.advancePaymentDetails.balanceDue : selectedOrder.totalAmount}
                                         </label>
                                     </div>
                                 )}

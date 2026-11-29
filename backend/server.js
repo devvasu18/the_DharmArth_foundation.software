@@ -47,7 +47,7 @@ connectDB().then(() => {
 
     // Initialize MARG ERP Sync Job
     const { initMargSyncJob } = require('./src/jobs/margSyncJob');
-    initMargSyncJob();
+    initMargSyncJob(io);
 
     // Initialize Doctor Report Cleanup Job & Queue Worker
     const { initReportCleanupJob } = require('./src/jobs/reportCleanupJob');

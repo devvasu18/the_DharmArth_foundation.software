@@ -77,6 +77,7 @@ const OrderHistory = () => {
     const getStatusBadge = (status) => {
         switch (status) {
             case 'Pending': return <span className="status-badge pending">{t('orderHistory.rxStatuses.Pending')}</span>;
+            case 'Doctor Approval Pending': return <span className="status-badge review" style={{ background: '#f5f3ff', color: '#7c3aed' }}>Doctor Approval Pending</span>;
             case 'Verified': return <span className="status-badge verified">{t('orderHistory.rxStatuses.Verified')}</span>;
             case 'Rejected': return <span className="status-badge rejected">{t('orderHistory.rxStatuses.Rejected')}</span>;
             case 'Ordered': return <span className="status-badge verified">{t('orderHistory.rxStatuses.Ordered')}</span>;
@@ -167,7 +168,7 @@ const OrderHistory = () => {
                                                 <div className="meta-info">
                                                     <span className="order-date">{new Date(p.createdAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
                                                     <span className="order-id">{t('orderHistory.idPrefix', { id: p._id.slice(-8) })}</span>
-                                                    {p.orderSource === 'Created by Medical/Admin' && (
+                                                    {['Created by Medical/Admin', 'Phone Call Intake'].includes(p.orderSource) && (
                                                         <span style={{
                                                             fontSize: '11px',
                                                             backgroundColor: '#eff6ff',
@@ -206,6 +207,7 @@ const OrderHistory = () => {
                                                     <div className="status-msg-box">
                                                         <p>
                                                             {p.status === 'Pending' ? t('orderHistory.pendingMsg') :
+                                                                p.status === 'Doctor Approval Pending' ? 'Awaiting Doctor consultation & approval before checkout.' :
                                                                 p.status === 'Rejected' ? t('orderHistory.rejectedMsg', { reason: p.adminNote || t('orderHistory.invalidImage') }) :
                                                                     p.status === 'Ordered' ? t('orderHistory.orderedMsg') :
                                                                         t('orderHistory.underReviewMsg')}
@@ -243,7 +245,7 @@ const OrderHistory = () => {
                                                 <div className="meta-info">
                                                     <span className="order-date">{t('orderHistory.orderPrefix', { id: order._id.slice(-8) })}</span>
                                                     <span className="order-id">{new Date(order.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} • ₹{order.totalAmount}</span>
-                                                    {order.orderSource === 'Created by Medical/Admin' && (
+                                                    {['Created by Medical/Admin', 'Phone Call Intake'].includes(order.orderSource) && (
                                                         <span style={{
                                                             fontSize: '11px',
                                                             backgroundColor: '#eff6ff',

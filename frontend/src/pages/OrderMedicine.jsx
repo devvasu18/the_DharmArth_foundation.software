@@ -13,9 +13,13 @@ import { useTranslation } from 'react-i18next';
 import './OrderMedicine.css';
 
 const getStatusIndex = (status) => {
-    if (status === 'Awaiting Approval') return 0;
-    const order = ['Payment Pending', 'Processing', 'Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'];
-    return order.indexOf(status);
+    if (status === 'Awaiting Approval' || status === 'Payment Pending' || status === 'Doctor Consultation Pending') return 0;
+    if (status === 'Advance Paid' || status === 'Processing') return 1;
+    if (status === 'Ready for Packing') return 2;
+    if (status === 'Ready for Dispatch') return 3;
+    if (status === 'In Transit' || status === 'Arrived at Partner Shop' || status === 'Out for Delivery') return 4;
+    if (status === 'Delivered') return 5;
+    return -1;
 };
 
 const VerifiedItemRow = ({ item }) => {
@@ -60,6 +64,11 @@ const VerifiedItemRow = ({ item }) => {
                         {(sgst > 0 || cgst > 0) && (
                             <span style={{ color: '#64748b', padding: '2px 4px' }}>
                                 Incl. SGST {sgst}% + CGST {cgst}%
+                            </span>
+                        )}
+                        {item.fulfillmentStatus === 'Shortlisted' && (
+                            <span style={{ background: '#fef3c7', color: '#b45309', padding: '2px 7px', borderRadius: '4px', fontWeight: '700' }}>
+                                ⌛ Shortlisted (50% Advance)
                             </span>
                         )}
                     </div>
@@ -122,7 +131,6 @@ const OrderMedicine = () => {
     const [guestHistoryError, setGuestHistoryError] = useState(null);
     const [paymentMethod, setPaymentMethod] = useState('Online');
     const [isSyncing, setIsSyncing] = useState(false);
-    const [historyTab, setHistoryTab] = useState('prescriptions'); // 'prescriptions' or 'orders'
     const [showPostUploadModal, setShowPostUploadModal] = useState(false);
     const [showRecentModal, setShowRecentModal] = useState(false);
 
@@ -171,6 +179,7 @@ const OrderMedicine = () => {
     // Client Flowchart Page 1 Requirements
     const [courseDays, setCourseDays] = useState('');
     const [needAllMedicines, setNeedAllMedicines] = useState(true); // true: 'पर्ची की सभी दवाई चाहिए', false: 'पर्ची की कुछ दवाई चाहिए'
+    const [deliveryMode, setDeliveryMode] = useState('Bus / Partner Shop Pickup');
     const [showPastRxModal, setShowPastRxModal] = useState(false);
     const [selectedPastRx, setSelectedPastRx] = useState(null);
     const [showUploadPickerModal, setShowUploadPickerModal] = useState(false);
@@ -739,6 +748,7 @@ const OrderMedicine = () => {
         if (notes) formData.append('notes', notes);
         formData.append('courseDays', (courseDays && Number(courseDays) > 0) ? Number(courseDays) : 15);
         formData.append('needAllMedicines', needAllMedicines ? 'ALL' : 'PARTIAL');
+        formData.append('deliveryMode', deliveryMode);
         if (selectedPastRx) {
             formData.append('reusedPrescriptionId', selectedPastRx._id);
         }
@@ -831,22 +841,10 @@ const OrderMedicine = () => {
         toast.success(t('pharmacy.linkCopied'));
     };
 
-    const getOrderBadge = (status) => {
-        switch (status) {
-            case 'Payment Pending': return <span className="status-badge pending" style={{ background: '#fff3cd', color: '#856404' }}>{t('pharmacy.badges.pendingPayment')}</span>;
-            case 'Processing': return <span className="status-badge review" style={{ background: '#d1ecf1', color: '#0c5460' }}>{t('pharmacy.badges.processing')}</span>;
-            case 'Ready for Packing': return <span className="status-badge review" style={{ background: '#fef3c7', color: '#d97706' }}>{t('pharmacy.badges.readyForPacking')}</span>;
-            case 'Ready for Dispatch': return <span className="status-badge review" style={{ background: '#ecfdf5', color: '#059669' }}>{t('pharmacy.badges.readyForDispatch')}</span>;
-            case 'Out for Delivery': return <span className="status-badge verified" style={{ background: '#d4edda', color: '#155724' }}>{t('pharmacy.badges.outForDelivery')}</span>;
-            case 'Delivered': return <span className="status-badge verified"><CheckCircle size={14} /> {t('pharmacy.badges.delivered')}</span>;
-            case 'Cancelled': return <span className="status-badge rejected"><X size={14} /> {t('pharmacy.badges.cancelled')}</span>;
-            default: return <span className="status-badge pending">{status}</span>;
-        }
-    };
-
     const getStatusBadge = (status) => {
         switch (status) {
             case 'Pending': return <span className="status-badge pending"><Clock size={14} /> {t('pharmacy.badges.pending')}</span>;
+            case 'Doctor Approval Pending': return <span className="status-badge review" style={{ background: '#f5f3ff', color: '#7c3aed' }}><Clock size={14} /> Doctor Approval Pending</span>;
             case 'Verified': return <span className="status-badge verified"><CheckCircle size={14} /> {t('pharmacy.badges.verified')}</span>;
             case 'Rejected': return <span className="status-badge rejected"><AlertCircle size={14} /> {t('pharmacy.badges.rejected')}</span>;
             case 'Under Review': return <span className="status-badge review"><FileText size={14} /> {t('pharmacy.badges.reviewing')}</span>;
@@ -1063,7 +1061,9 @@ const OrderMedicine = () => {
     };
 
     const openCheckoutModal = (prescription, isReorder = false) => {
-        const availableItems = prescription.verifiedItems?.filter(i => i.isAvailable) || [];
+        const availableItems = prescription.verifiedItems?.filter(
+            i => i.fulfillmentStatus === 'Shortlisted' || i.isAvailable !== false || Number(i.price) > 0
+        ) || [];
         if (availableItems.length === 0) {
             toast.error(t('pharmacy.noVerifiedItems'));
             return;
@@ -1087,17 +1087,49 @@ const OrderMedicine = () => {
         setCheckoutModalOpen(true);
     };
 
+    const handleApproveProvision = async () => {
+        if (!selectedPrescription) return;
+        setCheckoutLoading(true);
+        setCheckoutError(null);
+        try {
+            await api.post(`/prescriptions/${selectedPrescription._id}/approve-provision`);
+            toast.success('Provision bill approved!');
+            setSelectedPrescription(prev => (prev ? { ...prev, userApproved: true } : prev));
+            fetchHistory();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to approve provision bill');
+        } finally {
+            setCheckoutLoading(false);
+        }
+    };
+
+    const calculateInStockSubtotal = (items) => {
+        return (items || [])
+            .filter(i => i.fulfillmentStatus !== 'Shortlisted' && (i.isAvailable !== false || Number(i.price) > 0))
+            .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+    };
+
+    const calculateShortlistedTotal = (items) => {
+        return (items || [])
+            .filter(i => i.fulfillmentStatus === 'Shortlisted' && Number(i.price) > 0)
+            .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+    };
+
+    const calculateShortlistedAdvance = (items) => {
+        return Number((calculateShortlistedTotal(items) * 0.5).toFixed(2));
+    };
+
     const calculateSubtotal = (items) => {
-        return (items || []).filter(i => i.isAvailable).reduce((acc, item) => acc + (Number(item.price) || 0), 0);
+        return Number((calculateInStockSubtotal(items) + calculateShortlistedAdvance(items)).toFixed(2));
     };
 
     const calculatePlatformFee = (subtotal) => {
-        if (!pharmacyConfig) return 0;
+        if (!pharmacyConfig || subtotal <= 0) return 0;
         return subtotal * ((pharmacyConfig.platformFeePercent || 0) / 100);
     };
 
     const calculateDeliveryCharge = (subtotal) => {
-        if (!pharmacyConfig) return 0;
+        if (!pharmacyConfig || subtotal <= 0) return 0;
         if (pharmacyConfig.deliveryChargeType === 'flat') {
             return Number(pharmacyConfig.flatDeliveryCharge) || 0;
         }
@@ -1107,9 +1139,26 @@ const OrderMedicine = () => {
         return subtotal * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
     };
 
+    const isPartnerCodAvailable = (() => {
+        if (pharmacyConfig?.allowPartnerCod !== true) return false;
+        const allowedLocs = String(pharmacyConfig?.partnerCodLocations || '')
+            .split(',')
+            .map(s => s.trim().toLowerCase())
+            .filter(Boolean);
+        if (allowedLocs.length === 0) return false;
+        const pin = String(shippingDetails?.zip || '').trim().toLowerCase();
+        const village = String(shippingDetails?.villageName || '').trim().toLowerCase();
+        const city = String(shippingDetails?.city || '').trim().toLowerCase();
+        return Boolean(
+            (pin && allowedLocs.includes(pin)) ||
+            (village && allowedLocs.includes(village)) ||
+            (city && allowedLocs.includes(city))
+        );
+    })();
+
     const calculateTotal = (items) => {
         const subtotal = calculateSubtotal(items);
-        return subtotal + calculatePlatformFee(subtotal) + calculateDeliveryCharge(subtotal);
+        return Number((subtotal + calculatePlatformFee(subtotal) + calculateDeliveryCharge(subtotal)).toFixed(2));
     };
 
     const loadRazorpay = () => {
@@ -1141,8 +1190,9 @@ const OrderMedicine = () => {
         setCheckoutError(null);
         try {
             const total = calculateTotal(selectedPrescription.verifiedItems);
+            const activePaymentMethod = isPartnerCodAvailable ? paymentMethod : 'Online';
 
-            if (paymentMethod === 'Online') {
+            if (activePaymentMethod === 'Online') {
                 const { data: rzpOrder } = await api.post('/payment/create-order', {
                     amount: total,
                     prescriptionId: selectedPrescription._id,
@@ -1183,7 +1233,6 @@ const OrderMedicine = () => {
                                 setTimeout(() => {
                                     setCheckoutModalOpen(false);
                                     fetchHistory();
-                                    setHistoryTab('orders');
                                 }, 2000);
                             } else {
                                 setCheckoutError('Payment verification failed.');
@@ -1214,25 +1263,22 @@ const OrderMedicine = () => {
 
             await api.post(`/prescriptions/${selectedPrescription._id}/approve`, {
                 shippingAddress: shippingDetails,
-                paymentMethod
+                paymentMethod: activePaymentMethod
             });
             setCheckoutSuccess(true);
             fetchOrders(); // Refresh orders list
             setTimeout(() => {
                 setCheckoutModalOpen(false);
                 fetchHistory(); // Refresh prescriptions
-                setHistoryTab('orders'); // Auto-switch to orders tab to show progress
             }, 2500);
         } catch (err) {
             setCheckoutError(err.response?.data?.message || t('pharmacy.checkoutFailed'));
         } finally {
-            if (paymentMethod !== 'Online') {
+            if ((isPartnerCodAvailable ? paymentMethod : 'Online') !== 'Online') {
                 setCheckoutLoading(false);
             }
         }
     };
-
-    const filteredPrescriptions = myPrescriptions.filter(p => p.status !== 'Ordered');
 
     const pharmacySchema = {
         "@context": "https://schema.org",
@@ -2475,6 +2521,38 @@ const OrderMedicine = () => {
                                             </small>
                                         </div>
 
+                                        {/* Mode of Delivery Selector */}
+                                        <div style={{ marginBottom: '16px', background: '#f8fafc', padding: '14px', borderRadius: '12px', border: '1.5px solid #e2e8f0' }}>
+                                            <label style={{ fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                <Truck size={15} color="#0284c7" />
+                                                {isHindi ? 'डिलीवरी का माध्यम चुनें (Mode of Delivery):' : 'Mode of Delivery:'}
+                                            </label>
+                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                                                {[
+                                                    { value: 'Bus / Partner Shop Pickup', labelEn: 'Bus / Partner Shop Pickup', labelHi: 'बस / पार्टनर दुकान पिकअप' },
+                                                    { value: 'Home Delivery', labelEn: 'Home Delivery', labelHi: 'होम डिलीवरी' }
+                                                ].map(opt => (
+                                                    <button
+                                                        key={opt.value}
+                                                        type="button"
+                                                        onClick={() => setDeliveryMode(opt.value)}
+                                                        style={{
+                                                            padding: '10px 12px',
+                                                            borderRadius: '10px',
+                                                            border: deliveryMode === opt.value ? '2px solid #0284c7' : '1.5px solid #cbd5e1',
+                                                            background: deliveryMode === opt.value ? '#e0f2fe' : '#ffffff',
+                                                            color: deliveryMode === opt.value ? '#0369a1' : '#475569',
+                                                            fontWeight: '700',
+                                                            fontSize: '12px',
+                                                            cursor: 'pointer'
+                                                        }}
+                                                    >
+                                                        {isHindi ? opt.labelHi : opt.labelEn}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
                                         {/* Patient Notes / Specific Medicines List */}
                                         <div style={{ 
                                             marginBottom: '16px', 
@@ -2640,20 +2718,39 @@ const OrderMedicine = () => {
 
                         <div className="verified-items-list">
                             <h4 style={{ marginBottom: '10px', color: '#4a5568' }}>{t('pharmacy.verifiedItemsAvailable')}</h4>
-                            {selectedPrescription.verifiedItems.filter(i => i.isAvailable).map((item, idx) => (
-                                <VerifiedItemRow key={idx} item={item} />
-                            ))}
+                            {selectedPrescription.verifiedItems
+                                .filter(i => i.fulfillmentStatus === 'Shortlisted' || i.isAvailable !== false || Number(i.price) > 0)
+                                .map((item, idx) => (
+                                    <VerifiedItemRow key={idx} item={item} />
+                                ))}
                             {(() => {
+                                const inStockSub = calculateInStockSubtotal(selectedPrescription.verifiedItems);
+                                const shortlistedTotal = calculateShortlistedTotal(selectedPrescription.verifiedItems);
+                                const shortlistedAdv = calculateShortlistedAdvance(selectedPrescription.verifiedItems);
                                 const sub = calculateSubtotal(selectedPrescription.verifiedItems);
                                 const pFee = calculatePlatformFee(sub);
                                 const dFee = calculateDeliveryCharge(sub);
                                 const grandTotal = sub + pFee + dFee;
                                 return (
                                     <div style={{ marginTop: '12px', borderTop: '1px dashed #cbd5e0', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
-                                            <span>Subtotal</span>
-                                            <span>₹{sub.toFixed(2)}</span>
-                                        </div>
+                                        {inStockSub > 0 && (
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
+                                                <span>Subtotal (In-Stock)</span>
+                                                <span>₹{inStockSub.toFixed(2)}</span>
+                                            </div>
+                                        )}
+                                        {shortlistedTotal > 0 && (
+                                            <>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#d97706', fontWeight: '600' }}>
+                                                    <span>Shortlisted 50% Advance</span>
+                                                    <span>₹{shortlistedAdv.toFixed(2)}</span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: '#64748b' }}>
+                                                    <span>Remaining on Arrival</span>
+                                                    <span>₹{(shortlistedTotal - shortlistedAdv).toFixed(2)}</span>
+                                                </div>
+                                            </>
+                                        )}
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
                                             <span>Platform Fee ({pharmacyConfig?.platformFeePercent || 0}%)</span>
                                             <span>₹{pFee.toFixed(2)}</span>
@@ -2681,6 +2778,25 @@ const OrderMedicine = () => {
                             <div className="checkout-alert alert-success" style={{ marginTop: '20px' }}>
                                 <CheckCircle size={20} style={{ verticalAlign: 'middle', marginRight: '8px' }} />
                                 {t('pharmacy.orderAlreadyPlaced')}
+                            </div>
+                        ) : (selectedPrescription.approvalRequired && !selectedPrescription.userApproved) ? (
+                            <div style={{ background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: '10px', padding: '16px', marginTop: '16px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#b45309', fontWeight: '700', marginBottom: '8px' }}>
+                                    <AlertCircle size={18} />
+                                    <span>{t('sharedCheckout.actionRequired') || 'Provision Bill Approval Required'}</span>
+                                </div>
+                                <p style={{ fontSize: '13px', color: '#92400e', marginBottom: '14px', lineHeight: '1.5' }}>
+                                    {t('sharedCheckout.provisionNote') || 'Some medicines are currently shortlisted (out of stock). Approve this provision bill to proceed with 100% payment for in-stock items and 50% advance for shortlisted items.'}
+                                </p>
+                                <button
+                                    type="button"
+                                    className="btn-pay-now"
+                                    style={{ background: '#f59e0b' }}
+                                    onClick={handleApproveProvision}
+                                    disabled={checkoutLoading}
+                                >
+                                    {checkoutLoading ? (t('sharedCheckout.processing') || 'Processing...') : (t('sharedCheckout.approveProvision') || 'Approve Provision Bill')}
+                                </button>
                             </div>
                         ) : (
                             <form onSubmit={handleCheckoutSubmit} className="checkout-form">
@@ -2901,9 +3017,14 @@ const OrderMedicine = () => {
 
                                 <div className="form-group">
                                     <label>{t('pharmacy.paymentMethod')}</label>
-                                    <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
+                                    <select
+                                        value={isPartnerCodAvailable ? paymentMethod : 'Online'}
+                                        onChange={e => setPaymentMethod(e.target.value)}
+                                    >
                                         <option value="Online">{t('pharmacy.onlinePayment')}</option>
-                                        <option value="COD">{t('pharmacy.codPayment')}</option>
+                                        {isPartnerCodAvailable && (
+                                            <option value="PARTNER_COD">Partner Cash-on-Delivery (PARTNER_COD)</option>
+                                        )}
                                     </select>
                                 </div>
 
