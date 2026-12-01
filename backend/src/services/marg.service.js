@@ -251,7 +251,7 @@ class MargService {
 
         if (!waitingOrders.length) return;
 
-        const frontendUrl = (process.env.FRONTEND_URL || 'https://www.tdmf.com').replace(/\/$/, '');
+        const frontendUrl = (process.env.FRONTEND_URL || 'https://www.thedharmarth.com').replace(/\/$/, '');
         const admins = await User.find({
             $or: [{ role: 'Admin' }, { roles: 'Admin' }]
         }).select('_id').lean();

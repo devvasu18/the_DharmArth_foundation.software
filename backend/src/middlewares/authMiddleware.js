@@ -26,6 +26,10 @@ const protect = async (req, res, next) => {
                 return res.status(401).json({ message: 'Not authorized, user not found' });
             }
 
+            if (req.user.isSuspended) {
+                return res.status(403).json({ message: 'Account is deactivated. Please contact Administrator.' });
+            }
+
             next();
         } catch (error) {
             console.error(error);
@@ -117,4 +121,25 @@ const adminOnly = async (req, res, next) => {
     }
 };
 
-module.exports = { protect, optionalProtect, checkPermission, adminOnly };
+// Portal-specific role check (SuperAdmin bypasses, otherwise user must have a matching role name)
+const requirePortalRole = (allowedKeywords = []) => {
+    return (req, res, next) => {
+        if (!req.user) {
+            return res.status(401).json({ message: 'Not authorized' });
+        }
+        if (req.user.isSuperAdmin) {
+            return next();
+        }
+        const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
+        const hasMatch = userRoles.some(r => {
+            const name = String(r?.name || '').toLowerCase();
+            return allowedKeywords.some(kw => name.includes(kw.toLowerCase()));
+        });
+        if (hasMatch) {
+            return next();
+        }
+        return res.status(403).json({ message: 'Access denied: You do not have permission to access this portal' });
+    };
+};
+
+module.exports = { protect, optionalProtect, checkPermission, adminOnly, requirePortalRole };

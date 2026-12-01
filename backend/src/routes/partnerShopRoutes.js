@@ -1,22 +1,52 @@
 const express = require('express');
 const router = express.Router();
 const Order = require('../models/Order');
-const { protect } = require('../middlewares/authMiddleware');
+const { protect, requirePortalRole } = require('../middlewares/authMiddleware');
+const requirePartner = requirePortalRole(['partner', 'village partner', 'partner shop']);
+
+const buildPartnerScopeQuery = (user) => {
+    if (user.isSuperAdmin) return {};
+    const orClauses = [{ 'partnerShop.partnerId': user._id }];
+    if (user.assignedShopName && user.assignedShopName.trim()) {
+        orClauses.push({ 'partnerShop.shopName': new RegExp(`^${user.assignedShopName.trim()}$`, 'i') });
+    }
+    if (user.assignedVillage && user.assignedVillage.trim()) {
+        orClauses.push({ 'shippingAddress.villageName': new RegExp(`^${user.assignedVillage.trim()}$`, 'i') });
+        orClauses.push({ 'partnerShop.shopName': new RegExp(`^${user.assignedVillage.trim()}$`, 'i') });
+    }
+    return { $or: orClauses };
+};
+
+const isOrderAssignedToPartner = (order, user) => {
+    if (user.isSuperAdmin) return true;
+    if (order.partnerShop?.partnerId) {
+        return String(order.partnerShop.partnerId) === String(user._id);
+    }
+    const assignedVillage = String(user.assignedVillage || '').trim().toLowerCase();
+    const assignedShop = String(user.assignedShopName || '').trim().toLowerCase();
+    const orderVillage = String(order.shippingAddress?.villageName || '').trim().toLowerCase();
+    const orderShop = String(order.partnerShop?.shopName || '').trim().toLowerCase();
+    if (assignedVillage || assignedShop) {
+        return Boolean(
+            (assignedVillage && (orderVillage === assignedVillage || orderShop === assignedVillage)) ||
+            (assignedShop && orderShop === assignedShop)
+        );
+    }
+    const userName = String(user.name || '').trim().toLowerCase();
+    if (orderShop && userName) {
+        return orderShop === userName;
+    }
+    return !orderShop;
+};
 
 /**
  * @desc    Get all orders assigned to the logged-in village partner shop
  * @route   GET /api/partner-shop/orders
- * @access  Private (Partner Shop / Admin)
+ * @access  Private (Partner Shop / SuperAdmin)
  */
-router.get('/orders', protect, async (req, res) => {
+router.get('/orders', protect, requirePartner, async (req, res) => {
     try {
-        const query = {
-            $or: [
-                { 'partnerShop.partnerId': req.user._id },
-                { 'partnerShop.shopName': new RegExp(req.user.name, 'i') },
-                { 'shippingAddress.villageName': { $exists: true, $ne: '' } }
-            ]
-        };
+        const query = buildPartnerScopeQuery(req.user);
 
         const orders = await Order.find(query)
             .populate('user', 'name mobile')
@@ -35,10 +65,13 @@ router.get('/orders', protect, async (req, res) => {
  * @route   POST /api/partner-shop/orders/:id/receive-bus
  * @access  Private (Partner Shop)
  */
-router.post('/orders/:id/receive-bus', protect, async (req, res) => {
+router.post('/orders/:id/receive-bus', protect, requirePartner, async (req, res) => {
     try {
         const order = await Order.findById(req.params.id);
         if (!order) return res.status(404).json({ message: 'Order not found' });
+        if (!isOrderAssignedToPartner(order, req.user)) {
+            return res.status(403).json({ message: 'Access denied: Order is not assigned to your shop' });
+        }
 
         order.status = 'Arrived at Partner Shop';
         if (!order.partnerShop) order.partnerShop = {};
@@ -83,11 +116,14 @@ router.post('/orders/:id/receive-bus', protect, async (req, res) => {
  * @route   POST /api/partner-shop/orders/:id/handover-otp
  * @access  Private (Partner Shop)
  */
-router.post('/orders/:id/handover-otp', protect, async (req, res) => {
+router.post('/orders/:id/handover-otp', protect, requirePartner, async (req, res) => {
     try {
         const { otp, cashCollected } = req.body;
         const order = await Order.findById(req.params.id);
         if (!order) return res.status(404).json({ message: 'Order not found' });
+        if (!isOrderAssignedToPartner(order, req.user)) {
+            return res.status(403).json({ message: 'Access denied: Order is not assigned to your shop' });
+        }
 
         // If OTP provided, verify it (or allow override if admin/partner confirms identity)
         if (order.partnerShop?.pickupOtp && otp) {

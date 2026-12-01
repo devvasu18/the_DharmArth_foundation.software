@@ -2692,15 +2692,15 @@ const OrderMedicine = () => {
                     </div>
                 </section>
 
-                {/* <div style={{ margin: '40px 0 20px', display: 'flex', justifyContent: 'center' }}>
+                <div style={{ margin: '40px 0 20px', display: 'flex', justifyContent: 'center' }}>
                     <button
                         className="refresh-btn"
                         onClick={() => navigate('/order-history')}
                         style={{ background: '#3182ce', color: 'white', border: 'none', padding: '12px 24px', borderRadius: '15px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '15px', fontWeight: '600' }}
                     >
-                        <Clock size={18} /> {t('pharmacy.viewHistory')}
+                        <Clock size={18} /> {t('pharmacy.viewHistory', { defaultValue: isHindi ? 'ऑर्डर इतिहास देखें' : 'View Order History' })}
                     </button>
-                </div> */} 
+                </div> 
             </main>
 
             <Footer />

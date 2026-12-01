@@ -309,7 +309,7 @@ const getRestockedAdvanceOrders = async (req, res) => {
     try {
         const orders = await Order.find({ 
             'advancePaymentDetails.isAdvanceOrder': true,
-            status: { $in: ['Ready for Packing', 'Advance Paid', 'Processing'] }
+            status: 'Advance Paid'
         })
             .populate('user', 'name mobile')
             .populate('prescription', 'image')
@@ -354,12 +354,29 @@ const recalculateRestockedPrice = async (req, res) => {
 
         await order.save();
 
+        const io = req.app.get('io');
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const customerId = order.user?._id || order.user;
+        if (customerId) {
+            const NotificationService = require('../services/notificationService');
+            const notifMsg = balanceDue > 0
+                ? `Your restocked medicine for Order #${shortId} is ready! Please pay the remaining balance of ₹${balanceDue.toFixed(2)} from Order History / Track Order.`
+                : `Your restocked medicine for Order #${shortId} is ready and moved to Packing!`;
+            await NotificationService.notify({
+                userId: customerId,
+                type: 'RESTOCK_ALERT',
+                message: notifMsg,
+                referenceId: order._id,
+                onModel: 'Order',
+                io
+            }).catch(e => console.error('[Notification] Restock customer notify failed:', e.message));
+        }
+
         if (balanceDue > 0) {
             const custMobile = order.shippingAddress?.phone || order.user?.mobile;
             if (custMobile) {
                 const whatsappService = require('../services/whatsappService');
-                const frontendUrl = (process.env.FRONTEND_URL || 'https://www.tdmf.com').replace(/\/$/, '');
-                const shortId = order._id.toString().slice(-6).toUpperCase();
+                const frontendUrl = (process.env.FRONTEND_URL || 'https://www.thedharmarth.com').replace(/\/$/, '');
                 const payLink = `${frontendUrl}/track/${order._id}`;
                 const msg = `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की दवाई स्टॉक में आ गई है! कृपया शेष राशि ₹${balanceDue.toFixed(2)} का भुगतान इस लिंक से पूरा करें:\n${payLink}\n\nYour restocked medicine for Order #${shortId} is ready. Please pay pending balance ₹${balanceDue.toFixed(2)} here: ${payLink}`;
                 whatsappService.sendMessage(custMobile, msg, { type: 'restock_balance_due', orderId: order._id }).catch(e =>
@@ -385,12 +402,21 @@ const recalculateRestockedPrice = async (req, res) => {
 const getPackingQueue = async (req, res) => {
     try {
         const orders = await Order.find({ 
-            status: { $in: ['Ready for Packing', 'Advance Paid', 'Processing'] }
+            status: { $in: ['Ready for Packing', 'Processing'] }
         })
             .populate('user', 'name mobile')
             .populate('prescription', 'image')
             .sort({ createdAt: 1 });
-        res.json(orders);
+
+        const sanitizedOrders = (orders || []).map(o => {
+            const obj = typeof o.toObject === 'function' ? o.toObject() : { ...o };
+            delete obj.financials;
+            delete obj.paymentDetails;
+            delete obj.margOrderDetails;
+            return obj;
+        });
+
+        res.json(sanitizedOrders);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }

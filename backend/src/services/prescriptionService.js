@@ -121,19 +121,23 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         
         await prescription.save();
 
-        // 3. Notify user and admin
+        // 3. Notify user and admin (non-fatal if notification fails)
         if (prescription.user) {
-            await NotificationService.notify({
-                userId: prescription.user._id,
-                type: 'ORDER_CONFIRMED',
-                message: `Your payment of ₹${payment.amount} was successful. Order #${newOrder._id} is being processed.`,
-                referenceId: prescription._id,
-                onModel: 'Prescription',
-                io
-            });
+            try {
+                await NotificationService.notify({
+                    userId: prescription.user._id,
+                    type: 'ORDER_CONFIRMED',
+                    message: `Your payment of ₹${payment.amount} was successful. Order #${newOrder._id} is being processed.`,
+                    referenceId: prescription._id,
+                    onModel: 'Prescription',
+                    io
+                });
 
-            // Notify Admin
-            await NotificationService.notifyOrderPaidAdmin(newOrder, prescription.user, io);
+                // Notify Admin
+                await NotificationService.notifyOrderPaidAdmin(newOrder, prescription.user, io);
+            } catch (notifyErr) {
+                console.error(`[Notification] Post-payment notify failed for order #${newOrder._id}:`, notifyErr?.message || notifyErr);
+            }
         }
 
         // Payment is Completed: deduct MongoDB stock and push order to MARG ERP

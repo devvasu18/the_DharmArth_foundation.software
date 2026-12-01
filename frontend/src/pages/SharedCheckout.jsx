@@ -186,11 +186,20 @@ const SharedCheckout = () => {
                         });
 
                         if (verifyData.success) {
+                            let resolvedOrderId = verifyData.orderId || prescription?.orderId || null;
+                            if (!resolvedOrderId) {
+                                try {
+                                    const { data: latestPresc } = await api.get(`/prescriptions/public/${id}`);
+                                    resolvedOrderId = latestPresc?.orderId || null;
+                                } catch (e) {
+                                    // Non-fatal fallback
+                                }
+                            }
                             toast.success("Payment Successful!");
                             setPrescription(prev => ({
                                 ...prev,
                                 status: 'Ordered',
-                                orderId: verifyData.orderId
+                                orderId: resolvedOrderId
                             }));
                             setSuccess(true);
                         } else {
@@ -267,6 +276,23 @@ const SharedCheckout = () => {
         }
     };
 
+    const isPartnerCodAvailable = (() => {
+        if (pharmacyConfig?.allowPartnerCod !== true) return false;
+        const allowedLocs = String(pharmacyConfig?.partnerCodLocations || '')
+            .split(',')
+            .map(s => s.trim().toLowerCase())
+            .filter(Boolean);
+        if (allowedLocs.length === 0) return false;
+        const pin = String(shippingDetails?.zip || '').trim().toLowerCase();
+        const village = String(shippingDetails?.villageName || '').trim().toLowerCase();
+        const city = String(shippingDetails?.city || '').trim().toLowerCase();
+        return Boolean(
+            (pin && allowedLocs.includes(pin)) ||
+            (village && allowedLocs.includes(village)) ||
+            (city && allowedLocs.includes(city))
+        );
+    })();
+
     const calculateTotal = () => {
         const subtotal = calculateSubtotal();
         const platformFee = calculatePlatformFee(subtotal);
@@ -324,7 +350,10 @@ const SharedCheckout = () => {
                             <FileText size={20} /> {t('sharedCheckout.downloadReceipt')}
                         </a>
                     )}
-                    <button className="btn-track-p" onClick={() => navigate(`/track/${prescription.orderId}`)}>
+                    <button
+                        className="btn-track-p"
+                        onClick={() => navigate(prescription.orderId ? `/track/${prescription.orderId}` : '/order-history')}
+                    >
                         <Truck size={20} /> {t('sharedCheckout.trackOrder')}
                     </button>
                     <button className="btn-secondary-p" onClick={() => navigate('/')}>{t('sharedCheckout.returnHome')}</button>
@@ -597,10 +626,10 @@ const SharedCheckout = () => {
                                                         checked={paymentMethod === 'Online'}
                                                         onChange={() => setPaymentMethod('Online')}
                                                     />
-                                                    <span>{t('pharmacy.onlinePayment') || 'Online Payment (UPI / Cards / Netbanking)'}</span>
+                                                    <span>{t('pharmacy.onlinePayment', { defaultValue: 'Online Payment (UPI / Cards / Netbanking)' })}</span>
                                                 </label>
 
-                                                {pharmacyConfig?.allowPartnerCod === true && (
+                                                {isPartnerCodAvailable && (
                                                     <label
                                                         style={{
                                                             display: 'flex',
@@ -629,7 +658,7 @@ const SharedCheckout = () => {
 
                                             <button type="submit" className="btn-finalize-order" disabled={checkoutLoading}>
                                                 {checkoutLoading ? t('sharedCheckout.processing') : (
-                                                    paymentMethod === 'PARTNER_COD'
+                                                    isPartnerCodAvailable && paymentMethod === 'PARTNER_COD'
                                                         ? `Place Order (Partner COD • ₹${calculateTotal().toFixed(2)})`
                                                         : t('sharedCheckout.payAmount', { amount: calculateTotal().toFixed(2) })
                                                 )}

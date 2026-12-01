@@ -1,42 +1,83 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
-import { Truck, Plus, Eye, EyeOff } from 'lucide-react';
+import { ShieldCheck, Plus, Eye, EyeOff, KeyRound, Trash2 } from 'lucide-react';
 import './AdminLayout.css';
 
+const PORTAL_ROLES = [
+    {
+        key: 'Doctor',
+        label: 'Doctor Consultation Portal',
+        permissions: [
+            { module: 'Doctor Consultation', actions: ['view', 'edit'] },
+            { module: 'Prescription Management', actions: ['view'] }
+        ]
+    },
+    {
+        key: 'Village Partner',
+        label: 'Village Partner Shop Portal',
+        permissions: [
+            { module: 'Partner Shop', actions: ['view', 'edit'] },
+            { module: 'Order Management', actions: ['view'] }
+        ]
+    },
+    {
+        key: 'Medicine Packer',
+        label: 'Medicine Packing Station',
+        permissions: [
+            { module: 'Packing Station', actions: ['view', 'edit'] },
+            { module: 'Order Management', actions: ['view'] }
+        ]
+    },
+    {
+        key: 'Delivery Boy',
+        label: 'Delivery Rider / Boy',
+        permissions: [
+            { module: 'Delivery Management', actions: ['view', 'edit'] },
+            { module: 'Order Management', actions: ['view'] }
+        ]
+    }
+];
+
 const AdminCreateDeliveryBoy = () => {
-    const navigate = useNavigate();
     const [loading, setLoading] = useState(false);
     const [fetching, setFetching] = useState(true);
     const [showPassword, setShowPassword] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
-    const [deliveryBoys, setDeliveryBoys] = useState([]);
+    const [staffList, setStaffList] = useState([]);
+    const [roleFilter, setRoleFilter] = useState('ALL');
     const [formData, setFormData] = useState({
         name: '',
         mobile: '',
         email: '',
-        password: ''
+        password: '',
+        portalRole: 'Doctor',
+        assignedVillage: '',
+        assignedShopName: ''
     });
 
-    const [showForm, setShowForm] = useState(false);
     const [statusModal, setStatusModal] = useState({ show: false, staffId: null, isCurrentlySuspended: false });
+    const [resetModal, setResetModal] = useState({ show: false, staffId: null, staffName: '', newPassword: '' });
+    const [deleteModal, setDeleteModal] = useState({ show: false, staffId: null, staffName: '' });
 
     useEffect(() => {
-        fetchDeliveryBoys();
+        fetchStaff();
     }, []);
 
-    const fetchDeliveryBoys = async () => {
+    const fetchStaff = async () => {
         setFetching(true);
         try {
             const res = await api.get('/users/staff');
-            const deliveryStaff = res.data.filter(staff =>
-                staff.roles && staff.roles.some(r => r.name.toLowerCase().includes('delivery') || r.name.toLowerCase().includes('dispatch'))
+            const filtered = (res.data || []).filter(staff =>
+                staff.roles && staff.roles.some(r => {
+                    const n = String(r.name || '').toLowerCase();
+                    return n.includes('doctor') || n.includes('partner') || n.includes('packer') || n.includes('packing') || n.includes('delivery') || n.includes('dispatch');
+                })
             );
-            setDeliveryBoys(deliveryStaff);
+            setStaffList(filtered);
         } catch (error) {
-            console.error("Error fetching staff", error);
-            toast.error("Failed to load delivery personnel.");
+            console.error('Error fetching staff', error);
+            toast.error('Failed to load staff accounts.');
         } finally {
             setFetching(false);
         }
@@ -57,53 +98,56 @@ const AdminCreateDeliveryBoy = () => {
         e.preventDefault();
 
         if (!formData.name || !formData.mobile || !formData.password) {
-            return toast.error("Please fill all required fields (Name, Mobile, Password)");
+            return toast.error('Please fill all required fields (Name, Mobile, Password)');
+        }
+        if (formData.portalRole === 'Village Partner' && !formData.assignedVillage.trim()) {
+            return toast.error('Assigned Village is required for Village Partner accounts');
         }
 
         setLoading(true);
-
         try {
-            // First, find or create the fixed Delivery Boy role
+            const roleMeta = PORTAL_ROLES.find(r => r.key === formData.portalRole) || PORTAL_ROLES[0];
             const res = await api.get('/roles');
-            let deliveryRole = res.data.find(r =>
-                r.name.toLowerCase() === 'delivery boy' || r.name.toLowerCase() === 'delivery'
+            let targetRole = (res.data || []).find(r =>
+                String(r.name || '').toLowerCase() === roleMeta.key.toLowerCase()
             );
 
-            if (!deliveryRole) {
+            if (!targetRole) {
                 const newRoleRes = await api.post('/roles', {
-                    name: 'Delivery Boy',
-                    permissions: [
-                        { module: 'Delivery Management', actions: ['view', 'edit'] },
-                        { module: 'Order Management', actions: ['view'] }
-                    ]
+                    name: roleMeta.key,
+                    permissions: roleMeta.permissions
                 });
-                deliveryRole = newRoleRes.data;
+                targetRole = newRoleRes.data;
             }
 
-            // Now submit the staff creation request
-            const submitData = { ...formData, roleId: deliveryRole._id };
-            await api.post('/users/staff', submitData);
+            await api.post('/users/staff', {
+                name: formData.name,
+                mobile: formData.mobile,
+                email: formData.email,
+                password: formData.password,
+                roleId: targetRole._id,
+                assignedVillage: formData.portalRole === 'Village Partner' ? formData.assignedVillage.trim() : undefined,
+                assignedShopName: formData.portalRole === 'Village Partner' ? formData.assignedShopName.trim() : undefined
+            });
 
-            toast.success("Delivery Boy Created Successfully!");
-
+            toast.success(`${roleMeta.key} account created successfully!`);
             setFormData({
                 name: '',
                 mobile: '',
                 email: '',
-                password: ''
+                password: '',
+                portalRole: formData.portalRole,
+                assignedVillage: '',
+                assignedShopName: ''
             });
             setIsCreating(false);
-            fetchDeliveryBoys(); // Refresh the list
+            fetchStaff();
         } catch (error) {
-            console.error("Creation Error:", error);
-            toast.error(error.response?.data?.message || "Failed to create Delivery Boy");
+            console.error('Creation Error:', error);
+            toast.error(error.response?.data?.message || 'Failed to create staff account');
         } finally {
             setLoading(false);
         }
-    };
-
-    const handleToggleClick = (staffId, isCurrentlySuspended) => {
-        setStatusModal({ show: true, staffId, isCurrentlySuspended });
     };
 
     const executeToggleStatus = async () => {
@@ -111,35 +155,81 @@ const AdminCreateDeliveryBoy = () => {
         try {
             const res = await api.put(`/users/staff/${staffId}/status`);
             toast.success(res.data.message);
-            fetchDeliveryBoys(); // Refresh list
+            fetchStaff();
         } catch (error) {
-            toast.error(error.response?.data?.message || "Failed to update status");
+            toast.error(error.response?.data?.message || 'Failed to update status');
         } finally {
             setStatusModal({ show: false, staffId: null, isCurrentlySuspended: false });
         }
     };
 
+    const executeResetPassword = async (e) => {
+        e.preventDefault();
+        if (!resetModal.newPassword || resetModal.newPassword.length < 6) {
+            return toast.error('Password must be at least 6 characters');
+        }
+        try {
+            await api.put(`/users/staff/${resetModal.staffId}/reset-password`, {
+                newPassword: resetModal.newPassword
+            });
+            toast.success(`Password reset for ${resetModal.staffName}`);
+            setResetModal({ show: false, staffId: null, staffName: '', newPassword: '' });
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to reset password');
+        }
+    };
+
+    const executeDeleteStaff = async () => {
+        try {
+            await api.delete(`/users/staff/${deleteModal.staffId}`);
+            toast.success(`Deleted ${deleteModal.staffName}`);
+            setDeleteModal({ show: false, staffId: null, staffName: '' });
+            fetchStaff();
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to delete account');
+        }
+    };
+
+    const visibleStaff = staffList.filter(s => {
+        if (roleFilter === 'ALL') return true;
+        return (s.roles || []).some(r => String(r.name || '').toLowerCase().includes(roleFilter.toLowerCase()));
+    });
+
     return (
         <div className="admin-delivery-premium">
-            <header className="page-header-admin" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <header className="page-header-admin" style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div className="title-area">
                     <h1 style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <Truck size={28} className="text-primary" />
-                        Delivery Personnel
+                        <ShieldCheck size={28} className="text-primary" />
+                        Portal Staff & Partner Accounts
                     </h1>
-                    <p>Manage your delivery and dispatch team.</p>
+                    <p>Create and manage restricted accounts for Doctor, Village Partner, Packing Station, and Delivery.</p>
                 </div>
                 <div>
                     <button className="btn bg-primary text-white" onClick={() => setIsCreating(!isCreating)}>
-                        {isCreating ? 'Cancel' : '+ Create New'}
+                        {isCreating ? 'Cancel' : '+ Create Staff / Partner'}
                     </button>
                 </div>
             </header>
 
             {isCreating && (
-                <div className="admin-card" style={{ maxWidth: '800px', marginBottom: '2rem' }}>
+                <div className="admin-card" style={{ maxWidth: '850px', marginBottom: '2rem' }}>
                     <form onSubmit={handleCreate} className="w-form">
-                        <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '2rem' }}>
+                        <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
+                            <div className="form-group">
+                                <label className="form-label">Portal Role *</label>
+                                <select
+                                    className="form-input"
+                                    name="portalRole"
+                                    value={formData.portalRole}
+                                    onChange={handleChange}
+                                >
+                                    {PORTAL_ROLES.map(r => (
+                                        <option key={r.key} value={r.key}>{r.key} — {r.label}</option>
+                                    ))}
+                                </select>
+                            </div>
+
                             <div className="form-group">
                                 <label className="form-label">Full Name *</label>
                                 <input
@@ -147,23 +237,22 @@ const AdminCreateDeliveryBoy = () => {
                                     name="name"
                                     value={formData.name}
                                     onChange={handleChange}
-                                    placeholder="e.g. Ramesh Singh"
+                                    placeholder="e.g. Dr. Ramesh / Chhapar Medical"
                                     required
                                 />
                             </div>
 
                             <div className="form-group">
-                                <label className="form-label">Mobile Number *</label>
+                                <label className="form-label">Mobile Number (Login ID) *</label>
                                 <input
                                     className="form-input"
                                     type="tel"
                                     name="mobile"
                                     maxLength="10"
                                     pattern="[0-9]{10}"
-                                    title="Please enter a valid 10-digit mobile number"
                                     value={formData.mobile}
                                     onChange={handleChange}
-                                    placeholder="10-digit mobile number"
+                                    placeholder="10-digit unique mobile"
                                     required
                                 />
                             </div>
@@ -176,7 +265,7 @@ const AdminCreateDeliveryBoy = () => {
                                     name="email"
                                     value={formData.email}
                                     onChange={handleChange}
-                                    placeholder="ramesh@example.com"
+                                    placeholder="staff@example.com"
                                 />
                             </div>
 
@@ -195,109 +284,154 @@ const AdminCreateDeliveryBoy = () => {
                                     />
                                     <div
                                         onClick={() => setShowPassword(!showPassword)}
-                                        style={{
-                                            position: 'absolute',
-                                            right: '10px',
-                                            top: '50%',
-                                            transform: 'translateY(-50%)',
-                                            cursor: 'pointer',
-                                            color: '#64748b',
-                                            display: 'flex',
-                                            alignItems: 'center'
-                                        }}
+                                        style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', cursor: 'pointer', color: '#64748b' }}
                                     >
                                         {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                     </div>
                                 </div>
                             </div>
+
+                            {formData.portalRole === 'Village Partner' && (
+                                <>
+                                    <div className="form-group">
+                                        <label className="form-label">Assigned Village / Town *</label>
+                                        <input
+                                            className="form-input"
+                                            name="assignedVillage"
+                                            value={formData.assignedVillage}
+                                            onChange={handleChange}
+                                            placeholder="e.g. छापर or Chhapar"
+                                            required
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label className="form-label">Assigned Shop Name</label>
+                                        <input
+                                            className="form-input"
+                                            name="assignedShopName"
+                                            value={formData.assignedShopName}
+                                            onChange={handleChange}
+                                            placeholder="e.g. Chhapar Medical Store"
+                                        />
+                                    </div>
+                                </>
+                            )}
                         </div>
 
-                        <div className="form-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', borderTop: '1px solid #e2e8f0', paddingTop: '1.5rem' }}>
-                            <button
-                                type="button"
-                                className="btn btn-outline"
-                                onClick={() => setIsCreating(false)}
-                                style={{ padding: '0.5rem 1.5rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', background: 'white', cursor: 'pointer' }}
-                            >
+                        <div className="form-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', borderTop: '1px solid #e2e8f0', paddingTop: '1.25rem' }}>
+                            <button type="button" onClick={() => setIsCreating(false)} style={{ padding: '0.5rem 1.25rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', background: 'white', cursor: 'pointer' }}>
                                 Cancel
                             </button>
                             <button
                                 type="submit"
                                 disabled={loading}
-                                style={{
-                                    background: '#2563eb',
-                                    color: 'white',
-                                    border: 'none',
-                                    padding: '0.5rem 1.5rem',
-                                    borderRadius: '0.5rem',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.5rem',
-                                    cursor: loading ? 'not-allowed' : 'pointer',
-                                    fontWeight: '500',
-                                    opacity: loading ? 0.7 : 1
-                                }}
+                                style={{ background: '#2563eb', color: 'white', border: 'none', padding: '0.5rem 1.25rem', borderRadius: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: loading ? 'not-allowed' : 'pointer', fontWeight: '600' }}
                             >
-                                <Plus size={18} /> {loading ? 'Creating...' : 'Create Delivery Boy'}
+                                <Plus size={18} /> {loading ? 'Creating...' : `Create ${formData.portalRole}`}
                             </button>
                         </div>
                     </form>
                 </div>
             )}
 
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                {['ALL', 'Doctor', 'Partner', 'Packer', 'Delivery'].map(tab => (
+                    <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setRoleFilter(tab)}
+                        style={{
+                            padding: '6px 14px',
+                            borderRadius: '20px',
+                            border: roleFilter === tab ? 'none' : '1px solid #cbd5e1',
+                            background: roleFilter === tab ? '#1e293b' : '#fff',
+                            color: roleFilter === tab ? '#fff' : '#475569',
+                            fontWeight: '600',
+                            fontSize: '13px',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {tab === 'ALL' ? 'All Portal Staff' : tab}
+                    </button>
+                ))}
+            </div>
+
             <div className="admin-card">
                 {fetching ? (
-                    <div style={{ padding: '2rem', textAlign: 'center' }}>Loading delivery personnel...</div>
+                    <div style={{ padding: '2rem', textAlign: 'center' }}>Loading portal accounts...</div>
                 ) : (
                     <table className="data-table">
                         <thead>
                             <tr>
-                                <th>Name</th>
+                                <th>Name / Scope</th>
                                 <th>Mobile</th>
                                 <th>Role</th>
                                 <th>Status</th>
+                                <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {deliveryBoys.map(staff => (
+                            {visibleStaff.map(staff => (
                                 <tr key={staff._id}>
                                     <td>
                                         <div style={{ fontWeight: 'bold' }}>{staff.name}</div>
-                                        <div style={{ fontSize: '0.8rem', color: '#718096' }}>{staff.email || 'email : N/A'}</div>
+                                        <div style={{ fontSize: '0.8rem', color: '#718096' }}>{staff.email || 'No email'}</div>
+                                        {(staff.assignedVillage || staff.assignedShopName) && (
+                                            <div style={{ fontSize: '0.78rem', color: '#0369a1', fontWeight: '600', marginTop: '2px' }}>
+                                                Shop: {staff.assignedShopName || staff.name} ({staff.assignedVillage || 'N/A'})
+                                            </div>
+                                        )}
                                     </td>
                                     <td>{staff.mobile}</td>
                                     <td>
-                                        {staff.roles.map(r => (
+                                        {(staff.roles || []).map(r => (
                                             <span key={r._id} className="badge badge-green" style={{ display: 'inline-block', marginRight: '5px' }}>
                                                 {r.name}
                                             </span>
                                         ))}
                                     </td>
                                     <td>
-                                        <button 
-                                            onClick={() => handleToggleClick(staff._id, staff.isSuspended)}
+                                        <button
+                                            onClick={() => setStatusModal({ show: true, staffId: staff._id, isCurrentlySuspended: staff.isSuspended })}
                                             style={{
                                                 background: staff.isSuspended ? '#fef2f2' : '#ecfdf5',
                                                 color: staff.isSuspended ? '#ef4444' : '#10b981',
                                                 border: `1px solid ${staff.isSuspended ? '#fca5a5' : '#6ee7b7'}`,
                                                 padding: '4px 12px',
                                                 borderRadius: '20px',
-                                                fontSize: '0.85rem',
+                                                fontSize: '0.82rem',
                                                 fontWeight: '600',
-                                                cursor: 'pointer',
-                                                transition: 'all 0.2s'
+                                                cursor: 'pointer'
                                             }}
-                                            onMouseOver={(e) => e.target.style.opacity = '0.8'}
-                                            onMouseOut={(e) => e.target.style.opacity = '1'}
                                         >
                                             {staff.isSuspended ? 'Inactive' : 'Active'}
                                         </button>
                                     </td>
+                                    <td>
+                                        <div style={{ display: 'flex', gap: '8px' }}>
+                                            <button
+                                                type="button"
+                                                title="Reset Password"
+                                                onClick={() => setResetModal({ show: true, staffId: staff._id, staffName: staff.name, newPassword: '' })}
+                                                style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
+                                            >
+                                                <KeyRound size={14} /> Reset PW
+                                            </button>
+                                            <button
+                                                type="button"
+                                                title="Delete Account"
+                                                onClick={() => setDeleteModal({ show: true, staffId: staff._id, staffName: staff.name })}
+                                                style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
+                                            >
+                                                <Trash2 size={14} />
+                                            </button>
+                                        </div>
+                                    </td>
                                 </tr>
                             ))}
-                            {deliveryBoys.length === 0 && (
+                            {visibleStaff.length === 0 && (
                                 <tr>
-                                    <td colSpan="4" style={{ textAlign: 'center', padding: '2rem' }}>No delivery personnel found.</td>
+                                    <td colSpan="5" style={{ textAlign: 'center', padding: '2rem' }}>No portal accounts found.</td>
                                 </tr>
                             )}
                         </tbody>
@@ -305,44 +439,56 @@ const AdminCreateDeliveryBoy = () => {
                 )}
             </div>
 
-            
-            {/* Custom Confirmation Modal */}
             {statusModal.show && (
-                <div style={{
-                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-                    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    zIndex: 1000
-                }}>
-                    <div style={{
-                        background: 'white', padding: '2rem', borderRadius: '15px',
-                        width: '90%', maxWidth: '400px', boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
-                        textAlign: 'center'
-                    }}>
-                        <h3 style={{ margin: '0 0 1rem 0', color: '#1e293b', fontSize: '1.25rem' }}>Confirm Action</h3>
-                        <p style={{ color: '#64748b', marginBottom: '2rem', fontSize: '0.95rem' }}>
-                            Are you sure you want to <strong>{statusModal.isCurrentlySuspended ? 'activate' : 'deactivate'}</strong> this delivery boy's account?
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+                    <div style={{ background: 'white', padding: '2rem', borderRadius: '15px', width: '90%', maxWidth: '400px', textAlign: 'center' }}>
+                        <h3 style={{ margin: '0 0 1rem 0', color: '#1e293b' }}>Confirm Action</h3>
+                        <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>
+                            Are you sure you want to <strong>{statusModal.isCurrentlySuspended ? 'activate' : 'deactivate'}</strong> this account?
                         </p>
                         <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
-                            <button 
-                                onClick={() => setStatusModal({ show: false, staffId: null, isCurrentlySuspended: false })}
-                                style={{
-                                    padding: '10px 20px', borderRadius: '8px', border: '1px solid #e2e8f0',
-                                    background: 'white', color: '#64748b', fontWeight: '500', cursor: 'pointer'
-                                }}
-                            >
-                                Cancel
-                            </button>
-                            <button 
-                                onClick={executeToggleStatus}
-                                style={{
-                                    padding: '10px 20px', borderRadius: '8px', border: 'none',
-                                    background: statusModal.isCurrentlySuspended ? '#10b981' : '#ef4444', 
-                                    color: 'white', fontWeight: '500', cursor: 'pointer'
-                                }}
-                            >
+                            <button onClick={() => setStatusModal({ show: false, staffId: null, isCurrentlySuspended: false })} style={{ padding: '10px 20px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer' }}>Cancel</button>
+                            <button onClick={executeToggleStatus} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: statusModal.isCurrentlySuspended ? '#10b981' : '#ef4444', color: 'white', cursor: 'pointer' }}>
                                 Yes, {statusModal.isCurrentlySuspended ? 'Activate' : 'Deactivate'}
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {resetModal.show && (
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+                    <form onSubmit={executeResetPassword} style={{ background: 'white', padding: '2rem', borderRadius: '15px', width: '90%', maxWidth: '400px' }}>
+                        <h3 style={{ margin: '0 0 0.5rem 0', color: '#1e293b' }}>Reset Password</h3>
+                        <p style={{ color: '#64748b', fontSize: '0.9rem', marginBottom: '1rem' }}>Enter a new password for <strong>{resetModal.staffName}</strong>:</p>
+                        <input
+                            type="text"
+                            className="form-input"
+                            placeholder="Min 6 characters"
+                            value={resetModal.newPassword}
+                            onChange={(e) => setResetModal(prev => ({ ...prev, newPassword: e.target.value }))}
+                            required
+                            minLength={6}
+                            style={{ width: '100%', marginBottom: '1.25rem' }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                            <button type="button" onClick={() => setResetModal({ show: false, staffId: null, staffName: '', newPassword: '' })} style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer' }}>Cancel</button>
+                            <button type="submit" style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#2563eb', color: 'white', cursor: 'pointer', fontWeight: '600' }}>Update Password</button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {deleteModal.show && (
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+                    <div style={{ background: 'white', padding: '2rem', borderRadius: '15px', width: '90%', maxWidth: '400px', textAlign: 'center' }}>
+                        <h3 style={{ margin: '0 0 0.75rem 0', color: '#dc2626' }}>Delete Staff Account</h3>
+                        <p style={{ color: '#64748b', marginBottom: '1.5rem' }}>
+                            Permanently delete <strong>{deleteModal.staffName}</strong>? This cannot be undone.
+                        </p>
+                        <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem' }}>
+                            <button onClick={() => setDeleteModal({ show: false, staffId: null, staffName: '' })} style={{ padding: '10px 20px', borderRadius: '8px', border: '1px solid #e2e8f0', background: 'white', cursor: 'pointer' }}>Cancel</button>
+                            <button onClick={executeDeleteStaff} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: '#dc2626', color: 'white', cursor: 'pointer', fontWeight: '600' }}>Delete</button>
                         </div>
                     </div>
                 </div>

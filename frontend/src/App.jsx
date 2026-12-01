@@ -89,6 +89,7 @@ const PackerDashboard = lazy(() => import('./pages/PackerDashboard'));
 import { AuthProvider } from './context/AuthContext';
 import AdminRoute from './components/auth/AdminRoute';
 import ProtectedRoute from './components/auth/ProtectedRoute';
+import RoleRoute from './components/auth/RoleRoute';
 
 // Layout element for Suspense
 const RootLayout = () => (
@@ -130,11 +131,11 @@ const router = createBrowserRouter(
       <Route path="/body-tests" element={<BodyTests />} />
       <Route path="/order-history" element={<ProtectedRoute><OrderHistory /></ProtectedRoute>} />
       
-      {/* Protected Rider & Role Dashboards */}
-      <Route path="/delivery-boy" element={<ProtectedRoute><DeliveryBoyDashboard /></ProtectedRoute>} />
-      <Route path="/doctor/consultations" element={<ProtectedRoute><DoctorDashboard /></ProtectedRoute>} />
-      <Route path="/partner-shop/orders" element={<ProtectedRoute><PartnerShopDashboard /></ProtectedRoute>} />
-      <Route path="/packer/dashboard" element={<ProtectedRoute><PackerDashboard /></ProtectedRoute>} />
+      {/* Protected Rider & Internal Role Portals */}
+      <Route path="/delivery-boy" element={<RoleRoute allowedRoles={['delivery', 'dispatch']}><DeliveryBoyDashboard /></RoleRoute>} />
+      <Route path="/doctor/consultations" element={<RoleRoute allowedRoles={['doctor']}><DoctorDashboard /></RoleRoute>} />
+      <Route path="/partner-shop/orders" element={<RoleRoute allowedRoles={['partner', 'village partner', 'partner shop']}><PartnerShopDashboard /></RoleRoute>} />
+      <Route path="/packer/dashboard" element={<RoleRoute allowedRoles={['packer', 'packing']}><PackerDashboard /></RoleRoute>} />
       
       <Route path="/checkout/:id" element={<SharedCheckout />} />
       <Route path="/track/:orderId" element={<SharedTracker />} />

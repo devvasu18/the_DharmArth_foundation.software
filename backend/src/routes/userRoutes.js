@@ -183,6 +183,7 @@ router.get('/profile', protect, async (req, res) => {
     try {
         const user = await User.findById(req.user._id)
             .select('-password')
+            .populate('roles')
             .populate('referredBy', 'name mobile referralCode');
 
         if (user) {
@@ -289,18 +290,23 @@ router.put('/:id/suspend', protect, checkPermission('User Management', 'edit'), 
 // @access  Private/SuperAdmin
 router.post('/staff', protect, async (req, res) => {
     if (!req.user.isSuperAdmin) {
-        return res.status(403).json({ message: 'Only Super Admin can create staff' });
+        const hasPerm = req.user.roles && req.user.roles.some(r =>
+            r.permissions && r.permissions.some(p => ['User Management', 'Role Management'].includes(p.module) && p.actions.includes('create'))
+        );
+        if (!hasPerm) {
+            return res.status(403).json({ message: 'Only Admin can create staff accounts' });
+        }
     }
 
-    const { name, mobile, email, password, roleId } = req.body;
-    console.log("Creating staff:", { name, mobile, email, roleId });
+    const { name, mobile, email, password, roleId, assignedVillage, assignedShopName } = req.body;
+    console.log("Creating staff:", { name, mobile, email, roleId, assignedVillage, assignedShopName });
 
     try {
         const checkQuery = { mobile };
         let user = await User.findOne(checkQuery);
 
         if (user) {
-            return res.status(400).json({ message: 'A user with this mobile number already exists in the system. Delivery Boy accounts must use a unique, unregistered number.' });
+            return res.status(400).json({ message: 'A user with this mobile number already exists in the system. Staff accounts must use a unique, unregistered number.' });
         }
 
         // Case 3: User does not exist, create new
@@ -314,7 +320,9 @@ router.post('/staff', protect, async (req, res) => {
             mobile,
             email: email || undefined,
             password,
-            roles: [roleId]
+            roles: [roleId],
+            assignedVillage: assignedVillage || undefined,
+            assignedShopName: assignedShopName || undefined
         });
 
         // Create Wallet for new staff
@@ -323,6 +331,63 @@ router.post('/staff', protect, async (req, res) => {
         res.status(201).json({ message: 'New Staff account created successfully', user });
     } catch (error) {
         console.error("Staff Creation Error:", error);
+        res.status(500).json({ message: error.message });
+    }
+});
+
+// @desc    Reset Staff Password (Admin)
+// @route   PUT /api/users/staff/:id/reset-password
+// @access  Private/Admin
+router.put('/staff/:id/reset-password', protect, async (req, res) => {
+    if (!req.user.isSuperAdmin) {
+        const hasPerm = req.user.roles && req.user.roles.some(r =>
+            r.permissions && r.permissions.some(p => ['User Management', 'Role Management'].includes(p.module) && p.actions.includes('edit'))
+        );
+        if (!hasPerm) {
+            return res.status(403).json({ message: 'Access denied' });
+        }
+    }
+
+    const { newPassword } = req.body;
+    if (!newPassword || String(newPassword).length < 6) {
+        return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
+
+    try {
+        const user = await User.findById(req.params.id);
+        if (!user) return res.status(404).json({ message: 'Staff member not found' });
+        if (user.isSuperAdmin) return res.status(400).json({ message: 'Cannot reset Super Admin password here' });
+
+        user.password = newPassword;
+        await user.save();
+
+        res.json({ message: 'Staff password reset successfully' });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+});
+
+// @desc    Delete Staff Account (Admin)
+// @route   DELETE /api/users/staff/:id
+// @access  Private/Admin
+router.delete('/staff/:id', protect, async (req, res) => {
+    if (!req.user.isSuperAdmin) {
+        const hasPerm = req.user.roles && req.user.roles.some(r =>
+            r.permissions && r.permissions.some(p => ['User Management', 'Role Management'].includes(p.module) && p.actions.includes('delete'))
+        );
+        if (!hasPerm) {
+            return res.status(403).json({ message: 'Access denied' });
+        }
+    }
+
+    try {
+        const user = await User.findById(req.params.id);
+        if (!user) return res.status(404).json({ message: 'Staff member not found' });
+        if (user.isSuperAdmin) return res.status(400).json({ message: 'Cannot delete Super Admin' });
+
+        await User.findByIdAndDelete(req.params.id);
+        res.json({ message: 'Staff account deleted successfully' });
+    } catch (error) {
         res.status(500).json({ message: error.message });
     }
 });

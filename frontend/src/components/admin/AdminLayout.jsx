@@ -514,7 +514,7 @@ const AdminLayout = () => {
                                     className={({ isActive }) => `admin-sublink ${isActive ? 'active-sub' : ''}`}
                                     onClick={() => window.innerWidth < 992 && setIsSidebarCollapsed(false)}
                                 >
-                                    Create Delivery Boy
+                                    Create staff
                                 </NavLink>
                             </div>
                         )}

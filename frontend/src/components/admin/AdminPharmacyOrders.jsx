@@ -237,12 +237,39 @@ const AdminPharmacyOrders = () => {
                                             </div>
                                         </td>
                                         <td>
-                                            <span className="total-cell">₹{order.totalAmount.toFixed(2)}</span>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                                <span className="total-cell">₹{order.totalAmount.toFixed(2)}</span>
+                                                {order.advancePaymentDetails?.isAdvanceOrder && (Number(order.advancePaymentDetails?.balanceDue) || 0) > 0 && (
+                                                    <div style={{ fontSize: '11px', lineHeight: '1.3' }}>
+                                                        <div style={{ color: '#15803d', fontWeight: '700' }}>
+                                                            Paid: ₹{(Number(order.advancePaymentDetails.advanceAmountPaid) || 0).toFixed(2)}
+                                                        </div>
+                                                        <div style={{ color: '#b45309', fontWeight: '800' }}>
+                                                            Pending: ₹{Number(order.advancePaymentDetails.balanceDue).toFixed(2)}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
                                         </td>
                                         <td>
-                                            <div className="status-cell" style={{ backgroundColor: style.bg, color: style.text }}>
-                                                {style.icon}
-                                                <span>{order.status}</span>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                                                <div className="status-cell" style={{ backgroundColor: style.bg, color: style.text }}>
+                                                    {style.icon}
+                                                    <span>{order.status}</span>
+                                                </div>
+                                                {order.advancePaymentDetails?.isAdvanceOrder && (Number(order.advancePaymentDetails?.balanceDue) || 0) > 0 && (
+                                                    <span style={{
+                                                        fontSize: '11px',
+                                                        fontWeight: '700',
+                                                        color: '#b45309',
+                                                        backgroundColor: '#fef3c7',
+                                                        border: '1px solid #fde68a',
+                                                        padding: '2px 8px',
+                                                        borderRadius: '999px'
+                                                    }}>
+                                                        Half Payment Pending (₹{Number(order.advancePaymentDetails.balanceDue).toFixed(2)})
+                                                    </span>
+                                                )}
                                             </div>
                                         </td>
                                         <td>
@@ -512,6 +539,20 @@ const AdminPharmacyOrders = () => {
                                         <span>Grand Total</span>
                                         <span>₹{selectedOrder.totalAmount.toFixed(2)}</span>
                                     </div>
+                                    {selectedOrder.advancePaymentDetails?.isAdvanceOrder && (
+                                        <>
+                                            <div className="summary-row" style={{ color: '#15803d', fontWeight: '700' }}>
+                                                <span>Advance Paid</span>
+                                                <span>₹{(Number(selectedOrder.advancePaymentDetails.advanceAmountPaid) || 0).toFixed(2)}</span>
+                                            </div>
+                                            {(Number(selectedOrder.advancePaymentDetails.balanceDue) || 0) > 0 && (
+                                                <div className="summary-row" style={{ color: '#b45309', fontWeight: '800' }}>
+                                                    <span>Pending Half Payment</span>
+                                                    <span>₹{Number(selectedOrder.advancePaymentDetails.balanceDue).toFixed(2)}</span>
+                                                </div>
+                                            )}
+                                        </>
+                                    )}
                                 </div>
                             </div>
                         </div>

@@ -166,6 +166,17 @@ const HeroSlider = () => {
                                 </motion.div>
                             );
                         })}
+                        {slides.length > 1 && (
+                            <div className="hero-dots hero-visual-dots">
+                                {slides.map((_, idx) => (
+                                    <span
+                                        key={idx}
+                                        className={`hero-dot ${idx === currentIndex ? 'active' : ''}`}
+                                        onClick={() => setCurrentIndex(idx)}
+                                    />
+                                ))}
+                            </div>
+                        )}
                     </div>
 
                     {/* Mobile Hero Controls (Dots + Red Donate Button) */}

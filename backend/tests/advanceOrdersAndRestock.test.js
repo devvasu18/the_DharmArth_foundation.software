@@ -6,6 +6,7 @@ const User = require('../src/models/User');
 
 // Mock Auth
 jest.mock('../src/middlewares/authMiddleware', () => ({
+    requirePortalRole: () => (req, res, next) => next(),
     protect: (req, res, next) => {
         req.user = { _id: 'admin123', name: 'Pharmacist Admin', role: 'Admin' };
         next();

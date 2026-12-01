@@ -5,6 +5,7 @@ const Order = require('../src/models/Order');
 
 // Mock auth middleware to simulate a dedicated Medicine Packer
 jest.mock('../src/middlewares/authMiddleware', () => ({
+    requirePortalRole: () => (req, res, next) => next(),
     protect: (req, res, next) => {
         req.user = {
             _id: '652000000000000000000001',
@@ -42,7 +43,7 @@ describe('FR-07: Dedicated Medicine Packing Console & Quality Verification', () 
                 },
                 {
                     _id: new mongoose.Types.ObjectId(),
-                    status: 'Advance Paid',
+                    status: 'Processing',
                     courseDays: 30,
                     items: [
                         { name: 'Azithromycin 500', quantity: 3, margBatch: 'AZI-9981', margExpiry: '06/27' }
@@ -66,7 +67,7 @@ describe('FR-07: Dedicated Medicine Packing Console & Quality Verification', () 
             expect(res.body[0].courseDays).toBe(15);
             expect(res.body[0].items[0].margBatch).toBe('PCM-2026');
             expect(Order.find).toHaveBeenCalledWith({
-                status: { $in: ['Ready for Packing', 'Advance Paid', 'Processing'] }
+                status: { $in: ['Ready for Packing', 'Processing'] }
             });
         });
 

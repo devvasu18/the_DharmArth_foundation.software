@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import Navbar from '../components/layout/Navbar';
-import Footer from '../components/layout/Footer';
+import StaffPortalHeader from '../components/layout/StaffPortalHeader';
+import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import {
     Store, Bus, PackageCheck, IndianRupee, KeyRound,
@@ -10,6 +10,7 @@ import {
 import './PartnerShopDashboard.css';
 
 const PartnerShopDashboard = () => {
+    const { user } = useAuth();
     const [orders, setOrders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState('incoming'); // 'incoming', 'in_shop', 'completed'
@@ -76,7 +77,13 @@ const PartnerShopDashboard = () => {
 
     return (
         <div className="partner-shop-layout">
-            <Navbar />
+            <StaffPortalHeader
+                title="Village Partner Drop-off Console"
+                subtitle="Manage incoming transit bus deliveries, verify OTPs & collect COD"
+                icon={Store}
+                accentColor="#059669"
+                badgeText={user?.assignedShopName || user?.assignedVillage ? `${user.assignedShopName || user.assignedVillage}` : 'Partner Portal'}
+            />
             <div className="partner-shop-container">
                 {/* Header */}
                 <div className="partner-shop-header">
@@ -282,7 +289,6 @@ const PartnerShopDashboard = () => {
                     </div>
                 )}
             </div>
-            <Footer />
         </div>
     );
 };

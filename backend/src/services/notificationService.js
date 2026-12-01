@@ -11,7 +11,7 @@ class NotificationService {
     /**
      * Send notification to a specific user or admin
      */
-    async notify({ userId, type, message, referenceId, onModel, email, sms, whatsapp, io }) {
+    async notify({ userId, type, message, whatsappMessage, referenceId, onModel, email, sms, whatsapp, io }) {
         try {
             // 1. Create In-App Notification (Database)
             const notification = await Notification.create({
@@ -48,8 +48,9 @@ class NotificationService {
 
             // 4. Send WhatsApp (Using whatsapp_service_backend)
             if (whatsapp) {
-                console.log(`[WHATSAPP SENDING] To: ${whatsapp} | Msg: ${message}`);
-                await whatsappService.sendMessage(whatsapp, message);
+                const waBody = whatsappMessage || message;
+                console.log(`[WHATSAPP SENDING] To: ${whatsapp} | Msg: ${waBody}`);
+                await whatsappService.sendMessage(whatsapp, waBody);
             }
 
             // 5. Send Push Notification via OneSignal
@@ -210,12 +211,14 @@ class NotificationService {
      */
     async notifyPrescriptionVerifiedUser(prescription, user, io) {
         const checkoutUrl = `${process.env.FRONTEND_URL || 'https://thedharmarth.com'}/checkout/${prescription._id}`;
-        const msg = `✅ Your prescription has been verified! You can now proceed to checkout and order your medicines here: ${checkoutUrl}`;
+        const msg = `✅ Your prescription has been verified! You can now proceed to checkout and order your medicines.`;
+        const waMsg = `✅ Your prescription has been verified! You can now proceed to checkout and order your medicines here: ${checkoutUrl}`;
 
         return await this.notify({
             userId: user._id,
             type: 'PRESCRIPTION_VERIFIED',
             message: msg,
+            whatsappMessage: waMsg,
             referenceId: prescription._id,
             onModel: 'Prescription',
             whatsapp: user.mobile,
@@ -234,15 +237,17 @@ class NotificationService {
         const shopName = order.partnerShop?.shopName || partner?.name || 'गाँव की पार्टनर दुकान';
         const otp = order.partnerShop?.pickupOtp ? `पिकअप OTP: ${order.partnerShop.pickupOtp}` : '';
         const codMsg = order.paymentDetails?.method === 'PARTNER_COD' 
-            ? `नकद राशि देय: ₹${order.totalAmount}` 
+            ? `नकद राशि देय: ₹${order.advancePaymentDetails?.balanceDue || order.totalAmount}` 
             : `भुगतान: पूर्ण`;
         
-        const msg = `🏪 आपकी दवाई ${shopName} पर पहुँच चुकी है! ${otp}. ${codMsg}. कृपया दुकान से प्राप्त करें। लाइव स्टेटस: ${trackerUrl}`;
+        const msg = `🏪 आपकी दवाई ${shopName} पर पहुँच चुकी है! ${otp}. ${codMsg}. कृपया दुकान से प्राप्त करें।`;
+        const waMsg = `${msg} लाइव स्टेटस: ${trackerUrl}`;
 
         return await this.notify({
             userId: user?._id || null,
             type: 'ORDER_ARRIVED_AT_PARTNER_SHOP',
             message: msg,
+            whatsappMessage: waMsg,
             referenceId: order._id,
             onModel: 'Order',
             whatsapp: user?.mobile || order.shippingAddress?.phone,

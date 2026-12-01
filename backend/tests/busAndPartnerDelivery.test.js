@@ -14,6 +14,7 @@ let mockCurrentPartnerUser = {
 };
 
 jest.mock('../src/middlewares/authMiddleware', () => ({
+    requirePortalRole: () => (req, res, next) => next(),
     protect: (req, res, next) => {
         req.user = mockCurrentPartnerUser;
         next();
@@ -141,6 +142,8 @@ describe('FR-08 & Workflow A: Dual Delivery Management (Two-Leg Bus Logistics & 
                 _id: new mongoose.Types.ObjectId(),
                 name: 'Shyam Sunder (Sandwa Partner)',
                 role: 'partner_shop',
+                assignedVillage: 'Sandwa',
+                assignedShopName: 'Sandwa Medical Partner',
                 mobile: '9876512345'
             };
         });
@@ -150,7 +153,7 @@ describe('FR-08 & Workflow A: Dual Delivery Management (Two-Leg Bus Logistics & 
             const mockOrder = {
                 _id: orderId,
                 status: 'In Transit',
-                partnerShop: {},
+                partnerShop: { shopName: 'Sandwa Medical Partner' },
                 statusHistory: [],
                 save: jest.fn().mockResolvedValue(true)
             };
@@ -190,6 +193,8 @@ describe('FR-08 & Workflow A: Dual Delivery Management (Two-Leg Bus Logistics & 
                 _id: new mongoose.Types.ObjectId(),
                 name: 'Shyam Sunder (Sandwa Partner)',
                 role: 'partner_shop',
+                assignedVillage: 'Sandwa',
+                assignedShopName: 'Sandwa Medical Partner',
                 mobile: '9876512345'
             };
         });
@@ -236,7 +241,8 @@ describe('FR-08 & Workflow A: Dual Delivery Management (Two-Leg Bus Logistics & 
                 _id: orderId,
                 status: 'Arrived at Partner Shop',
                 partnerShop: {
-                    pickupOtp: '4821'
+                    pickupOtp: '4821',
+                    shopName: 'Sandwa Medical Partner'
                 },
                 paymentDetails: {
                     method: 'PARTNER_COD',

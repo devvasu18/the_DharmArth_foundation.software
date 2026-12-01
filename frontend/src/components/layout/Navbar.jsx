@@ -194,10 +194,16 @@ const Navbar = () => {
         logout();
     };
 
-    const isDeliveryPartner = user?.roles?.some(r => {
-        const name = typeof r === 'string' ? r : r.name;
-        return name && name.toLowerCase().includes('delivery');
+    const hasRole = (...keywords) => user?.roles?.some(r => {
+        const name = (typeof r === 'string' ? r : r?.name || '').toLowerCase();
+        return name && keywords.some(kw => name.includes(kw));
     });
+
+    const isDeliveryPartner = hasRole('delivery', 'dispatch');
+    const isDoctorRole = hasRole('doctor');
+    const isVillagePartnerRole = hasRole('partner') && !isDeliveryPartner;
+    const isPackerRole = hasRole('pack');
+    const isInternalStaff = !user?.isSuperAdmin && (isDeliveryPartner || isDoctorRole || isVillagePartnerRole || isPackerRole);
 
     const renderLanguageToggle = (isMobile = false) => (
         <div
@@ -240,7 +246,7 @@ const Navbar = () => {
 
                 {/* Desktop Menu */}
                 <div className="navbar-links hidden-mobile">
-                    {!isDeliveryPartner && (
+                    {!isInternalStaff && (
                         <>
                             <NavLink to="/" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>{t('navbar.home')}</NavLink>
                             <NavLink to="/events" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>{t('navbar.fundraiseFor')}</NavLink>
@@ -262,6 +268,18 @@ const Navbar = () => {
 
                     {isDeliveryPartner && (
                         <NavLink to="/delivery-boy" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>{t('navbar.deliveryFeed')}</NavLink>
+                    )}
+
+                    {isDoctorRole && (
+                        <NavLink to="/doctor/consultations" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>Doctor Consultation Portal</NavLink>
+                    )}
+
+                    {isVillagePartnerRole && (
+                        <NavLink to="/partner-shop/orders" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>Village Partner Shop Portal</NavLink>
+                    )}
+
+                    {isPackerRole && (
+                        <NavLink to="/packer/dashboard" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>Medicine Packing Station</NavLink>
                     )}
                 </div>
 
@@ -299,12 +317,25 @@ const Navbar = () => {
                                 <div className="dropdown-menu" style={{
                                     position: 'absolute', top: '100%', right: 0,
                                     background: 'white', padding: '10px', boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
-                                    borderRadius: '4px', minWidth: '150px', zIndex: 1000
+                                    borderRadius: '4px', minWidth: '180px', zIndex: 1000
                                 }}>
-                                    {!user.isSuperAdmin && !isDeliveryPartner && (
+                                    {isDoctorRole && (
+                                        <Link to="/doctor/consultations" style={{ display: 'block', padding: '8px', color: '#0f766e', fontWeight: '700', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>Doctor Consultation Portal</Link>
+                                    )}
+                                    {isVillagePartnerRole && (
+                                        <Link to="/partner-shop/orders" style={{ display: 'block', padding: '8px', color: '#0f766e', fontWeight: '700', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>Village Partner Shop Portal</Link>
+                                    )}
+                                    {isPackerRole && (
+                                        <Link to="/packer/dashboard" style={{ display: 'block', padding: '8px', color: '#0f766e', fontWeight: '700', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>Medicine Packing Station</Link>
+                                    )}
+                                    {isDeliveryPartner && (
+                                        <Link to="/delivery-boy" style={{ display: 'block', padding: '8px', color: '#0f766e', fontWeight: '700', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>{t('navbar.deliveryFeed')}</Link>
+                                    )}
+                                    {!user.isSuperAdmin && !isInternalStaff && (
                                         <>
                                             <Link to="/dashboard" style={{ display: 'block', padding: '8px', color: '#333', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>{t('navbar.myEarnings')}</Link>
                                             <Link to="/profile" style={{ display: 'block', padding: '8px', color: '#333', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>{t('navbar.profile')}</Link>
+                                            <Link to="/order-history" style={{ display: 'block', padding: '8px', color: '#333', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>{t('navbar.orderHistory', { defaultValue: 'Order History' })}</Link>
                                             <Link to="/my-subscriptions" style={{ display: 'block', padding: '8px', color: '#333', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>{t('navbar.subscriptions') || 'My Subscriptions'}</Link>
                                             <Link to="/my-referrals" style={{ display: 'block', padding: '8px', color: '#333', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>{t('navbar.myReferrals')}</Link>
                                             <Link to="/my-network" style={{ display: 'block', padding: '8px', color: '#333', textDecoration: 'none' }} onClick={() => setIsProfileOpen(false)}>{t('navbar.myNetwork')}</Link>
@@ -470,42 +501,44 @@ const Navbar = () => {
                             </NavLink>
                         )}
 
-                        {user && (
-                            <>
-                                <NavLink
-                                    to="/doctor/consultations"
-                                    className={({ isActive }) => `mobile-menu-item ${isActive ? 'active' : ''}`}
-                                    onClick={() => setIsOpen(false)}
-                                >
-                                    <div className="menu-item-left">
-                                        <Heart size={20} className="menu-icon" />
-                                        <span>Doctor Consultation Portal</span>
-                                    </div>
-                                    <ChevronRight size={18} className="menu-arrow" />
-                                </NavLink>
-                                <NavLink
-                                    to="/partner-shop/orders"
-                                    className={({ isActive }) => `mobile-menu-item ${isActive ? 'active' : ''}`}
-                                    onClick={() => setIsOpen(false)}
-                                >
-                                    <div className="menu-item-left">
-                                        <Truck size={20} className="menu-icon" />
-                                        <span>Village Partner Shop Portal</span>
-                                    </div>
-                                    <ChevronRight size={18} className="menu-arrow" />
-                                </NavLink>
-                                <NavLink
-                                    to="/packer/dashboard"
-                                    className={({ isActive }) => `mobile-menu-item ${isActive ? 'active' : ''}`}
-                                    onClick={() => setIsOpen(false)}
-                                >
-                                    <div className="menu-item-left">
-                                        <Package size={20} className="menu-icon" />
-                                        <span>Medicine Packing Station</span>
-                                    </div>
-                                    <ChevronRight size={18} className="menu-arrow" />
-                                </NavLink>
-                            </>
+                        {user && isDoctorRole && (
+                            <NavLink
+                                to="/doctor/consultations"
+                                className={({ isActive }) => `mobile-menu-item ${isActive ? 'active' : ''}`}
+                                onClick={() => setIsOpen(false)}
+                            >
+                                <div className="menu-item-left">
+                                    <Heart size={20} className="menu-icon" />
+                                    <span>Doctor Consultation Portal</span>
+                                </div>
+                                <ChevronRight size={18} className="menu-arrow" />
+                            </NavLink>
+                        )}
+                        {user && isVillagePartnerRole && (
+                            <NavLink
+                                to="/partner-shop/orders"
+                                className={({ isActive }) => `mobile-menu-item ${isActive ? 'active' : ''}`}
+                                onClick={() => setIsOpen(false)}
+                            >
+                                <div className="menu-item-left">
+                                    <Truck size={20} className="menu-icon" />
+                                    <span>Village Partner Shop Portal</span>
+                                </div>
+                                <ChevronRight size={18} className="menu-arrow" />
+                            </NavLink>
+                        )}
+                        {user && isPackerRole && (
+                            <NavLink
+                                to="/packer/dashboard"
+                                className={({ isActive }) => `mobile-menu-item ${isActive ? 'active' : ''}`}
+                                onClick={() => setIsOpen(false)}
+                            >
+                                <div className="menu-item-left">
+                                    <Package size={20} className="menu-icon" />
+                                    <span>Medicine Packing Station</span>
+                                </div>
+                                <ChevronRight size={18} className="menu-arrow" />
+                            </NavLink>
                         )}
 
                         {/* 9. About Us */}

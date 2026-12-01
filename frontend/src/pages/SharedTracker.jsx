@@ -147,12 +147,26 @@ const SharedTracker = () => {
         }
     };
 
-    const fetchOrder = async () => {
+    const fetchOrder = async (retryAttempt = 0) => {
+        if (!orderId || orderId === 'undefined' || orderId === 'null') {
+            setError('Order Details Not Found');
+            setLoading(false);
+            return;
+        }
+        if (retryAttempt === 0) {
+            setLoading(true);
+            setError(null);
+        }
         try {
             const res = await api.get(`/orders/public/${orderId}`);
             setOrder(res.data);
+            setError(null);
             setLoading(false);
         } catch (err) {
+            if (retryAttempt < 2) {
+                setTimeout(() => fetchOrder(retryAttempt + 1), 600);
+                return;
+            }
             setError(err.response?.data?.message || 'Order Details Not Found');
             setLoading(false);
         }
@@ -172,7 +186,10 @@ const SharedTracker = () => {
                 <h2>Link Expired or Invalid</h2>
                 <p>{error}</p>
             </div>
-            <button onClick={() => window.location.href = '/'} style={{ marginTop: '20px', padding: '10px 20px', borderRadius: '12px', border: 'non', background: '#3b82f6', color: 'white', fontWeight: '600', cursor: 'pointer' }}>Go to Home</button>
+            <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+                <button onClick={() => fetchOrder(0)} style={{ padding: '10px 20px', borderRadius: '12px', border: '1px solid #cbd5e1', background: 'white', color: '#1e293b', fontWeight: '600', cursor: 'pointer' }}>Retry</button>
+                <button onClick={() => window.location.href = '/'} style={{ padding: '10px 20px', borderRadius: '12px', border: 'none', background: '#3b82f6', color: 'white', fontWeight: '600', cursor: 'pointer' }}>Go to Home</button>
+            </div>
         </div>
     );
 
@@ -361,56 +378,67 @@ const SharedTracker = () => {
                                             </div>
                                         )}
                                         {order.advancePaymentDetails?.isAdvanceOrder && (order.advancePaymentDetails.balanceDue || 0) > 0 ? (
-                                            <div style={{ marginTop: '12px', padding: '14px', borderRadius: '14px', background: '#fffbeb', border: '1px solid #fcd34d' }}>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                                                    <span style={{ fontSize: '14px', color: '#92400e', fontWeight: '800' }}>Pending Balance Due</span>
-                                                    <span style={{ fontSize: '20px', color: '#b45309', fontWeight: '900' }}>₹{order.advancePaymentDetails.balanceDue.toFixed(2)}</span>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={handlePayPendingBalance}
-                                                    disabled={payingBalance}
-                                                    style={{
-                                                        width: '100%',
-                                                        padding: '12px',
-                                                        borderRadius: '10px',
-                                                        border: 'none',
-                                                        background: '#d97706',
-                                                        color: '#fff',
-                                                        fontWeight: '800',
-                                                        fontSize: '14px',
-                                                        cursor: payingBalance ? 'not-allowed' : 'pointer'
-                                                    }}
-                                                >
-                                                    {payingBalance ? 'Opening Payment...' : `Pay Pending ₹${order.advancePaymentDetails.balanceDue.toFixed(2)} Online`}
-                                                </button>
-                                                {isPartnerCodAvailableForOrder && order.paymentDetails?.method !== 'PARTNER_COD' && (
+                                            order.advancePaymentDetails?.restockedNotifiedAt ? (
+                                                <div style={{ marginTop: '12px', padding: '14px', borderRadius: '14px', background: '#fffbeb', border: '1px solid #fcd34d' }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                                                        <span style={{ fontSize: '14px', color: '#92400e', fontWeight: '800' }}>Pending Balance Due</span>
+                                                        <span style={{ fontSize: '20px', color: '#b45309', fontWeight: '900' }}>₹{order.advancePaymentDetails.balanceDue.toFixed(2)}</span>
+                                                    </div>
                                                     <button
                                                         type="button"
-                                                        onClick={handleSelectBalancePartnerCod}
+                                                        onClick={handlePayPendingBalance}
                                                         disabled={payingBalance}
                                                         style={{
                                                             width: '100%',
-                                                            marginTop: '8px',
-                                                            padding: '10px',
+                                                            padding: '12px',
                                                             borderRadius: '10px',
-                                                            border: '1.5px solid #0d9488',
-                                                            background: '#f0fdfa',
-                                                            color: '#0f766e',
+                                                            border: 'none',
+                                                            background: '#d97706',
+                                                            color: '#fff',
                                                             fontWeight: '800',
-                                                            fontSize: '13px',
+                                                            fontSize: '14px',
                                                             cursor: payingBalance ? 'not-allowed' : 'pointer'
                                                         }}
                                                     >
-                                                        Pay ₹{order.advancePaymentDetails.balanceDue.toFixed(2)} on Delivery (Partner COD)
+                                                        {payingBalance ? 'Opening Payment...' : `Pay Pending ₹${order.advancePaymentDetails.balanceDue.toFixed(2)} Online`}
                                                     </button>
-                                                )}
-                                                {order.paymentDetails?.method === 'PARTNER_COD' && (
-                                                    <div style={{ marginTop: '8px', fontSize: '12px', fontWeight: '700', color: '#0f766e', textAlign: 'center' }}>
-                                                        ✓ Selected: Pay ₹{order.advancePaymentDetails.balanceDue.toFixed(2)} in cash at Partner Shop on pickup
+                                                    {isPartnerCodAvailableForOrder && order.paymentDetails?.method !== 'PARTNER_COD' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleSelectBalancePartnerCod}
+                                                            disabled={payingBalance}
+                                                            style={{
+                                                                width: '100%',
+                                                                marginTop: '8px',
+                                                                padding: '10px',
+                                                                borderRadius: '10px',
+                                                                border: '1.5px solid #0d9488',
+                                                                background: '#f0fdfa',
+                                                                color: '#0f766e',
+                                                                fontWeight: '800',
+                                                                fontSize: '13px',
+                                                                cursor: payingBalance ? 'not-allowed' : 'pointer'
+                                                            }}
+                                                        >
+                                                            Pay ₹{order.advancePaymentDetails.balanceDue.toFixed(2)} on Delivery (Partner COD)
+                                                        </button>
+                                                    )}
+                                                    {order.paymentDetails?.method === 'PARTNER_COD' && (
+                                                        <div style={{ marginTop: '8px', fontSize: '12px', fontWeight: '700', color: '#0f766e', textAlign: 'center' }}>
+                                                            ✓ Selected: Pay ₹{order.advancePaymentDetails.balanceDue.toFixed(2)} in cash at Partner Shop on pickup
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <div style={{ marginTop: '12px', padding: '14px', borderRadius: '14px', background: '#eff6ff', border: '1px solid #bfdbfe' }}>
+                                                    <div style={{ fontSize: '13px', color: '#1e40af', fontWeight: '800', marginBottom: '4px' }}>
+                                                        Awaiting Stock & Final Price Confirmation
                                                     </div>
-                                                )}
-                                            </div>
+                                                    <div style={{ fontSize: '12px', color: '#1d4ed8', lineHeight: '1.4' }}>
+                                                        Estimated remaining balance: <strong>₹{order.advancePaymentDetails.balanceDue.toFixed(2)}</strong>. Payment will be enabled once medicine stock arrives and the pharmacy confirms the final price.
+                                                    </div>
+                                                </div>
+                                            )
                                         ) : (
                                             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>
                                                 <span style={{ fontSize: '15px', color: '#1e293b', fontWeight: '800' }}>Amount Paid</span>

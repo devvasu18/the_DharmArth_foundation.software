@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import Navbar from '../components/layout/Navbar';
-import Footer from '../components/layout/Footer';
+import StaffPortalHeader from '../components/layout/StaffPortalHeader';
 import toast from 'react-hot-toast';
 import { 
     Package, 
@@ -105,7 +104,7 @@ const PackerDashboard = () => {
         if (!matchesSearch) return false;
 
         if (activeTab === 'pending') {
-            return order.status === 'Ready for Packing' || order.status === 'Advance Paid' || order.status === 'Processing';
+            return order.status === 'Ready for Packing' || order.status === 'Processing';
         } else {
             return order.status === 'Ready for Dispatch' || order.status === 'In Transit' || order.status === 'Delivered';
         }
@@ -113,7 +112,13 @@ const PackerDashboard = () => {
 
     return (
         <div className="packer-page">
-            <Navbar />
+            <StaffPortalHeader
+                title="Medicine Packing Station"
+                subtitle="Physical batch verification, dosage labels & tamper-evident sealing"
+                icon={Package}
+                accentColor="#0284c7"
+                badgeText="Packer Portal"
+            />
             <div className="packer-container">
                 {/* Header Banner */}
                 <div className="packer-header">
@@ -128,7 +133,7 @@ const PackerDashboard = () => {
                     </div>
                     <div className="packer-stats">
                         <div className="packer-stat-pill">
-                            Pending Packing: <strong>{orders.filter(o => o.status === 'Ready for Packing' || o.status === 'Advance Paid').length}</strong>
+                            Pending Packing: <strong>{orders.filter(o => o.status === 'Ready for Packing' || o.status === 'Processing').length}</strong>
                         </div>
                     </div>
                 </div>
@@ -140,7 +145,7 @@ const PackerDashboard = () => {
                             className={`packer-tab ${activeTab === 'pending' ? 'active' : ''}`}
                             onClick={() => setActiveTab('pending')}
                         >
-                            📦 Orders to Pack ({orders.filter(o => o.status === 'Ready for Packing' || o.status === 'Advance Paid').length})
+                            📦 Orders to Pack ({orders.filter(o => o.status === 'Ready for Packing' || o.status === 'Processing').length})
                         </button>
                         <button 
                             className={`packer-tab ${activeTab === 'packed' ? 'active' : ''}`}
@@ -364,11 +369,11 @@ const PackerDashboard = () => {
                                     <p>Central Pharmacy & Tele-Medicine Fulfillment Center</p>
                                 </div>
 
-                                <div className="barcode-box">
-                                    <div style={{ fontSize: '24px', letterSpacing: '8px' }}>
-                                        ||||||||| | ||||| ||||||| | |||
+                                <div className="barcode-box" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '10px 16px' }}>
+                                    <div style={{ fontSize: '10px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: '700' }}>
+                                        Order ID
                                     </div>
-                                    <div style={{ fontSize: '13px', marginTop: '4px', letterSpacing: '1px' }}>
+                                    <div style={{ fontSize: '16px', marginTop: '2px', letterSpacing: '1.5px', fontWeight: '800', fontFamily: 'monospace', color: '#0f172a' }}>
                                         ORD-{selectedOrderForSlip._id.slice(-8).toUpperCase()}
                                     </div>
                                 </div>
@@ -434,7 +439,6 @@ const PackerDashboard = () => {
                     </div>
                 )}
             </div>
-            <Footer />
         </div>
     );
 };

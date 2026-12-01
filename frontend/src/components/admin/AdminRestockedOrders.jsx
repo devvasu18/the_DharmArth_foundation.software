@@ -13,6 +13,7 @@ const AdminRestockedOrders = () => {
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [revisedTotal, setRevisedTotal] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    const [confirmModal, setConfirmModal] = useState(null);
     const [restockedPids, setRestockedPids] = useState({});
     const [restockAlarmActive, setRestockAlarmActive] = useState(false);
     const prevCountRef = useRef(0);
@@ -112,6 +113,21 @@ const AdminRestockedOrders = () => {
         setRevisedTotal(order.totalAmount || '');
     };
 
+    const openRecalculateConfirm = () => {
+        if (!selectedOrder) return;
+        const newTotal = Number(revisedTotal) || 0;
+        const advancePaid = Number(selectedOrder.advancePaymentDetails?.advanceAmountPaid) || 0;
+        const pendingBalance = Math.max(0, newTotal - advancePaid);
+
+        setConfirmModal({
+            type: 'recalculate',
+            title: 'Confirm Price & Send to Packing',
+            message: `Update total to ₹${newTotal.toFixed(2)} (Advance Paid: ₹${advancePaid.toFixed(2)}, Net Pending: ₹${pendingBalance.toFixed(2)}) and move order #${selectedOrder._id.slice(-8).toUpperCase()} to Ready for Packing?`,
+            confirmLabel: 'Confirm & Send to Packing',
+            variant: 'primary'
+        });
+    };
+
     const handleRecalculate = async () => {
         if (!selectedOrder) return;
         setSubmitting(true);
@@ -120,6 +136,7 @@ const AdminRestockedOrders = () => {
                 revisedTotal: Number(revisedTotal)
             });
             toast.success('Price recalculated! Order moved to Ready for Packing.');
+            setConfirmModal(null);
             setSelectedOrder(null);
             fetchRestockedOrders();
         } catch (error) {
@@ -130,7 +147,7 @@ const AdminRestockedOrders = () => {
         }
     };
 
-    const handleRefundAdvance = async () => {
+    const openRefundConfirm = () => {
         if (!selectedOrder) return;
         const shortlisted = (selectedOrder.items || []).filter(i => i.fulfillmentStatus === 'Shortlisted');
         const inStock = (selectedOrder.items || []).filter(i => i.fulfillmentStatus !== 'Shortlisted' && i.fulfillmentStatus !== 'Cancelled');
@@ -143,11 +160,22 @@ const AdminRestockedOrders = () => {
             ? `Refund ₹${estRefund} (50% advance for ${shortlisted.length} unavailable item(s)) directly to customer's UPI/Card/Bank via Razorpay and pack the ${inStock.length} in-stock item(s)?`
             : `Refund full advance ₹${estRefund} directly to customer's UPI/Card/Bank via Razorpay and cancel this order?`;
 
-        if (!window.confirm(confirmMsg)) return;
+        setConfirmModal({
+            type: 'refund',
+            title: 'Confirm Razorpay Advance Refund',
+            message: confirmMsg,
+            confirmLabel: 'Confirm Refund',
+            variant: 'danger'
+        });
+    };
+
+    const handleRefundAdvance = async () => {
+        if (!selectedOrder) return;
         setSubmitting(true);
         try {
             const res = await api.post(`/orders/${selectedOrder._id}/refund-advance`);
             toast.success(res.data.message || 'Refund processed successfully');
+            setConfirmModal(null);
             setSelectedOrder(null);
             fetchRestockedOrders();
         } catch (error) {
@@ -300,18 +328,57 @@ const AdminRestockedOrders = () => {
                                 <div className="calc-row total">
                                     <span>Net Pending Balance Due:</span>
                                     <strong>
-                                        ₹{Math.max(0, (Number(revisedTotal) || 0) - (selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0))}
+                                        ₹{Math.max(0, (Number(revisedTotal) || 0) - (selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0)).toFixed(2)}
                                     </strong>
                                 </div>
                             </div>
 
-                            <button
-                                className="btn-confirm-revision"
-                                disabled={submitting}
-                                onClick={handleRecalculate}
-                            >
-                                <Send size={16} /> Confirm Price & Send to Packing
-                            </button>
+                            {selectedOrder.advancePaymentDetails?.restockedNotifiedAt && selectedOrder.status === 'Advance Paid' ? (
+                                <div style={{
+                                    padding: '12px 14px',
+                                    borderRadius: '10px',
+                                    background: '#ecfdf5',
+                                    border: '1px solid #86efac',
+                                    color: '#166534',
+                                    fontSize: '13px',
+                                    lineHeight: '1.45',
+                                    marginBottom: '6px'
+                                }}>
+                                    <div style={{ fontWeight: '800', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                                        <CheckCircle size={16} /> Price Confirmed & Customer Notified
+                                    </div>
+                                    <div>
+                                        Awaiting customer's remaining payment (<strong>₹{(Number(selectedOrder.advancePaymentDetails?.balanceDue) || 0).toFixed(2)}</strong>) or Partner COD selection before moving to Packing Station.
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={submitting}
+                                        onClick={openRecalculateConfirm}
+                                        style={{
+                                            marginTop: '10px',
+                                            padding: '7px 12px',
+                                            borderRadius: '8px',
+                                            border: '1px solid #16a34a',
+                                            background: '#ffffff',
+                                            color: '#15803d',
+                                            fontWeight: '700',
+                                            fontSize: '12px',
+                                            cursor: 'pointer'
+                                        }}
+                                    >
+                                        Update Revised Price & Re-notify
+                                    </button>
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className="btn-confirm-revision"
+                                    disabled={submitting}
+                                    onClick={openRecalculateConfirm}
+                                >
+                                    <Send size={16} /> Confirm Price & Send to Packing
+                                </button>
+                            )}
 
                             <button
                                 type="button"
@@ -332,12 +399,90 @@ const AdminRestockedOrders = () => {
                                     gap: '6px'
                                 }}
                                 disabled={submitting}
-                                onClick={handleRefundAdvance}
+                                onClick={openRefundConfirm}
                             >
                                 <RotateCcw size={15} /> Refund Unavailable Item(s) via Razorpay & Notify Customer
                             </button>
                         </div>
                     )}
+                </div>
+            )}
+
+            {confirmModal && (
+                <div
+                    style={{
+                        position: 'fixed',
+                        inset: 0,
+                        backgroundColor: 'rgba(15, 23, 42, 0.55)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        zIndex: 1200,
+                        padding: '16px'
+                    }}
+                    onClick={() => !submitting && setConfirmModal(null)}
+                >
+                    <div
+                        style={{
+                            width: '100%',
+                            maxWidth: '440px',
+                            background: '#ffffff',
+                            borderRadius: '16px',
+                            padding: '22px',
+                            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15)',
+                            border: '1px solid #e2e8f0'
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+                            <AlertCircle
+                                size={22}
+                                color={confirmModal.variant === 'danger' ? '#be123c' : '#0f766e'}
+                            />
+                            <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '800', color: '#0f172a' }}>
+                                {confirmModal.title}
+                            </h3>
+                        </div>
+                        <p style={{ margin: '0 0 20px 0', fontSize: '14px', lineHeight: '1.5', color: '#475569' }}>
+                            {confirmModal.message}
+                        </p>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                            <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => setConfirmModal(null)}
+                                style={{
+                                    padding: '9px 16px',
+                                    borderRadius: '10px',
+                                    border: '1px solid #cbd5e1',
+                                    background: '#f8fafc',
+                                    color: '#334155',
+                                    fontWeight: '700',
+                                    fontSize: '13px',
+                                    cursor: submitting ? 'not-allowed' : 'pointer'
+                                }}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={confirmModal.type === 'refund' ? handleRefundAdvance : handleRecalculate}
+                                style={{
+                                    padding: '9px 16px',
+                                    borderRadius: '10px',
+                                    border: 'none',
+                                    background: confirmModal.variant === 'danger' ? '#be123c' : '#0f766e',
+                                    color: '#ffffff',
+                                    fontWeight: '700',
+                                    fontSize: '13px',
+                                    cursor: submitting ? 'not-allowed' : 'pointer'
+                                }}
+                            >
+                                {submitting ? 'Processing...' : confirmModal.confirmLabel}
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>

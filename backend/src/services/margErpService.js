@@ -223,13 +223,13 @@ class MargErpService {
                 OrderID: String(order._id),
                 OrderNo: '0',
                 Partycode: process.env.MARG_DEFAULT_PARTY_CODE || '#10 ',
-                CustomerID: String(order.user?.margCustomerId || '77604'),
+                CustomerID: String(order.user?.margCustomerId || margId),
                 MargID: String(margId),
                 Type: 'C',
                 Sid: '0',
-                ProductCode: productCodes.join(',') + ',',
-                Quantity: quantities.join(',') + ',',
-                Free: '0',
+                ProductCode: productCodes.join(','),
+                Quantity: quantities.join(','),
+                Free: productCodes.map(() => '0').join(','),
                 Lat: '',
                 Lng: '',
                 Address: shipping.street || '',
@@ -265,11 +265,26 @@ class MargErpService {
                 headers: { 'Content-Type': 'application/json' }
             });
 
-            const data = response.data;
-            console.log('[MARG ERP] B2C Order Response:', data);
+            const MargDecryption = require('../utils/margDecryption');
+            const rawData = response.data;
+            const decrypted = MargDecryption.decrypt(rawData, process.env.MARG_DECRYPTION_KEY) || rawData;
+            const data = Array.isArray(decrypted?.Details)
+                ? (decrypted.Details[0] || decrypted)
+                : (Array.isArray(decrypted) ? (decrypted[0] || decrypted) : decrypted);
+            console.log('[MARG ERP] B2C Order Response (decrypted):', data);
 
-            if (data && (data.Status === 'Success' || data.OrderNo)) {
-                const margOrderNo = String(data.OrderNo || '');
+            const margOrderNoVal = data?.OrderNo || data?.['OrderNo.'];
+            const isSuccess = Boolean(
+                data && (
+                    data.Status === 'Success' ||
+                    data.Status === '1' ||
+                    data.status === 'Success' ||
+                    margOrderNoVal
+                )
+            );
+
+            if (isSuccess) {
+                const margOrderNo = String(margOrderNoVal || '');
                 const margCustomerId = String(data.CustmerId || data.CustomerID || '');
 
                 await Order.findByIdAndUpdate(order._id, {
@@ -285,7 +300,8 @@ class MargErpService {
                 console.log(`[MARG ERP] Order #${order._id} successfully registered in MARG ERP with OrderNo: ${margOrderNo}`);
                 return data;
             } else {
-                const errMsg = data?.Message || 'MARG API did not return success';
+                const fallbackDetail = typeof decrypted === 'string' ? decrypted : JSON.stringify(decrypted);
+                const errMsg = (data?.Message || data?.message || fallbackDetail || 'MARG API did not return success').slice(0, 500);
                 await Order.findByIdAndUpdate(order._id, {
                     $set: {
                         'margOrderDetails.margStatus': 'Failed',

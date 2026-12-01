@@ -1,12 +1,14 @@
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
+const path = require('path');
+const fs = require('fs');
 
 class InvoiceService {
     /**
      * Generate MARG-format GST Invoice PDF for Medicine Order
      */
     async generateMedicineInvoice(order, res) {
-        const frontendUrl = process.env.FRONTEND_URL || 'https://www.tdmf.com';
+        const frontendUrl = process.env.FRONTEND_URL || 'https://www.thedharmarth.com';
         const trackUrl = `${frontendUrl.replace(/\/$/, '')}/track/${order._id}`;
         let qrBuffer = null;
         try {
@@ -19,6 +21,13 @@ class InvoiceService {
             try {
                 const doc = new PDFDocument({ margin: 24, size: 'A4' });
                 doc.pipe(res);
+
+                const nirmalaRegularPath = path.join(__dirname, '../assets/fonts/Nirmala.ttf');
+                const nirmalaBoldPath = path.join(__dirname, '../assets/fonts/NirmalaB.ttf');
+                const unicodeFont = fs.existsSync(nirmalaRegularPath) ? 'Nirmala' : 'Helvetica';
+                const unicodeFontBold = fs.existsSync(nirmalaBoldPath) ? 'Nirmala-Bold' : unicodeFont;
+                if (unicodeFont === 'Nirmala') doc.registerFont('Nirmala', nirmalaRegularPath);
+                if (unicodeFontBold === 'Nirmala-Bold') doc.registerFont('Nirmala-Bold', nirmalaBoldPath);
 
                 const left = 24;
                 const right = 571;
@@ -33,13 +42,13 @@ class InvoiceService {
                 doc.rect(left, headerTop, width, headerHeight).stroke();
 
                 // Left: Organization details
-                doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(10.5)
-                    .text('THE DHARMARTH MEDICAL FOUNDATION', left + 6, headerTop + 6, { width: 205 });
+                doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(9.5)
+                    .text('THE DHARMARTH MEDICAL FOUNDATION', left + 6, headerTop + 6, { width: 202 });
                 doc.fillColor('#1e3a8a').font('Helvetica').fontSize(8)
-                    .text('BAGADIYA MANDIR ROAD, NAYABAZAR', left + 6, headerTop + 21)
-                    .text('SUJANGARH, CHURU', left + 6, headerTop + 33)
-                    .text('Phone : 8306305569', left + 6, headerTop + 45)
-                    .text('Website : WWW.TDMF.COM', left + 6, headerTop + 57);
+                    .text('BAGADIYA MANDIR ROAD, NAYABAZAR', left + 6, headerTop + 26, { width: 202 })
+                    .text('SUJANGARH, CHURU', left + 6, headerTop + 38, { width: 202 })
+                    .text('Phone : 8306305569', left + 6, headerTop + 50, { width: 202 })
+                    .text('Website : WWW.THEDHARMARTH.COM', left + 6, headerTop + 62, { width: 202 });
 
                 // Center: QR Code
                 if (qrBuffer) {
@@ -57,10 +66,10 @@ class InvoiceService {
                     order.shippingAddress?.zip
                 ].filter(Boolean).join(', ');
 
-                doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5)
-                    .text(`PARTY Name : ${partyMobile ? partyMobile + ' ' : ''}${String(partyName).toUpperCase()}`, partyX, headerTop + 6, { width: 246 });
-                doc.font('Helvetica').fontSize(8)
-                    .text(`Patient Address : ${addrParts || 'N/A'}`, partyX, headerTop + 23, { width: 246 });
+                doc.fillColor('#0f172a').font(unicodeFontBold).fontSize(9)
+                    .text(`PARTY Name : ${partyMobile ? partyMobile + ' ' : ''}${String(partyName).toUpperCase()}`, partyX, headerTop + 6, { width: 242 });
+                doc.font(unicodeFont).fontSize(8)
+                    .text(`Patient Address : ${addrParts || 'N/A'}`, partyX, headerTop + 26, { width: 242 });
 
                 // --- 2. SUB-HEADER BAR (GSTIN/DL | GST INVOICE | Invoice No & Date) ---
                 const subTop = headerTop + headerHeight;
@@ -248,8 +257,8 @@ class InvoiceService {
 
                 // Right: Financial Totals
                 const totLabelX = left + 385;
-                const totValX = left + 485;
-                const totValW = 80;
+                const totValW = 78;
+                const totValX = right - totValW - 6;
                 const deliveryCharge = Number(order.financials?.deliveryCharge) || 0;
                 const platformFee = Number(order.financials?.platformFee) || 0;
 

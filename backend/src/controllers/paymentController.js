@@ -168,11 +168,21 @@ exports.verifyPayment = async (req, res) => {
                     if (orderResult) {
                         orderId = orderResult._id;
                     }
+                    if (!orderId && payment.prescriptionId) {
+                        const Order = require('../models/Order');
+                        const existingOrder = await Order.findOne({ prescription: payment.prescriptionId }).select('_id');
+                        if (existingOrder) orderId = existingOrder._id;
+                    }
                 } else if (payment.type === 'order_balance') {
                     const prescriptionService = require('../services/prescriptionService');
                     const orderResult = await prescriptionService.completeBalancePayment(razorpay_order_id, razorpay_payment_id, io);
                     if (orderResult) {
                         orderId = orderResult._id;
+                    }
+                    if (!orderId && payment.prescriptionId) {
+                        const Order = require('../models/Order');
+                        const existingOrder = await Order.findOne({ prescription: payment.prescriptionId }).select('_id');
+                        if (existingOrder) orderId = existingOrder._id;
                     }
                 } else {
                     await donationService.completeDonation(razorpay_order_id, razorpay_payment_id, io);

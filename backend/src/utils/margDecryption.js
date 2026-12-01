@@ -71,8 +71,15 @@ class MargDecryption {
             const cleanJson = jsonString.replace(/^\uFEFF/, '').trim();
             return JSON.parse(cleanJson);
         } catch (error) {
-            console.error('[MARG] Decryption/Decompression failed:', error.message);
-            return null;
+            // Fallback: some MARG endpoints (e.g. InsertOrderDetailB2C) return Base64 + Raw Deflate without AES
+            try {
+                const rawBuf = Buffer.from(String(encryptedData).replace(/\s+/g, ''), 'base64');
+                const inflated = zlib.inflateRawSync(rawBuf).toString('utf8').replace(/^\uFEFF/, '').trim();
+                return JSON.parse(inflated);
+            } catch (plainInflateErr) {
+                console.error('[MARG] Decryption/Decompression failed:', error.message);
+                return null;
+            }
         }
     }
 }

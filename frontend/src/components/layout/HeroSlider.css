@@ -34,6 +34,36 @@
     transform: none;
 }
 
+.hero-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.hero-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #a5f3fc;
+    transition: all 0.3s ease;
+    cursor: pointer;
+}
+
+.hero-dot.active {
+    width: 20px;
+    border-radius: 10px;
+    background-color: #00b8b8;
+}
+
+.hero-visual-dots {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+}
+
 .hero-card {
     position: absolute;
     width: 520px;
@@ -332,6 +362,10 @@
 
     .hero-content {
         display: none !important;
+    }
+
+    .hero-visual-dots {
+        display: none;
     }
 
     .hero-dots {

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import Navbar from '../components/layout/Navbar';
-import Footer from '../components/layout/Footer';
+import StaffPortalHeader from '../components/layout/StaffPortalHeader';
 import toast from 'react-hot-toast';
 import {
     Stethoscope, Phone, CheckCircle, XCircle, Clock,
@@ -61,7 +60,13 @@ const DoctorDashboard = () => {
 
     return (
         <div className="doctor-dashboard-layout">
-            <Navbar />
+            <StaffPortalHeader
+                title="Doctor Tele-Consultation Console"
+                subtitle="Schedule H/H1 clinical review & digital endorsements"
+                icon={Stethoscope}
+                accentColor="#7c3aed"
+                badgeText="Doctor Portal"
+            />
             <div className="doctor-dashboard-container">
                 {/* Header */}
                 <div className="doctor-dash-header">
@@ -234,7 +239,6 @@ const DoctorDashboard = () => {
                     </div>
                 </div>
             </div>
-            <Footer />
         </div>
     );
 };

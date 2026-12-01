@@ -2,14 +2,15 @@ const express = require('express');
 const router = express.Router();
 const Prescription = require('../models/Prescription');
 const Order = require('../models/Order');
-const { protect } = require('../middlewares/authMiddleware');
+const { protect, requirePortalRole } = require('../middlewares/authMiddleware');
+const requireDoctor = requirePortalRole(['doctor']);
 
 /**
  * @desc    Get all pending doctor consultations (Schedule H/H1 or requested permission)
  * @route   GET /api/doctor/consultations
- * @access  Private (Doctor / Admin)
+ * @access  Private (Doctor / SuperAdmin)
  */
-router.get('/consultations', protect, async (req, res) => {
+router.get('/consultations', protect, requireDoctor, async (req, res) => {
     try {
         const statusFilter = req.query.status || 'Pending';
         const query = {
@@ -17,6 +18,20 @@ router.get('/consultations', protect, async (req, res) => {
         };
         if (statusFilter !== 'All') {
             query['doctorConsultation.status'] = statusFilter;
+        }
+
+        // Strict data isolation: non-SuperAdmin doctors see only their own consultations
+        // (plus unassigned Pending consultations so they can pick them up)
+        if (!req.user.isSuperAdmin) {
+            if (statusFilter === 'Pending') {
+                query.$or = [
+                    { 'doctorConsultation.doctorId': req.user._id },
+                    { 'doctorConsultation.doctorId': null },
+                    { 'doctorConsultation.doctorId': { $exists: false } }
+                ];
+            } else {
+                query['doctorConsultation.doctorId'] = req.user._id;
+            }
         }
 
         const prescriptions = await Prescription.find(query)
@@ -35,7 +50,7 @@ router.get('/consultations', protect, async (req, res) => {
  * @route   POST /api/doctor/consultations/:id/decision
  * @access  Private (Doctor / Admin)
  */
-router.post('/consultations/:id/decision', protect, async (req, res) => {
+router.post('/consultations/:id/decision', protect, requireDoctor, async (req, res) => {
     try {
         const { decision, notes, endorsedMedicines } = req.body; // decision: 'Approved' | 'Rejected'
         if (!['Approved', 'Rejected'].includes(decision)) {
@@ -45,6 +60,11 @@ router.post('/consultations/:id/decision', protect, async (req, res) => {
         const prescription = await Prescription.findById(req.params.id);
         if (!prescription) {
             return res.status(404).json({ message: 'Prescription record not found' });
+        }
+
+        const assignedDocId = prescription.doctorConsultation?.doctorId;
+        if (assignedDocId && !req.user.isSuperAdmin && String(assignedDocId) !== String(req.user._id)) {
+            return res.status(403).json({ message: 'Access denied: This consultation is assigned to another doctor' });
         }
 
         prescription.doctorConsultation.status = decision;
