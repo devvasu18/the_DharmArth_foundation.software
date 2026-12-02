@@ -38,7 +38,7 @@ class InvoiceService {
 
                 // --- 1. TOP HEADER (Left: Clinic Info, Center: QR, Right: Party Details) ---
                 const headerTop = 24;
-                const headerHeight = 86;
+                const headerHeight = 96;
                 doc.rect(left, headerTop, width, headerHeight).stroke();
 
                 // Left: Organization details
@@ -66,10 +66,10 @@ class InvoiceService {
                     order.shippingAddress?.zip
                 ].filter(Boolean).join(', ');
 
-                doc.fillColor('#0f172a').font(unicodeFontBold).fontSize(9)
+                doc.fillColor('#0f172a').font(unicodeFontBold).fontSize(10)
                     .text(`PARTY Name : ${partyMobile ? partyMobile + ' ' : ''}${String(partyName).toUpperCase()}`, partyX, headerTop + 6, { width: 242 });
-                doc.font(unicodeFont).fontSize(8)
-                    .text(`Patient Address : ${addrParts || 'N/A'}`, partyX, headerTop + 26, { width: 242 });
+                doc.font(unicodeFont).fontSize(10.5)
+                    .text(`Patient Address : ${addrParts || 'N/A'}`, partyX, headerTop + 28, { width: 242 });
 
                 // --- 2. SUB-HEADER BAR (GSTIN/DL | GST INVOICE | Invoice No & Date) ---
                 const subTop = headerTop + headerHeight;

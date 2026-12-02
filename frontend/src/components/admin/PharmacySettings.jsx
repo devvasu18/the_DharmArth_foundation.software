@@ -77,47 +77,37 @@ const PharmacySettings = () => {
         toast.success("चेतावनी सूचना अपडेट हो गई!");
     };
 
+    const syncFromPincodeMappings = (mappings, prevConfig) => {
+        const pins = [...new Set(mappings.map(m => (m.pincode || '').trim()).filter(Boolean))];
+        const villages = [...new Set(
+            mappings.flatMap(m => String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean))
+        )];
+        const villagesStr = villages.join(', ');
+        return {
+            pincodeVillages: mappings,
+            acceptedPincodes: pins.join(', '),
+            serviceableVillages: villagesStr,
+            ...(prevConfig?.unserviceableNotice?.includes('अभी यह सेवा')
+                ? { unserviceableNotice: `इस शहर/गाँव में अभी सेवा उपलब्ध नहीं है, शीघ्र ही सेवा शुरू होगी, अभी यह सेवा ${villagesStr} के लिए उपलब्ध है` }
+                : {})
+        };
+    };
+
     const handleUpdatePincode = (index, value) => {
-        const oldPin = (config.pincodeVillages || [])[index]?.pincode;
-        const newPin = value.trim();
         const updated = [...(config.pincodeVillages || [])];
-        updated[index] = { ...updated[index], pincode: newPin };
-
-        let updatedAccepted = (config.acceptedPincodes || '').split(',').map(p => p.trim()).filter(Boolean);
-        if (oldPin && updatedAccepted.includes(oldPin)) {
-            updatedAccepted = updatedAccepted.map(p => p === oldPin ? newPin : p);
-        } else if (newPin && !updatedAccepted.includes(newPin)) {
-            updatedAccepted.push(newPin);
-        }
-
-        setConfig(prev => ({
-            ...prev,
-            pincodeVillages: updated,
-            acceptedPincodes: updatedAccepted.join(', ')
-        }));
+        updated[index] = { ...updated[index], pincode: value.trim() };
+        setConfig(prev => ({ ...prev, ...syncFromPincodeMappings(updated, prev) }));
     };
 
     const handleUpdateVillagesForPin = (index, value) => {
         const updated = [...(config.pincodeVillages || [])];
         updated[index] = { ...updated[index], villages: value };
-        setConfig(prev => ({ ...prev, pincodeVillages: updated }));
+        setConfig(prev => ({ ...prev, ...syncFromPincodeMappings(updated, prev) }));
     };
 
     const handleRemovePincodeMapping = (index) => {
-        const removedPin = (config.pincodeVillages || [])[index]?.pincode;
         const updated = (config.pincodeVillages || []).filter((_, i) => i !== index);
-        
-        let updatedAccepted = (config.acceptedPincodes || '').split(',').map(p => p.trim()).filter(Boolean);
-        const remainingPins = updated.map(item => (item.pincode || '').trim()).filter(Boolean);
-        if (removedPin && !remainingPins.includes(removedPin.trim())) {
-            updatedAccepted = updatedAccepted.filter(p => p !== removedPin.trim());
-        }
-
-        setConfig(prev => ({
-            ...prev,
-            pincodeVillages: updated,
-            acceptedPincodes: updatedAccepted.join(', ')
-        }));
+        setConfig(prev => ({ ...prev, ...syncFromPincodeMappings(updated, prev) }));
         toast.success("Mapping removed");
     };
 
@@ -127,18 +117,27 @@ const PharmacySettings = () => {
             return;
         }
         const updated = [...(config.pincodeVillages || []), { pincode: newPincode.trim(), villages: newPinVillages.trim() }];
-        const currentPins = (config.acceptedPincodes || '').split(',').map(p => p.trim()).filter(Boolean);
-        if (!currentPins.includes(newPincode.trim())) {
-            currentPins.push(newPincode.trim());
-        }
-        setConfig(prev => ({
-            ...prev,
-            pincodeVillages: updated,
-            acceptedPincodes: currentPins.join(', ')
-        }));
+        setConfig(prev => ({ ...prev, ...syncFromPincodeMappings(updated, prev) }));
         setNewPincode('');
         setNewPinVillages('');
-        toast.success(`PIN ${newPincode} mapped to ${newPinVillages}`);
+        toast.success(`PIN ${newPincode.trim()} mapped to ${newPinVillages.trim()}`);
+    };
+
+    const getPartnerCodLocList = () =>
+        String(config.partnerCodLocations || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean);
+
+    const togglePartnerCodLocation = (loc) => {
+        const target = String(loc || '').trim();
+        if (!target) return;
+        const current = getPartnerCodLocList();
+        const exists = current.some(c => c.toLowerCase() === target.toLowerCase());
+        const next = exists
+            ? current.filter(c => c.toLowerCase() !== target.toLowerCase())
+            : [...current, target];
+        setConfig(prev => ({ ...prev, partnerCodLocations: next.join(', ') }));
     };
 
     useEffect(() => {
@@ -211,7 +210,7 @@ const PharmacySettings = () => {
                             />
                             <small>Charged on the total medicine subtotal.</small>
                         </div>
-                        <div className="input-group">
+                        {/* <div className="input-group">
                             <label>GST/Tax (%)</label>
                             <input 
                                 type="number" 
@@ -219,27 +218,7 @@ const PharmacySettings = () => {
                                 onChange={(e) => setConfig({...config, gstPercent: Number(e.target.value)})}
                             />
                             <small>Government taxes applied to medicines.</small>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Serviceable Area Settings */}
-                <div className="settings-card glass-card">
-                    <div className="card-header">
-                        <MapPin size={20} color="#e53e3e" />
-                        <h3>Serviceable Area Settings</h3>
-                    </div>
-                    <div className="card-body">
-                        <div className="input-group">
-                            <label>Accepted Pin Code(s)</label>
-                            <input 
-                                type="text" 
-                                value={config.acceptedPincodes || ''} 
-                                onChange={(e) => setConfig({...config, acceptedPincodes: e.target.value})}
-                                placeholder="e.g. 110001, 110002"
-                            />
-                            <small>Comma-separated list of pin codes to accept orders from. Leave blank to accept all.</small>
-                        </div>
+                        </div> */}
                     </div>
                 </div>
 
@@ -311,13 +290,13 @@ const PharmacySettings = () => {
                     </div>
                     <div className="info-content">
                         <h4>Calculation Logic Summary</h4>
-                        <p>
+                        {/* <p>
                             Final Amount = Subtotal + GST ({config.gstPercent}%) + Platform Fee ({config.platformFeePercent}%) + 
                             {config.deliveryChargeType === 'flat' 
                                 ? ` Flat Delivery (₹${config.flatDeliveryCharge})` 
                                 : ` Variable Delivery (${config.percentDeliveryBelowThreshold}% if < ₹${config.percentDeliveryThreshold}, else ${config.percentDeliveryAboveThreshold}%)`
                             }
-                        </p>
+                        </p> */}
                     </div>
                 </div>
 
@@ -471,149 +450,8 @@ const PharmacySettings = () => {
                         </div>
                     </div>
                     <div className="card-body">
-                        {/* 1. Serviceable Villages Tag Manager */}
-                        <div style={{ marginBottom: '20px', padding: '16px', background: '#f8fafc', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                <label style={{ fontWeight: '700', fontSize: '13px', color: '#1e293b' }}>
-                                    Active Serviceable Villages (सक्रिय सेवा योग्य गाँव / कस्बे)
-                                </label>
-                                <button
-                                    type="button"
-                                    onClick={handleSyncNoticeWithVillages}
-                                    style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '6px',
-                                        padding: '5px 10px',
-                                        background: '#ecfdf5',
-                                        color: '#059669',
-                                        border: '1px solid #a7f3d0',
-                                        borderRadius: '6px',
-                                        fontSize: '11px',
-                                        fontWeight: '600',
-                                        cursor: 'pointer'
-                                    }}
-                                    title="Click to automatically update the warning notice with current villages"
-                                >
-                                    <RefreshCw size={12} /> Sync with Warning Notice
-                                </button>
-                            </div>
-
-                            {/* Active Village Badges */}
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-                                {getVillageList().map((village, idx) => (
-                                    <span 
-                                        key={idx}
-                                        style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '6px',
-                                            padding: '6px 12px',
-                                            background: '#3b82f6',
-                                            color: '#ffffff',
-                                            borderRadius: '20px',
-                                            fontSize: '12px',
-                                            fontWeight: '600',
-                                            boxShadow: '0 1px 3px rgba(59, 130, 246, 0.3)'
-                                        }}
-                                    >
-                                        <MapPin size={12} /> {village}
-                                        <X 
-                                            size={14} 
-                                            style={{ cursor: 'pointer', opacity: 0.8 }} 
-                                            onClick={() => handleRemoveVillage(village)}
-                                            title={`Remove ${village}`}
-                                        />
-                                    </span>
-                                ))}
-                            </div>
-
-                            {/* Add New Village Inline Form */}
-                            <div style={{ display: 'flex', gap: '8px', maxWidth: '400px' }}>
-                                <input 
-                                    type="text" 
-                                    value={newVillageInput} 
-                                    onChange={(e) => setNewVillageInput(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            handleAddVillage();
-                                        }
-                                    }}
-                                    placeholder="गाँव का नाम लिखें (e.g. सुजानगढ़, छापर)..."
-                                    style={{ flex: 1, padding: '8px 12px', fontSize: '13px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => handleAddVillage()}
-                                    style={{
-                                        padding: '8px 14px',
-                                        background: '#2563eb',
-                                        color: '#fff',
-                                        border: 'none',
-                                        borderRadius: '8px',
-                                        fontSize: '12px',
-                                        fontWeight: '600',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '4px'
-                                    }}
-                                >
-                                    <Plus size={14} /> जोड़ें (Add)
-                                </button>
-                            </div>
-                            <small style={{ color: '#64748b', fontSize: '11px', marginTop: '6px', display: 'block' }}>
-                                You can also edit the raw comma-separated list below.
-                            </small>
-                        </div>
-
-                        {/* Raw Comma Separated Villages */}
-                        <div className="input-group" style={{ marginBottom: '16px' }}>
-                            <label>Serviceable Villages (Comma Separated)</label>
-                            <input 
-                                type="text" 
-                                value={config.serviceableVillages || ''} 
-                                onChange={(e) => {
-                                    const val = e.target.value;
-                                    setConfig({
-                                        ...config, 
-                                        serviceableVillages: val,
-                                        unserviceableNotice: `इस शहर/गाँव में अभी सेवा उपलब्ध नहीं है, शीघ्र ही सेवा शुरू होगी, अभी यह सेवा ${val} के लिए उपलब्ध है`
-                                    });
-                                }}
-                                placeholder="छापर, सांडवा, बीदासर"
-                            />
-                            <small>Enter all active villages/cities separated by commas.</small>
-                        </div>
-
-                        {/* Accepted PIN Codes */}
-                        <div className="input-group" style={{ marginBottom: '16px' }}>
-                            <label>Accepted Pin Codes (स्वीकृत पिन कोड - Comma Separated)</label>
-                            <input 
-                                type="text" 
-                                value={config.acceptedPincodes || ''} 
-                                onChange={(e) => setConfig({...config, acceptedPincodes: e.target.value})}
-                                placeholder="e.g. 331502, 331517, 331501"
-                            />
-                            <small>Leave empty to allow all locations, or restrict to active delivery zones (e.g. 331502 for Chhapar, 331517 for Sandwa, 331501 for Bidasar).</small>
-                        </div>
-
-                        {/* Dynamic Warning Notice */}
-                        <div className="input-group" style={{ marginBottom: '16px' }}>
-                            <label>Dynamic Unserviceable Warning Notice (Hindi / Local Text)</label>
-                            <textarea 
-                                rows={2}
-                                value={config.unserviceableNotice || ''} 
-                                onChange={(e) => setConfig({...config, unserviceableNotice: e.target.value})}
-                                placeholder="इस शहर/गाँव में अभी सेवा उपलब्ध नहीं है, शीघ्र ही सेवा शुरू होगी, अभी यह सेवा छापर, सांडवा, बीदासर के लिए उपलब्ध है"
-                                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', resize: 'vertical' }}
-                            />
-                            <small>This exact warning text is rendered in real time if the customer's delivery area is outside coverage.</small>
-                        </div>
-
-                        {/* 2-LEVEL CHECK: Dynamic PIN Code -> Villages Dropdown Mapping */}
-                        <div style={{ marginTop: '20px', marginBottom: '20px', padding: '16px', background: '#f0fdf4', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
+                        {/* Single Source of Truth: PIN Code -> Villages Mapping */}
+                        <div style={{ marginBottom: '20px', padding: '16px', background: '#f0fdf4', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
                             <div style={{ marginBottom: '12px' }}>
                                 <label style={{ fontWeight: '700', fontSize: '13px', color: '#166534', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                     <MapPin size={16} color="#15803d" />
@@ -692,6 +530,40 @@ const PharmacySettings = () => {
                             </div>
                         </div>
 
+                        {/* Dynamic Warning Notice */}
+                        <div className="input-group" style={{ marginBottom: '16px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                                <label style={{ margin: 0 }}>Dynamic Unserviceable Warning Notice (Hindi / Local Text)</label>
+                                <button
+                                    type="button"
+                                    onClick={handleSyncNoticeWithVillages}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        padding: '4px 10px',
+                                        background: '#ecfdf5',
+                                        color: '#059669',
+                                        border: '1px solid #a7f3d0',
+                                        borderRadius: '6px',
+                                        fontSize: '11px',
+                                        fontWeight: '600',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    <RefreshCw size={12} /> Sync with Villages
+                                </button>
+                            </div>
+                            <textarea 
+                                rows={2}
+                                value={config.unserviceableNotice || ''} 
+                                onChange={(e) => setConfig({...config, unserviceableNotice: e.target.value})}
+                                placeholder="इस शहर/गाँव में अभी सेवा उपलब्ध नहीं है, शीघ्र ही सेवा शुरू होगी, अभी यह सेवा छापर, सांडवा, बीदासर के लिए उपलब्ध है"
+                                style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', resize: 'vertical' }}
+                            />
+                            <small>This exact warning text is rendered in real time if the customer's delivery area is outside coverage.</small>
+                        </div>
+
                         {/* Live Warning Preview for Admin */}
                         <div style={{ padding: '12px 16px', background: '#fffbeb', borderRadius: '8px', border: '1px solid #fef3c7', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
                             <AlertTriangle size={18} color="#d97706" style={{ marginTop: '2px', flexShrink: 0 }} />
@@ -731,19 +603,57 @@ const PharmacySettings = () => {
                             </label>
                         </div>
                         {config.allowPartnerCod === true && (
-                            <div style={{ marginTop: '14px', padding: '12px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
-                                <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#166534', marginBottom: '6px' }}>
-                                    Selected Locations for Partner COD (PIN Codes or Village/City names, comma-separated):
+                            <div style={{ marginTop: '14px', padding: '14px', background: '#f0fdf4', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
+                                <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#166534', marginBottom: '8px' }}>
+                                    Select Villages / Cities or PIN Codes for Partner COD (क्लिक करके चुनें):
                                 </label>
-                                <input
-                                    type="text"
-                                    value={config.partnerCodLocations || ''}
-                                    onChange={(e) => setConfig({ ...config, partnerCodLocations: e.target.value })}
-                                    placeholder="e.g. 331502, छापर, सांडवा"
-                                    style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #86efac', fontSize: '13px' }}
-                                />
-                                <small style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#15803d' }}>
-                                    PARTNER_COD will ONLY be shown to customers whose PIN code or Village/City matches this list.
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                                    {(() => {
+                                        const selected = getPartnerCodLocList().map(s => s.toLowerCase());
+                                        const options = [];
+                                        (config.pincodeVillages || []).forEach(m => {
+                                            const pin = String(m.pincode || '').trim();
+                                            const vils = String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean);
+                                            vils.forEach(v => options.push({ key: v, label: pin ? `${v} (${pin})` : v }));
+                                        });
+                                        if (options.length === 0) {
+                                            return (
+                                                <span style={{ fontSize: '12px', color: '#64748b' }}>
+                                                    Add PIN Code & Village mappings above to select Partner COD locations here.
+                                                </span>
+                                            );
+                                        }
+                                        return options.map((opt) => {
+                                            const isSelected = selected.includes(opt.key.toLowerCase());
+                                            return (
+                                                <button
+                                                    key={opt.key}
+                                                    type="button"
+                                                    onClick={() => togglePartnerCodLocation(opt.key)}
+                                                    style={{
+                                                        padding: '7px 14px',
+                                                        borderRadius: '20px',
+                                                        border: `1.5px solid ${isSelected ? '#15803d' : '#cbd5e1'}`,
+                                                        background: isSelected ? '#16a34a' : '#ffffff',
+                                                        color: isSelected ? '#ffffff' : '#334155',
+                                                        fontSize: '12px',
+                                                        fontWeight: '700',
+                                                        cursor: 'pointer',
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        gap: '6px',
+                                                        transition: 'all 0.15s ease'
+                                                    }}
+                                                >
+                                                    <span>{isSelected ? '✓' : '+'}</span>
+                                                    <span>{opt.label}</span>
+                                                </button>
+                                            );
+                                        });
+                                    })()}
+                                </div>
+                                <small style={{ display: 'block', fontSize: '11px', color: '#15803d' }}>
+                                    Partner COD will ONLY be shown to customers in the selected villages/cities.
                                 </small>
                             </div>
                         )}

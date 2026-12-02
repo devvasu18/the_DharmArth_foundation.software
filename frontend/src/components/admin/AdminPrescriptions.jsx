@@ -485,7 +485,16 @@ const AdminPrescriptions = () => {
                                         </div>
                                     </div>
                                     <div className="action-buttons">
-                                        <button className="btn-icon view" onClick={() => setSelected(p)}><Eye size={18} /></button>
+                                        <button
+                                            className="btn-icon view"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setSelected(p);
+                                                window.dispatchEvent(new CustomEvent('admin:collapse-sidebar', { detail: { collapsed: true } }));
+                                            }}
+                                        >
+                                            <Eye size={18} />
+                                        </button>
                                         {p.status === 'Verified' && (
                                             <button 
                                                 className="btn-icon share" 
@@ -538,7 +547,20 @@ const AdminPrescriptions = () => {
                                 <button className="btn-close-p" onClick={() => setSelected(null)}>✕</button>
                             </div>
 
-                            <div className="master-grid">
+                            <div className={`master-grid ${selected.image ? 'has-image' : 'no-image'}`}>
+                                {/* Left: Sticky/Scrollable Prescription Image */}
+                                {selected.image && (
+                                    <div className="image-view-pane">
+                                        <div className="img-wrapper" onClick={() => setImageModalSrc(selected.image)}>
+                                            <img src={selected.image} alt="Full Prescription" />
+                                            <div className="zoom-overlay">
+                                                <Search size={24} />
+                                                <span>Click to Zoom</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
                                 {/* Right: Verification Form */}
                                 <div className="form-view-pane">
                                     {/* Doctor Approval Pending Banner */}
@@ -580,21 +602,10 @@ const AdminPrescriptions = () => {
                                         </div>
                                     )}
 
-                                    {/* Prescription Image at Top */}
-                                    {selected.image ? (
-                                        <div className="image-view-pane" style={{ padding: '0 0 30px 0', background: 'none' }}>
-                                            <div className="img-wrapper" onClick={() => setImageModalSrc(selected.image)} style={{ maxWidth: '400px', margin: '0 auto' }}>
-                                                <img src={selected.image} alt="Full Prescription" />
-                                                <div className="zoom-overlay">
-                                                    <Search size={24} />
-                                                    <span>Click to Zoom</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <div style={{ textAlign: 'center', padding: '30px 0', color: '#64748b' }}>
-                                            <Package size={48} style={{ opacity: 0.3, margin: '0 auto 10px' }} />
-                                            <p>No prescription image uploaded. Manually generated order.</p>
+                                    {!selected.image && (
+                                        <div style={{ textAlign: 'center', padding: '14px 0', color: '#64748b', background: '#f8fafc', borderRadius: '10px', border: '1px dashed #cbd5e1' }}>
+                                            <Package size={32} style={{ opacity: 0.4, margin: '0 auto 6px' }} />
+                                            <p style={{ margin: 0, fontSize: '13px' }}>No prescription image uploaded. Manually generated order.</p>
                                         </div>
                                     )}
 

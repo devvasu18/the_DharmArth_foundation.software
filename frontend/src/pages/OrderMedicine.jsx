@@ -2287,94 +2287,56 @@ const OrderMedicine = () => {
                                             </button>
                                         </div>
 
-                                        {/* Medicine Selection Scope Cards */}
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '18px' }}>
-                                            <label style={{ fontSize: '13px', fontWeight: '700', color: '#1e293b', display: 'block' }}>
-                                                {isHindi ? 'कृपया अपनी आवश्यकता अनुसार विकल्प चुनें:' : 'Please choose your requirement:'}
+                                        {/* Medicine Selection Scope: Simple Ha / Na */}
+                                        <div style={{ marginBottom: '18px' }}>
+                                            <label style={{ fontSize: '14px', fontWeight: '700', color: '#1e293b', display: 'block', marginBottom: '10px' }}>
+                                                {isHindi ? 'पर्ची की सारी दवाई चाहिए ?' : 'Do you need all medicines from the prescription?'}
                                             </label>
-
-                                            {/* Option 1: Need All Medicines */}
-                                            <div 
-                                                onClick={() => setNeedAllMedicines(true)}
-                                                style={{
-                                                    padding: '16px',
-                                                    borderRadius: '14px',
-                                                    border: `2px solid ${needAllMedicines ? '#2563eb' : '#e2e8f0'}`,
-                                                    background: needAllMedicines ? 'linear-gradient(135deg, #eff6ff 0%, #ffffff 100%)' : '#ffffff',
-                                                    boxShadow: needAllMedicines ? '0 4px 12px rgba(37, 99, 235, 0.1)' : '0 1px 3px rgba(0,0,0,0.02)',
-                                                    cursor: 'pointer',
-                                                    transition: 'all 0.2s ease',
-                                                    display: 'flex',
-                                                    alignItems: 'flex-start',
-                                                    gap: '14px'
-                                                }}
-                                            >
-                                                <div style={{
-                                                    width: '22px',
-                                                    height: '22px',
-                                                    borderRadius: '50%',
-                                                    border: `2px solid ${needAllMedicines ? '#2563eb' : '#94a3b8'}`,
-                                                    background: needAllMedicines ? '#2563eb' : 'transparent',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    flexShrink: 0,
-                                                    marginTop: '2px'
-                                                }}>
-                                                    {needAllMedicines && <CheckCircle size={14} color="#ffffff" />}
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <div style={{ fontSize: '14px', fontWeight: '700', color: needAllMedicines ? '#1d4ed8' : '#1e293b', marginBottom: '4px' }}>
-                                                        {isHindi ? 'पर्ची की सभी दवाई चाहिए' : 'Need All Medicines from Prescription'}
-                                                    </div>
-                                                    <div style={{ fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
-                                                        {isHindi 
-                                                            ? 'डॉक्टर द्वारा पर्चे में लिखी सभी दवाइयाँ तैयार करके आपके पते पर भेजी जाएँगी।' 
-                                                            : 'All medicines prescribed by the doctor will be prepared and delivered.'}
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* Option 2: Need Specific Medicines */}
-                                            <div 
-                                                onClick={() => setNeedAllMedicines(false)}
-                                                style={{
-                                                    padding: '16px',
-                                                    borderRadius: '14px',
-                                                    border: `2px solid ${!needAllMedicines ? '#2563eb' : '#e2e8f0'}`,
-                                                    background: !needAllMedicines ? 'linear-gradient(135deg, #eff6ff 0%, #ffffff 100%)' : '#ffffff',
-                                                    boxShadow: !needAllMedicines ? '0 4px 12px rgba(37, 99, 235, 0.1)' : '0 1px 3px rgba(0,0,0,0.02)',
-                                                    cursor: 'pointer',
-                                                    transition: 'all 0.2s ease',
-                                                    display: 'flex',
-                                                    alignItems: 'flex-start',
-                                                    gap: '14px'
-                                                }}
-                                            >
-                                                <div style={{
-                                                    width: '22px',
-                                                    height: '22px',
-                                                    borderRadius: '50%',
-                                                    border: `2px solid ${!needAllMedicines ? '#2563eb' : '#94a3b8'}`,
-                                                    background: !needAllMedicines ? '#2563eb' : 'transparent',
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    flexShrink: 0,
-                                                    marginTop: '2px'
-                                                }}>
-                                                    {!needAllMedicines && <CheckCircle size={14} color="#ffffff" />}
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <div style={{ fontSize: '14px', fontWeight: '700', color: !needAllMedicines ? '#1d4ed8' : '#1e293b', marginBottom: '4px' }}>
-                                                        {isHindi ? 'कुछ विशेष दवाई चाहिए (अगले स्टेप में नोट्स में लिखें)' : 'Need Specific Medicines (Specify in next step)'}
-                                                    </div>
-                                                    <div style={{ fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
-                                                        {isHindi 
-                                                            ? 'यदि आपको केवल कुछ दवाइयाँ चाहिए, तो अगले स्टेप में आप उनके नाम आसानी से लिख सकेंगे।' 
-                                                            : 'If you only need select medicines, you will be able to list their names in the next step.'}
-                                                    </div>
-                                                </div>
+                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setNeedAllMedicines(true)}
+                                                    style={{
+                                                        padding: '14px 16px',
+                                                        borderRadius: '12px',
+                                                        border: `2px solid ${needAllMedicines ? '#2563eb' : '#e2e8f0'}`,
+                                                        background: needAllMedicines ? '#eff6ff' : '#ffffff',
+                                                        color: needAllMedicines ? '#1d4ed8' : '#1e293b',
+                                                        fontWeight: '700',
+                                                        fontSize: '15px',
+                                                        cursor: 'pointer',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: '8px',
+                                                        transition: 'all 0.2s ease'
+                                                    }}
+                                                >
+                                                    {needAllMedicines && <CheckCircle size={16} color="#2563eb" />}
+                                                    <span>{isHindi ? 'हाँ' : 'Yes'}</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setNeedAllMedicines(false)}
+                                                    style={{
+                                                        padding: '14px 16px',
+                                                        borderRadius: '12px',
+                                                        border: `2px solid ${!needAllMedicines ? '#2563eb' : '#e2e8f0'}`,
+                                                        background: !needAllMedicines ? '#eff6ff' : '#ffffff',
+                                                        color: !needAllMedicines ? '#1d4ed8' : '#1e293b',
+                                                        fontWeight: '700',
+                                                        fontSize: '15px',
+                                                        cursor: 'pointer',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: '8px',
+                                                        transition: 'all 0.2s ease'
+                                                    }}
+                                                >
+                                                    {!needAllMedicines && <CheckCircle size={16} color="#2563eb" />}
+                                                    <span>{isHindi ? 'ना' : 'No'}</span>
+                                                </button>
                                             </div>
                                         </div>
 
@@ -2613,16 +2575,6 @@ const OrderMedicine = () => {
                                             </div>
                                         )}
 
-                                        {/* Contact Timing Notification Banner */}
-                                        <div style={{ marginBottom: '15px', padding: '10px 15px', borderRadius: '10px', background: getContactTiming().type === 'day' ? '#f0fdf4' : '#fffbeb', border: `1px solid ${getContactTiming().type === 'day' ? '#bbf7d0' : '#fef3c7'}`, display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                            <div style={{ color: getContactTiming().type === 'day' ? '#16a34a' : '#d97706' }}>
-                                                {getContactTiming().icon}
-                                            </div>
-                                            <span style={{ fontSize: '12px', fontWeight: '600', color: getContactTiming().type === 'day' ? '#15803d' : '#92400e' }}>
-                                                {getContactTiming().text}
-                                            </span>
-                                        </div>
-
                                         {error && <div className="alert alert-error" style={{ marginBottom: '12px' }}>{error}</div>}
                                         {success && <div className="alert alert-success" style={{ marginBottom: '12px' }}>{isHindi ? 'सफलतापूर्वक अपलोड किया गया! समीक्षा जारी है।' : 'Successfully uploaded! Review in progress.'}</div>}
 
@@ -2773,9 +2725,19 @@ const OrderMedicine = () => {
                             })()}
                         </div>
                         {checkoutSuccess ? (
-                            <div className="checkout-alert alert-success">
-                                <CheckCircle size={20} style={{ verticalAlign: 'middle', marginRight: '8px' }} />
-                                {t('pharmacy.orderPlacedSuccess')}
+                            <div>
+                                <div className="checkout-alert alert-success">
+                                    <CheckCircle size={20} style={{ verticalAlign: 'middle', marginRight: '8px' }} />
+                                    {t('pharmacy.orderPlacedSuccess')}
+                                </div>
+                                <div style={{ marginTop: '12px', padding: '10px 15px', borderRadius: '10px', background: getContactTiming().type === 'day' ? '#f0fdf4' : '#fffbeb', border: `1px solid ${getContactTiming().type === 'day' ? '#bbf7d0' : '#fef3c7'}`, display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                    <div style={{ color: getContactTiming().type === 'day' ? '#16a34a' : '#d97706' }}>
+                                        {getContactTiming().icon}
+                                    </div>
+                                    <span style={{ fontSize: '12px', fontWeight: '600', color: getContactTiming().type === 'day' ? '#15803d' : '#92400e' }}>
+                                        {getContactTiming().text}
+                                    </span>
+                                </div>
                             </div>
                         ) : (selectedPrescription.status === 'Ordered' && !isReorderFlow) ? (
                             <div className="checkout-alert alert-success" style={{ marginTop: '20px' }}>

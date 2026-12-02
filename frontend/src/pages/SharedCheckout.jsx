@@ -14,7 +14,9 @@ import {
     Phone,
     Info,
     AlertCircle,
-    Search
+    Search,
+    Clock,
+    Zap
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import './SharedCheckout.css';
@@ -23,7 +25,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
 
 const SharedCheckout = () => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const { id } = useParams();
     const navigate = useNavigate();
     const [prescription, setPrescription] = useState(null);
@@ -31,6 +33,8 @@ const SharedCheckout = () => {
     const [error, setError] = useState(null);
     const [checkoutLoading, setCheckoutLoading] = useState(false);
     const [success, setSuccess] = useState(false);
+    const [linkedOrder, setLinkedOrder] = useState(null);
+    const [payingBalance, setPayingBalance] = useState(false);
     const [imageModalSrc, setImageModalSrc] = useState(null);
 
     const [shippingDetails, setShippingDetails] = useState({
@@ -77,6 +81,16 @@ const SharedCheckout = () => {
         }
     };
 
+    const fetchLinkedOrder = async (orderId) => {
+        if (!orderId) return;
+        try {
+            const res = await api.get(`/orders/public/${orderId}`);
+            setLinkedOrder(res.data);
+        } catch (err) {
+            console.error('Failed to fetch linked order for balance check', err);
+        }
+    };
+
     const fetchPrescription = async () => {
         try {
             const res = await api.get(`/prescriptions/${id}/public`);
@@ -84,6 +98,9 @@ const SharedCheckout = () => {
 
             if (res.data.status === 'Ordered') {
                 setSuccess(true);
+                if (res.data.orderId) {
+                    fetchLinkedOrder(res.data.orderId);
+                }
             }
 
             // Prioritize the pre-filled pending shipping address from the prescription
@@ -108,6 +125,84 @@ const SharedCheckout = () => {
             script.onerror = () => resolve(false);
             document.body.appendChild(script);
         });
+    };
+
+    const handlePayPendingBalance = async () => {
+        if (!linkedOrder || !linkedOrder.advancePaymentDetails?.balanceDue) return;
+        setPayingBalance(true);
+        try {
+            const { data: rzpOrder } = await api.post('/payment/create-order', {
+                amount: linkedOrder.advancePaymentDetails.balanceDue,
+                orderId: linkedOrder._id,
+                type: 'order_balance',
+                userId: linkedOrder.user?._id || linkedOrder.user,
+                email: linkedOrder.user?.email || 'guest@dharmarth.org',
+                contact: linkedOrder.shippingAddress?.phone || linkedOrder.user?.mobile
+            });
+
+            const isLoaded = await loadRazorpay();
+            if (!isLoaded) {
+                toast.error('Razorpay SDK failed to load. Please check your internet connection.');
+                setPayingBalance(false);
+                return;
+            }
+
+            const options = {
+                key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+                amount: rzpOrder.amount,
+                currency: rzpOrder.currency,
+                name: 'The Dharmarth Medical Foundation',
+                description: `Pending Balance for Order #${linkedOrder._id.slice(-6).toUpperCase()}`,
+                order_id: rzpOrder.order_id,
+                handler: async (response) => {
+                    try {
+                        const { data: verifyData } = await api.post('/payment/verify-payment', {
+                            razorpay_order_id: response.razorpay_order_id,
+                            razorpay_payment_id: response.razorpay_payment_id,
+                            razorpay_signature: response.razorpay_signature
+                        });
+                        if (verifyData.success) {
+                            toast.success('Pending balance paid successfully!');
+                            await fetchLinkedOrder(linkedOrder._id);
+                        } else {
+                            toast.error('Payment verification failed.');
+                        }
+                    } catch (err) {
+                        toast.error('Error verifying payment.');
+                    } finally {
+                        setPayingBalance(false);
+                    }
+                },
+                prefill: {
+                    name: linkedOrder.user?.name || '',
+                    contact: linkedOrder.shippingAddress?.phone || linkedOrder.user?.mobile || ''
+                },
+                theme: { color: '#00bfa5' },
+                modal: {
+                    ondismiss: () => setPayingBalance(false)
+                }
+            };
+
+            const rzp = new window.Razorpay(options);
+            rzp.open();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to initiate balance payment');
+            setPayingBalance(false);
+        }
+    };
+
+    const handleSelectBalancePartnerCod = async () => {
+        if (!linkedOrder || !linkedOrder.advancePaymentDetails?.balanceDue) return;
+        setPayingBalance(true);
+        try {
+            await api.post(`/orders/public/${linkedOrder._id}/balance-partner-cod`);
+            toast.success('Selected Partner COD for pending balance!');
+            await fetchLinkedOrder(linkedOrder._id);
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to switch balance to Partner COD');
+        } finally {
+            setPayingBalance(false);
+        }
     };
 
     const handleApproveProvision = async () => {
@@ -331,9 +426,100 @@ const SharedCheckout = () => {
                         <strong>{prescription.user?.name}</strong>
                     </div>
                     <div className="success-row">
-                        <span>{t('sharedCheckout.totalAmount')}</span>
-                        <strong className="success-price">₹{prescription.totalPaid?.toFixed(2) || calculateTotal().toFixed(2)}</strong>
+                        <span>{linkedOrder?.advancePaymentDetails?.isAdvanceOrder ? 'Advance Paid' : t('sharedCheckout.totalAmount')}</span>
+                        <strong className="success-price">
+                            ₹{(linkedOrder?.advancePaymentDetails?.isAdvanceOrder
+                                ? (linkedOrder.advancePaymentDetails.advanceAmountPaid || 0)
+                                : (prescription.totalPaid ?? calculateTotal())
+                            ).toFixed(2)}
+                        </strong>
                     </div>
+                </div>
+
+                {linkedOrder?.advancePaymentDetails?.isAdvanceOrder && (linkedOrder.advancePaymentDetails.balanceDue || 0) > 0 && (
+                    linkedOrder.advancePaymentDetails?.restockedNotifiedAt ? (
+                        <div style={{ margin: '16px auto', maxWidth: '460px', padding: '16px', borderRadius: '14px', background: '#fffbeb', border: '1px solid #fcd34d', textAlign: 'left' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                                <span style={{ fontSize: '14px', color: '#92400e', fontWeight: '800' }}>Pending Balance Due</span>
+                                <span style={{ fontSize: '20px', color: '#b45309', fontWeight: '900' }}>₹{linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)}</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handlePayPendingBalance}
+                                disabled={payingBalance}
+                                style={{
+                                    width: '100%',
+                                    padding: '12px',
+                                    borderRadius: '10px',
+                                    border: 'none',
+                                    background: '#d97706',
+                                    color: '#fff',
+                                    fontWeight: '800',
+                                    fontSize: '14px',
+                                    cursor: payingBalance ? 'not-allowed' : 'pointer'
+                                }}
+                            >
+                                {payingBalance ? 'Opening Payment...' : `Pay Pending ₹${linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)} Online`}
+                            </button>
+                            {isPartnerCodAvailable && linkedOrder.paymentDetails?.method !== 'PARTNER_COD' && (
+                                <button
+                                    type="button"
+                                    onClick={handleSelectBalancePartnerCod}
+                                    disabled={payingBalance}
+                                    style={{
+                                        width: '100%',
+                                        marginTop: '8px',
+                                        padding: '10px',
+                                        borderRadius: '10px',
+                                        border: '1.5px solid #0d9488',
+                                        background: '#f0fdfa',
+                                        color: '#0f766e',
+                                        fontWeight: '800',
+                                        fontSize: '13px',
+                                        cursor: payingBalance ? 'not-allowed' : 'pointer'
+                                    }}
+                                >
+                                    Pay ₹{linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)} on Delivery (Partner COD)
+                                </button>
+                            )}
+                            {linkedOrder.paymentDetails?.method === 'PARTNER_COD' && (
+                                <div style={{ marginTop: '8px', fontSize: '12px', fontWeight: '700', color: '#0f766e', textAlign: 'center' }}>
+                                    ✓ Selected: Pay ₹{linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)} in cash at Partner Shop on pickup
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <div style={{ margin: '16px auto', maxWidth: '460px', padding: '14px', borderRadius: '14px', background: '#eff6ff', border: '1px solid #bfdbfe', textAlign: 'left' }}>
+                            <div style={{ fontSize: '13px', color: '#1e40af', fontWeight: '800', marginBottom: '4px' }}>
+                                Awaiting Stock & Final Price Confirmation
+                            </div>
+                            <div style={{ fontSize: '12px', color: '#1d4ed8', lineHeight: '1.4' }}>
+                                Estimated remaining balance: <strong>₹{linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)}</strong>. Payment will be enabled once medicine stock arrives and the pharmacy confirms the final price.
+                            </div>
+                        </div>
+                    )
+                )}
+
+                <div style={{ margin: '14px auto', maxWidth: '460px', padding: '10px 15px', borderRadius: '10px', background: (new Date().getHours() >= 21 || new Date().getHours() < 8) ? '#fffbeb' : '#f0fdf4', border: `1px solid ${(new Date().getHours() >= 21 || new Date().getHours() < 8) ? '#fef3c7' : '#bbf7d0'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
+                    {(new Date().getHours() >= 21 || new Date().getHours() < 8) ? (
+                        <>
+                            <Clock size={16} color="#d97706" />
+                            <span style={{ fontSize: '13px', fontWeight: '600', color: '#92400e' }}>
+                                {i18n.language === 'hi'
+                                    ? (pharmacyConfig?.nightTimeContactTextHi || pharmacyConfig?.nightTimeContactText || 'फाउंडेशन आपसे सुबह 8:30 बजे संपर्क करेगा')
+                                    : (pharmacyConfig?.nightTimeContactText || 'Foundation will contact you at 8:30 AM')}
+                            </span>
+                        </>
+                    ) : (
+                        <>
+                            <Zap size={16} color="#16a34a" />
+                            <span style={{ fontSize: '13px', fontWeight: '600', color: '#15803d' }}>
+                                {i18n.language === 'hi'
+                                    ? (pharmacyConfig?.dayTimeContactTextHi || pharmacyConfig?.dayTimeContactText || 'फार्मासिस्ट आपसे 10-20 मिनट में संपर्क करेगा')
+                                    : (pharmacyConfig?.dayTimeContactText || 'Pharmacist will contact you in 10-20 minutes')}
+                            </span>
+                        </>
+                    )}
                 </div>
 
                 <p className="success-subtext">{t('sharedCheckout.orderFinalizedNote')}</p>

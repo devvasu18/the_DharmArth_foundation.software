@@ -248,6 +248,7 @@ const AdminRestockedOrders = () => {
                                     <tr>
                                         <th>Order ID</th>
                                         <th>Customer</th>
+                                        <th>Items / Products</th>
                                         <th>Tentative Rate</th>
                                         <th>Advance Paid</th>
                                         <th>Status</th>
@@ -272,6 +273,22 @@ const AdminRestockedOrders = () => {
                                                 <td>
                                                     <div>{o.user?.name || 'Customer'}</div>
                                                     <small className="text-muted">{o.user?.mobile}</small>
+                                                </td>
+                                                <td>
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', maxWidth: '220px' }}>
+                                                        {(o.items || []).map((it, idx) => (
+                                                            <div key={idx} style={{ fontSize: '12px', lineHeight: '1.3' }}>
+                                                                <span style={{ fontWeight: '600', color: '#1e293b' }}>
+                                                                    {it.name || it.medicineName || 'Medicine'}
+                                                                </span>
+                                                                {it.fulfillmentStatus === 'Shortlisted' && (
+                                                                    <span style={{ marginLeft: '5px', fontSize: '10px', fontWeight: '700', color: '#b45309', background: '#fef3c7', padding: '1px 5px', borderRadius: '4px' }}>
+                                                                        Advance
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
                                                 </td>
                                                 <td>₹{o.totalAmount}</td>
                                                 <td><span className="advance-tag">₹{advancePaid}</span></td>
@@ -299,6 +316,24 @@ const AdminRestockedOrders = () => {
                             <div className="order-summary-box">
                                 <p><strong>Order:</strong> #{selectedOrder._id.slice(-6).toUpperCase()}</p>
                                 <p><strong>Customer:</strong> {selectedOrder.user?.name} ({selectedOrder.user?.mobile})</p>
+                                <div style={{ margin: '8px 0', padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                                    <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', marginBottom: '4px' }}>
+                                        Order Items ({(selectedOrder.items || []).length})
+                                    </div>
+                                    {(selectedOrder.items || []).map((it, idx) => (
+                                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '2px 0', gap: '8px' }}>
+                                            <span style={{ color: '#0f172a', fontWeight: '600' }}>
+                                                {it.name || it.medicineName || 'Medicine'}
+                                                {it.fulfillmentStatus === 'Shortlisted' && (
+                                                    <span style={{ marginLeft: '5px', fontSize: '10px', fontWeight: '700', color: '#b45309', background: '#fef3c7', padding: '1px 5px', borderRadius: '4px' }}>
+                                                        Shortlisted
+                                                    </span>
+                                                )}
+                                            </span>
+                                            <span style={{ color: '#475569', whiteSpace: 'nowrap' }}>₹{(Number(it.price) || 0).toFixed(2)}</span>
+                                        </div>
+                                    ))}
+                                </div>
                                 <div className="math-row">
                                     <span>Advance Paid (Token):</span>
                                     <strong>₹{selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0}</strong>
@@ -313,25 +348,62 @@ const AdminRestockedOrders = () => {
                                     onChange={(e) => setRevisedTotal(e.target.value)}
                                     placeholder="Enter new total based on MARG MRP"
                                 />
-                                <small>e.g. If previous price was ₹110 and new batch is ₹130, enter 130.</small>
+                   
                             </div>
 
-                            <div className="balance-calc-preview">
-                                <div className="calc-row">
-                                    <span>New Total Amount:</span>
-                                    <span>₹{revisedTotal || 0}</span>
-                                </div>
-                                <div className="calc-row">
-                                    <span>Less Advance Paid:</span>
-                                    <span>- ₹{selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0}</span>
-                                </div>
-                                <div className="calc-row total">
-                                    <span>Net Pending Balance Due:</span>
-                                    <strong>
-                                        ₹{Math.max(0, (Number(revisedTotal) || 0) - (selectedOrder.advancePaymentDetails?.advanceAmountPaid || 0)).toFixed(2)}
-                                    </strong>
-                                </div>
-                            </div>
+                            {(() => {
+                                const deliveryCharge = Number(selectedOrder.financials?.deliveryCharge) || 0;
+                                const platformFee = Number(selectedOrder.financials?.platformFee) || 0;
+                                const origTotal = Number(selectedOrder.advancePaymentDetails?.originalEstimatedTotal ?? selectedOrder.totalAmount ?? 0);
+                                const origProductTotal = Number(Math.max(0, origTotal - deliveryCharge - platformFee).toFixed(2));
+                                const newTotalNum = Number(revisedTotal) || 0;
+                                const newProductTotal = Number(Math.max(0, newTotalNum - deliveryCharge - platformFee).toFixed(2));
+                                const priceDiff = Number((newProductTotal - origProductTotal).toFixed(2));
+                                const advPaid = Number(selectedOrder.advancePaymentDetails?.advanceAmountPaid) || 0;
+                                return (
+                                    <div className="balance-calc-preview">
+                                        <div className="calc-row">
+                                            <span>Original Medicine Total (Excl. Delivery):</span>
+                                            <span>₹{origProductTotal.toFixed(2)}</span>
+                                        </div>
+                                        <div className="calc-row">
+                                            <span>New Medicine Total (Excl. Delivery):</span>
+                                            <span>₹{newProductTotal.toFixed(2)}</span>
+                                        </div>
+                                        <div className="calc-row" style={{
+                                            fontWeight: '700',
+                                            color: priceDiff > 0 ? '#b45309' : (priceDiff < 0 ? '#15803d' : '#64748b')
+                                        }}>
+                                            <span>Price Change (After Restock):</span>
+                                            <span>
+                                                {priceDiff === 0
+                                                    ? '₹0.00 (No change)'
+                                                    : `${priceDiff > 0 ? '+' : '-'}₹${Math.abs(priceDiff).toFixed(2)} (${priceDiff > 0 ? 'Increase' : 'Decrease'})`}
+                                            </span>
+                                        </div>
+                                        {deliveryCharge > 0 && (
+                                            <div className="calc-row">
+                                                <span>Delivery Charge (2nd Payment):</span>
+                                                <span>+ ₹{deliveryCharge.toFixed(2)}</span>
+                                            </div>
+                                        )}
+                                        <div className="calc-row">
+                                            <span>New Total Amount:</span>
+                                            <span>₹{newTotalNum.toFixed(2)}</span>
+                                        </div>
+                                        <div className="calc-row">
+                                            <span>Less Advance Paid:</span>
+                                            <span>- ₹{advPaid.toFixed(2)}</span>
+                                        </div>
+                                        <div className="calc-row total">
+                                            <span>Net Pending Balance Due:</span>
+                                            <strong>
+                                                ₹{Math.max(0, newTotalNum - advPaid).toFixed(2)}
+                                            </strong>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
 
                             {selectedOrder.advancePaymentDetails?.restockedNotifiedAt && selectedOrder.status === 'Advance Paid' ? (
                                 <div style={{

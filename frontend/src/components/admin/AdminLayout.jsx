@@ -19,6 +19,15 @@ const AdminLayout = () => {
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
 
+    useEffect(() => {
+        const handleCollapseSidebar = (e) => {
+            const collapsed = typeof e?.detail?.collapsed === 'boolean' ? e.detail.collapsed : true;
+            setIsSidebarCollapsed(collapsed);
+        };
+        window.addEventListener('admin:collapse-sidebar', handleCollapseSidebar);
+        return () => window.removeEventListener('admin:collapse-sidebar', handleCollapseSidebar);
+    }, []);
+
     // Notification State
     const [notifications, setNotifications] = useState([]);
     const [unreadCount, setUnreadCount] = useState(0);
