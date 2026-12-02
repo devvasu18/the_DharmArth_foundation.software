@@ -365,9 +365,11 @@ exports.approveAndCreateOrder = async (req, res) => {
             }
         }
 
+        // For advance orders, delivery charge is deferred to the 2nd (pending) payment after restock
+        const firstPaymentDelivery = hasShortlistedItems ? 0 : deliveryCharge;
         const totalAmount = Number((fullSubtotal + gst + platformFee + deliveryCharge).toFixed(2));
-        const payableTotal = Number((payableSubtotal + gst + platformFee + deliveryCharge).toFixed(2));
-        const shortlistedRemaining = Number(Math.max(0, shortlistedTotal - shortlistedAdvance).toFixed(2));
+        const payableTotal = Number((payableSubtotal + gst + platformFee + firstPaymentDelivery).toFixed(2));
+        const shortlistedRemaining = Number(Math.max(0, (shortlistedTotal - shortlistedAdvance) + (hasShortlistedItems ? deliveryCharge : 0)).toFixed(2));
 
         const isPartnerCod = paymentMethod === 'PARTNER_COD';
         const isWallet = paymentMethod === 'Wallet';

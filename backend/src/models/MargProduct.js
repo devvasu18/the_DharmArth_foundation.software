@@ -3,7 +3,8 @@ const mongoose = require('mongoose');
 const margProductSchema = new mongoose.Schema({
     CompanyID: { type: Number, default: 0 },
     PID: { type: Number, index: true }, // Row ID (rid) or legacy PID
-    Code: { type: String, required: true, index: true }, // Item Code in MARG (e.g. "1000002")
+    Code: { type: String, required: true, index: true }, // Item Code in MARG (e.g. "1000062-DOBS4573" or "1000062")
+    BaseCode: { type: String, index: true }, // Base Item Code without batch suffix (e.g. "1000062")
     Name: { type: String, required: true, index: true }, // Item Name (BETNESOL INJ.)
     Company: String, // Manufacturer (CADILA PHARMA)
     Stock: { type: Number, default: 0 }, // Current stock quantity

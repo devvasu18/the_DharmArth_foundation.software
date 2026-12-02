@@ -1158,7 +1158,9 @@ const OrderMedicine = () => {
 
     const calculateTotal = (items) => {
         const subtotal = calculateSubtotal(items);
-        return Number((subtotal + calculatePlatformFee(subtotal) + calculateDeliveryCharge(subtotal)).toFixed(2));
+        const hasShortlisted = calculateShortlistedTotal(items) > 0;
+        const delivery = hasShortlisted ? 0 : calculateDeliveryCharge(subtotal);
+        return Number((subtotal + calculatePlatformFee(subtotal) + delivery).toFixed(2));
     };
 
     const loadRazorpay = () => {
@@ -2730,7 +2732,8 @@ const OrderMedicine = () => {
                                 const sub = calculateSubtotal(selectedPrescription.verifiedItems);
                                 const pFee = calculatePlatformFee(sub);
                                 const dFee = calculateDeliveryCharge(sub);
-                                const grandTotal = sub + pFee + dFee;
+                                const firstPaymentDelivery = shortlistedTotal > 0 ? 0 : dFee;
+                                const grandTotal = sub + pFee + firstPaymentDelivery;
                                 return (
                                     <div style={{ marginTop: '12px', borderTop: '1px dashed #cbd5e0', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                         {inStockSub > 0 && (
@@ -2746,8 +2749,8 @@ const OrderMedicine = () => {
                                                     <span>₹{shortlistedAdv.toFixed(2)}</span>
                                                 </div>
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: '#64748b' }}>
-                                                    <span>Remaining on Arrival</span>
-                                                    <span>₹{(shortlistedTotal - shortlistedAdv).toFixed(2)}</span>
+                                                    <span>Remaining on Arrival (incl. Delivery)</span>
+                                                    <span>₹{((shortlistedTotal - shortlistedAdv) + dFee).toFixed(2)}</span>
                                                 </div>
                                             </>
                                         )}
@@ -2756,8 +2759,8 @@ const OrderMedicine = () => {
                                             <span>₹{pFee.toFixed(2)}</span>
                                         </div>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
-                                            <span>Delivery Fee</span>
-                                            <span style={{ color: dFee === 0 ? '#16a34a' : undefined, fontWeight: dFee === 0 ? '700' : undefined }}>
+                                            <span>Delivery Fee{shortlistedTotal > 0 ? ' (2nd Payment)' : ''}</span>
+                                            <span style={{ color: dFee === 0 ? '#16a34a' : (shortlistedTotal > 0 ? '#64748b' : undefined), fontWeight: dFee === 0 ? '700' : undefined }}>
                                                 {dFee === 0 ? 'FREE' : `₹${dFee.toFixed(2)}`}
                                             </span>
                                         </div>

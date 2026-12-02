@@ -79,7 +79,8 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             }
         }
 
-        const balanceDue = Number(Math.max(0, shortlistedTotal - shortlistedAdvance).toFixed(2));
+        // For advance orders, delivery charge is deferred to the 2nd (pending) payment after restock
+        const balanceDue = Number(Math.max(0, (shortlistedTotal - shortlistedAdvance) + (hasShortlistedItems ? deliveryCharge : 0)).toFixed(2));
 
         const newOrder = await Order.create({
             user: prescription.user?._id || payment.userId,

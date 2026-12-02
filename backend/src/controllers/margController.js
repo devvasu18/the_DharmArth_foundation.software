@@ -111,54 +111,90 @@ exports.searchProductsWithStock = async (req, res) => {
                     $or: [
                         { Name: regex },
                         { Code: regex },
+                        { BaseCode: regex },
                         { Salt: regex },
                         { Company: regex }
                     ]
                 }
             ]
         })
-        .limit(25)
+        .limit(100)
         .sort({ Name: 1 })
         .lean();
 
-        const formatted = products.map(p => {
-            const remParts = p.Remarks ? String(p.Remarks).split(';') : [];
-            const discount = Number(p.Discount ?? remParts[19] ?? 0) || 0;
-            const sgst = Number(p.SGST ?? remParts[1] ?? 0) || 0;
-            const cgst = Number(p.CGST ?? remParts[14] ?? remParts[1] ?? 0) || 0;
-            const packName = p.PackName || (remParts[18] ? remParts[18].trim() : '') || (p.Pack > 1 ? `1*${p.Pack}` : String(p.Pack || '1'));
-            const packSize = p.Pack > 1 ? p.Pack : (Number(remParts[5]) > 0 ? Number(remParts[5]) : (p.Pack || 1));
+        // Group batch-wise records (e.g. "1000062-DOBS4573", "1000062-DOBS4515") by base item code
+        // so the website shows one medicine card per product instead of duplicate batch cards.
+        const groups = new Map();
+        for (const p of products) {
+            const rawCode = String(p.Code || '').trim();
+            const dashIdx = rawCode.indexOf('-');
+            const baseCode = p.BaseCode || (dashIdx > 0 ? rawCode.slice(0, dashIdx).trim() : rawCode);
+            const groupKey = baseCode || String(p._id);
+            if (!groups.has(groupKey)) groups.set(groupKey, []);
+            groups.get(groupKey).push(p);
+        }
 
-            return {
-                _id: p._id,
-                PID: p.Code || String(p.PID || ''),
-                Code: p.Code,
-                Name: p.Name,
-                Company: p.Company || '',
-                Salt: p.Salt || '',
-                Unit: p.Unit || 'PCS',
+        const formatted = [];
+        for (const [baseCode, batchDocs] of groups.entries()) {
+            const hasBatchRecords = batchDocs.some(d => String(d.Code || '').includes('-'));
+            const activeBatches = hasBatchRecords
+                ? batchDocs.filter(d => String(d.Code || '').includes('-'))
+                : batchDocs;
+
+            // Prefer in-stock batch, then higher stock, then non-empty batch suffix
+            const sorted = [...activeBatches].sort((a, b) => {
+                const aStock = Number(a.Stock) || 0;
+                const bStock = Number(b.Stock) || 0;
+                if ((bStock > 0) !== (aStock > 0)) return bStock > 0 ? 1 : -1;
+                if (bStock !== aStock) return bStock - aStock;
+                return String(b.Batch || '').length - String(a.Batch || '').length;
+            });
+
+            const primary = sorted[0];
+            const remParts = primary.Remarks ? String(primary.Remarks).split(';') : [];
+            const discount = Number(primary.Discount ?? remParts[19] ?? 0) || 0;
+            const sgst = Number(primary.SGST ?? remParts[1] ?? 0) || 0;
+            const cgst = Number(primary.CGST ?? remParts[14] ?? remParts[1] ?? 0) || 0;
+            const packName = primary.PackName || (remParts[18] ? remParts[18].trim() : '') || (primary.Pack > 1 ? `1*${primary.Pack}` : String(primary.Pack || '1'));
+            const packSize = primary.Pack > 1 ? primary.Pack : (Number(remParts[5]) > 0 ? Number(remParts[5]) : (primary.Pack || 1));
+            const cleanName = String(primary.Name || '').replace(/\s*\[[^\]]*\]$/, '').trim();
+            const totalStock = activeBatches.reduce((sum, d) => sum + (Number(d.Stock) || 0), 0);
+
+            formatted.push({
+                _id: primary._id,
+                PID: primary.Code || String(primary.PID || ''),
+                Code: primary.Code,
+                BaseCode: baseCode,
+                Name: cleanName,
+                Company: primary.Company || '',
+                Salt: primary.Salt || '',
+                Unit: primary.Unit || 'PCS',
                 Pack: packSize,
                 packName,
                 discount,
                 sgst,
                 cgst,
-                totalStock: p.Stock || 0,
-                mrp: p.MRP || 0,
-                rateA: p.Rate || 0,
-                stocks: [
-                    {
-                        Batch: p.Batch || 'MAIN',
-                        Expiry: p.Expiry || '',
-                        MRP: p.MRP || 0,
-                        RateA: p.Rate || 0,
-                        Discount: discount,
-                        SGST: sgst,
-                        CGST: cgst,
-                        Stock: p.Stock || 0
-                    }
-                ]
-            };
-        });
+                totalStock,
+                mrp: primary.MRP || 0,
+                rateA: primary.Rate || 0,
+                stocks: sorted.map(b => {
+                    const bRem = b.Remarks ? String(b.Remarks).split(';') : [];
+                    return {
+                        Code: b.Code,
+                        Batch: b.Batch || 'MAIN',
+                        Expiry: b.Expiry || '',
+                        MRP: b.MRP || 0,
+                        RateA: b.Rate || 0,
+                        Discount: Number(b.Discount ?? bRem[19] ?? 0) || 0,
+                        SGST: Number(b.SGST ?? bRem[1] ?? 0) || 0,
+                        CGST: Number(b.CGST ?? bRem[14] ?? bRem[1] ?? 0) || 0,
+                        Stock: Number(b.Stock) || 0
+                    };
+                })
+            });
+
+            if (formatted.length >= 25) break;
+        }
 
         res.json({ products: formatted });
     } catch (error) {
@@ -172,19 +208,33 @@ exports.checkStockBulk = async (req, res) => {
         if (!pids.length) return res.json({ availability: {} });
 
         const stringPids = pids.map(String);
+        const baseCodes = [...new Set(stringPids.map(c => {
+            const idx = c.indexOf('-');
+            return idx > 0 ? c.slice(0, idx).trim() : c.trim();
+        }).filter(Boolean))];
         const numberPids = pids.map(Number).filter(n => !isNaN(n));
 
         const products = await MargProduct.find({
             $or: [
                 { Code: { $in: stringPids } },
+                { BaseCode: { $in: baseCodes } },
                 { PID: { $in: numberPids } }
             ]
         }).lean();
 
         const availabilityMap = {};
         pids.forEach(p => {
-            const found = products.find(prod => prod.Code === String(p) || prod.PID === Number(p));
-            availabilityMap[p] = found ? (found.Stock > 0) : false;
+            const pStr = String(p).trim();
+            const pBase = pStr.indexOf('-') > 0 ? pStr.slice(0, pStr.indexOf('-')).trim() : pStr;
+            const exact = products.find(prod => prod.Code === pStr || prod.PID === Number(p));
+            if (exact) {
+                availabilityMap[p] = exact.Stock > 0;
+            } else {
+                const anyBatchInStock = products.some(prod =>
+                    (prod.BaseCode === pBase || String(prod.Code || '').startsWith(`${pBase}-`)) && prod.Stock > 0
+                );
+                availabilityMap[p] = anyBatchInStock;
+            }
         });
 
         res.json({ availability: availabilityMap });

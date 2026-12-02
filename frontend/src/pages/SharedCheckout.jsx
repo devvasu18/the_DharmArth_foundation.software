@@ -296,7 +296,7 @@ const SharedCheckout = () => {
     const calculateTotal = () => {
         const subtotal = calculateSubtotal();
         const platformFee = calculatePlatformFee(subtotal);
-        const deliveryCharge = calculateDeliveryCharge(subtotal);
+        const deliveryCharge = calculateShortlistedTotal() > 0 ? 0 : calculateDeliveryCharge(subtotal);
         return subtotal + platformFee + deliveryCharge;
     };
 
@@ -557,7 +557,7 @@ const SharedCheckout = () => {
                                                 </div>
                                                 <div className="summary-row" style={{ fontSize: '0.82rem', color: '#64748b' }}>
                                                     <span>{t('sharedCheckout.remainingOnArrival')}</span>
-                                                    <span>₹{(calculateShortlistedTotal() - calculateShortlistedAdvance()).toFixed(2)}</span>
+                                                    <span>₹{((calculateShortlistedTotal() - calculateShortlistedAdvance()) + calculateDeliveryCharge(calculateSubtotal())).toFixed(2)}</span>
                                                 </div>
                                             </>
                                         )}
@@ -566,11 +566,16 @@ const SharedCheckout = () => {
                                             <span>₹{calculatePlatformFee(calculateSubtotal()).toFixed(2)}</span>
                                         </div>
                                         <div className="summary-row">
-                                            <span>{t('sharedCheckout.deliveryFee')}</span>
+                                            <span>
+                                                {t('sharedCheckout.deliveryFee')}
+                                                {calculateShortlistedTotal() > 0 ? ' (2nd Payment)' : ''}
+                                            </span>
                                             {calculateDeliveryCharge(calculateSubtotal()) === 0 ? (
                                                 <span className="free">{t('sharedCheckout.free')}</span>
                                             ) : (
-                                                <span>₹{calculateDeliveryCharge(calculateSubtotal()).toFixed(2)}</span>
+                                                <span style={calculateShortlistedTotal() > 0 ? { color: '#64748b' } : undefined}>
+                                                    ₹{calculateDeliveryCharge(calculateSubtotal()).toFixed(2)}
+                                                </span>
                                             )}
                                         </div>
                                         <div className="total-row-shared">

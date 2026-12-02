@@ -133,11 +133,23 @@ class MargService {
         return { total };
     }
 
+    extractBaseCode(rawCode) {
+        const str = String(rawCode || '').trim();
+        const dashIdx = str.indexOf('-');
+        return dashIdx > 0 ? str.slice(0, dashIdx).trim() : str;
+    }
+
+    stripBatchSuffix(rawName) {
+        return String(rawName || '').replace(/\s*\[[^\]]*\]$/, '').trim();
+    }
+
     async upsertProducts(productList) {
         const ops = productList.map(p => {
             const itemCode = String(p.code || p.Code || p.ProductCode || '').trim();
-            const itemName = String(p.name || p.Name || '').trim();
+            const rawName = String(p.name || p.Name || '').trim();
+            const itemName = this.stripBatchSuffix(rawName);
             if (!itemCode || !itemName) return null;
+            const baseCode = this.extractBaseCode(itemCode);
 
             const rawRemarks = String(p.remarks || '').trim();
             const remParts = rawRemarks ? rawRemarks.split(';') : [];
@@ -156,6 +168,7 @@ class MargService {
                     update: {
                         $set: {
                             Code: itemCode,
+                            BaseCode: baseCode,
                             Name: itemName,
                             PID: Number(p.rid || p.PID || 0),
                             Company: String(p.company || p.Company || '').trim(),
@@ -237,6 +250,9 @@ class MargService {
         const Notification = require('../models/Notification');
         const whatsappService = require('./whatsappService');
 
+        const restockedBaseCodes = [...new Set(restockedCodes.map(c => this.extractBaseCode(c)).filter(Boolean))];
+        const restockedRegexes = restockedBaseCodes.map(bc => new RegExp(`^${bc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(-|$)`));
+
         const waitingOrders = await Order.find({
             'advancePaymentDetails.isAdvanceOrder': true,
             status: 'Advance Paid',
@@ -244,7 +260,10 @@ class MargService {
             items: {
                 $elemMatch: {
                     fulfillmentStatus: 'Shortlisted',
-                    margPID: { $in: restockedCodes }
+                    $or: [
+                        { margPID: { $in: restockedCodes } },
+                        ...(restockedRegexes.length ? [{ margPID: { $in: restockedRegexes } }] : [])
+                    ]
                 }
             }
         }).populate('user', 'name mobile');
@@ -261,14 +280,27 @@ class MargService {
             let newItemsTotal = 0;
 
             for (const item of order.items || []) {
-                if (item.fulfillmentStatus === 'Shortlisted' && item.margPID && restockedCodes.includes(String(item.margPID))) {
-                    const prod = await MargProduct.findOne({ Code: String(item.margPID) }).lean();
+                const itemBase = item.margPID ? this.extractBaseCode(item.margPID) : '';
+                const isItemRestocked = item.fulfillmentStatus === 'Shortlisted' && item.margPID && (
+                    restockedCodes.includes(String(item.margPID)) ||
+                    restockedBaseCodes.includes(itemBase)
+                );
+                if (isItemRestocked) {
+                    const prod = await MargProduct.findOne({
+                        Stock: { $gt: 0 },
+                        $or: [
+                            { Code: String(item.margPID) },
+                            { BaseCode: itemBase }
+                        ]
+                    }).sort({ Stock: -1 }).lean();
                     if (prod && Number(prod.Stock) > 0) {
                         anyItemRestocked = true;
+                        item.margPID = prod.Code;
+                        if (prod.Batch) item.margBatch = prod.Batch;
                         const packSize = Number(item.margPack) || Number(prod.Pack) || 1;
-                        const rawUnitMrp = Number(prod.MRP) || 0;
-                        if (rawUnitMrp > 0) {
-                            const newMrpPerStrip = packSize > 1 ? Number((rawUnitMrp * packSize).toFixed(2)) : rawUnitMrp;
+                        // Unit 2nd: MARG already sends exact strip/pack MRP from the latest in-stock batch
+                        const newMrpPerStrip = Number(prod.MRP) || 0;
+                        if (newMrpPerStrip > 0) {
                             const strips = Number(item.strips) || 0;
                             const looseTabs = Number(item.looseTabs) || 0;
                             const stripEq = packSize > 1 && (strips > 0 || looseTabs > 0)
@@ -428,8 +460,11 @@ class MargService {
     }
 
     formatDate(date) {
-        // MARG expects YYYY-MM-DD HH:mm:ss
-        return date.toISOString().replace('T', ' ').substring(0, 19);
+        // MARG ERP servers expect IST (UTC+5:30) formatted as YYYY-MM-DD HH:mm:ss
+        const d = date instanceof Date ? date : new Date(date);
+        if (isNaN(d.getTime())) return '';
+        const istDate = new Date(d.getTime() + 19800000);
+        return istDate.toISOString().replace('T', ' ').substring(0, 19);
     }
 }
 

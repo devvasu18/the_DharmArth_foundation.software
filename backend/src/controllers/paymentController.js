@@ -44,6 +44,7 @@ exports.createOrder = async (req, res) => {
                 .filter(item => item.fulfillmentStatus === 'Shortlisted' && Number(item.price) > 0)
                 .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
 
+            const hasShortlistedItems = shortlistedTotal > 0 || prescription.verifiedItems.some(i => i.fulfillmentStatus === 'Shortlisted');
             const shortlistedAdvance = Number((shortlistedTotal * 0.5).toFixed(2));
             const payableSubtotal = inStockSubtotal + shortlistedAdvance;
 
@@ -64,7 +65,9 @@ exports.createOrder = async (req, res) => {
                 }
             }
 
-            amount = Number((payableSubtotal + gst + platformFee + deliveryCharge).toFixed(2));
+            // For advance orders, delivery charge is collected in the 2nd (pending) payment after restock
+            const firstPaymentDelivery = hasShortlistedItems ? 0 : deliveryCharge;
+            amount = Number((payableSubtotal + gst + platformFee + firstPaymentDelivery).toFixed(2));
 
             // Store shipping address in prescription for later completion
             if (shippingAddress) {

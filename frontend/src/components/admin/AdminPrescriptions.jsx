@@ -178,24 +178,7 @@ const AdminPrescriptions = () => {
     };
 
     const handleItemChange = (index, field, value) => {
-        const newItems = [...verifiedItems];
-        let updatedItem = { ...newItems[index], [field]: value };
-
-        if (['strips', 'looseTabs', 'mrpPerStrip', 'discountPercent', 'margPackName'].includes(field)) {
-            if (field === 'margPackName') {
-                updatedItem.margPack = 0;
-            }
-            updatedItem = recalculateItemBilling(updatedItem);
-        }
-
-        // Handle Medicine Name Search
         if (field === 'medicineName') {
-            updatedItem.margPID = undefined;
-            updatedItem.batches = [];
-            updatedItem.margBatch = '';
-            updatedItem.margExpiry = '';
-            updatedItem.isManualAllowed = false;
-
             if (value.trim().length >= 2) {
                 searchMargProducts(index, value);
             } else {
@@ -204,12 +187,59 @@ const AdminPrescriptions = () => {
             }
         }
 
-        newItems[index] = updatedItem;
-        setVerifiedItems(newItems);
+        setVerifiedItems(prev => {
+            const newItems = [...prev];
+            if (!newItems[index]) return prev;
+            let updatedItem = { ...newItems[index], [field]: value };
+
+            if (['strips', 'looseTabs', 'mrpPerStrip', 'discountPercent', 'margPackName'].includes(field)) {
+                if (field === 'margPackName') {
+                    updatedItem.margPack = 0;
+                }
+                updatedItem = recalculateItemBilling(updatedItem);
+            }
+
+            if (field === 'medicineName') {
+                updatedItem.margPID = undefined;
+                updatedItem.batches = [];
+                updatedItem.margBatch = '';
+                updatedItem.margExpiry = '';
+                updatedItem.isManualAllowed = false;
+            }
+
+            newItems[index] = updatedItem;
+            return newItems;
+        });
+
         // Clear error if they start typing
         if (errors.includes(index)) {
             setErrors(errors.filter(e => e !== index));
         }
+    };
+
+    const handleBatchSelect = (index, batchValue) => {
+        setVerifiedItems(prev => {
+            const newItems = [...prev];
+            const current = newItems[index];
+            if (!current) return prev;
+            const b = (current.batches || []).find(x => x.Batch === batchValue);
+            let updatedItem = {
+                ...current,
+                margBatch: batchValue,
+                ...(b?.Code ? { margPID: b.Code } : {}),
+                ...(b?.Expiry ? { margExpiry: formatMargExpiry(b.Expiry) } : {}),
+                ...(b && (b.MRP || b.RateA)
+                    ? { mrpPerStrip: calcStripMrp(Number(b.MRP || b.RateA), parsePackSize(current.margPackName, current.margPack)) }
+                    : {}),
+                ...(b?.Discount !== undefined ? { discountPercent: b.Discount } : {}),
+                ...(b?.SGST !== undefined ? { sgstPercent: b.SGST } : {}),
+                ...(b?.CGST !== undefined ? { cgstPercent: b.CGST } : {}),
+                ...(b ? { fulfillmentStatus: Number(b.Stock) > 0 ? 'In Stock' : 'Shortlisted' } : {})
+            };
+            updatedItem = recalculateItemBilling(updatedItem);
+            newItems[index] = updatedItem;
+            return newItems;
+        });
     };
 
     const searchMargProducts = (index, query) => {
@@ -734,17 +764,7 @@ const AdminPrescriptions = () => {
                                                             {item.batches && item.batches.length > 0 ? (
                                                                 <select 
                                                                     value={item.margBatch || ''} 
-                                                                    onChange={(e) => {
-                                                                        const b = item.batches.find(x => x.Batch === e.target.value);
-                                                                        handleItemChange(index, 'margBatch', e.target.value);
-                                                                        if (b && b.Expiry) handleItemChange(index, 'margExpiry', formatMargExpiry(b.Expiry));
-                                                                        if (b && (b.MRP || b.RateA)) {
-                                                                            const pSize = parsePackSize(item.margPackName, item.margPack);
-                                                                            const unitMrp = Number(b.MRP || b.RateA);
-                                                                            handleItemChange(index, 'mrpPerStrip', calcStripMrp(unitMrp, pSize));
-                                                                        }
-                                                                        if (b && b.Discount !== undefined) handleItemChange(index, 'discountPercent', b.Discount);
-                                                                    }} 
+                                                                    onChange={(e) => handleBatchSelect(index, e.target.value)} 
                                                                     disabled={isReadOnly}
                                                                     className="marg-cell-input"
                                                                 >
