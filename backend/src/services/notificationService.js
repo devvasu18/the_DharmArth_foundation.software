@@ -203,6 +203,7 @@ class NotificationService {
             message: msg,
             referenceId: prescription._id,
             onModel: 'Prescription',
+            io
         });
     }
 

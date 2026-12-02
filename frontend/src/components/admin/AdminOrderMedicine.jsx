@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import toast from 'react-hot-toast';
+import { calcStripMrp } from '../../utils/margPricing';
 import './AdminOrderMedicine.css';
 import '../admin/AdminPrescriptions.css'; // Leverage existing premium styles for the editor list
 
@@ -399,7 +400,7 @@ const AdminOrderMedicine = () => {
         const packNameStr = product.packName || (product.Pack > 1 ? `1*${product.Pack} T` : String(product.Pack || '1'));
         const packSize = parsePackSize(packNameStr, product.Pack);
         const rawUnitMrp = Number(firstBatch?.MRP || product.mrp || product.rateA || 0);
-        const mrpVal = packSize > 1 ? Number((rawUnitMrp * packSize).toFixed(2)) : rawUnitMrp;
+        const mrpVal = calcStripMrp(rawUnitMrp, packSize);
         const disVal = Number(firstBatch?.Discount ?? product.discount ?? 0);
         const sgstVal = Number(firstBatch?.SGST ?? product.sgst ?? 0);
         const cgstVal = Number(firstBatch?.CGST ?? product.cgst ?? 0);
@@ -1003,7 +1004,7 @@ const AdminOrderMedicine = () => {
                                                         if (b && (b.MRP || b.RateA)) {
                                                             const pSize = parsePackSize(item.margPackName, item.margPack);
                                                             const unitMrp = Number(b.MRP || b.RateA);
-                                                            handleItemChange(index, 'mrpPerStrip', pSize > 1 ? Number((unitMrp * pSize).toFixed(2)) : unitMrp);
+                                                            handleItemChange(index, 'mrpPerStrip', calcStripMrp(unitMrp, pSize));
                                                         }
                                                         if (b && b.Discount !== undefined) handleItemChange(index, 'discountPercent', b.Discount);
                                                     }} 
