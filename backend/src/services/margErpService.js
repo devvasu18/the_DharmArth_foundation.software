@@ -141,9 +141,19 @@ class MargErpService {
         return alternative ? alternative.name : "No alternative in stock";
     }
 
+    static getUnitQuantity(item) {
+        const packSize = Number(item?.margPack) || 1;
+        const strips = Number(item?.strips) || 0;
+        const looseTabs = Number(item?.looseTabs) || 0;
+        if (packSize > 1 && (strips > 0 || looseTabs > 0)) {
+            return Number((strips + looseTabs / packSize).toFixed(2));
+        }
+        return Number(item?.quantity) || 1;
+    }
+
     static async deductStockForItems(items = []) {
         for (const item of items) {
-            const qty = Number(item.quantity) || 0;
+            const qty = this.getUnitQuantity(item);
             if (qty <= 0 || !item.margPID) continue;
 
             const pidStr = String(item.margPID).trim();
@@ -167,7 +177,9 @@ class MargErpService {
      */
     static async deductMongoStockAndPushToMarg(order) {
         const payStatus = order?.paymentDetails?.status;
-        if (!order || (payStatus !== 'Completed' && payStatus !== 'Partially Paid')) {
+        const payMethod = order?.paymentDetails?.method;
+        const isPartnerCod = payMethod === 'PARTNER_COD';
+        if (!order || (payStatus !== 'Completed' && payStatus !== 'Partially Paid' && !isPartnerCod)) {
             return null;
         }
 
@@ -182,14 +194,15 @@ class MargErpService {
             await this.deductStockForItems(inStockItems);
         }
 
-        if (order.margOrderDetails?.margStatus !== 'Pushed') {
+        // Only push to MARG ERP once 100% payment is completed (or confirmed Partner COD)
+        if ((payStatus === 'Completed' || isPartnerCod) && order.margOrderDetails?.margStatus !== 'Pushed') {
             return this.pushOrderToMarg(order);
         }
         return null;
     }
 
     /**
-     * Push confirmed sales order to MARG ERP via InsertOrderDetailB2C
+     * Push confirmed sales order to MARG ERP via InsertOrderDetail
      * @param {Object} order - Populated MongoDB Order document
      * @returns {Promise<Object>} - MARG response with OrderNo
      */
@@ -198,31 +211,35 @@ class MargErpService {
             console.warn('[MARG ERP] Skipping order push: No items in order');
             return null;
         }
+        if (order.margOrderDetails?.margStatus === 'Pushed') {
+            return null;
+        }
 
         const companyCode = process.env.MARG_COMPANY_CODE || 'TESTCOMPANY';
         const margId = process.env.MARG_ID || '230965';
-        const orderUrl = process.env.MARG_ORDER_URL || 'https://corporate.margerp.com/api/eOnlineData/InsertOrderDetailB2C';
+        const orderUrl = process.env.MARG_ORDER_URL || 'https://corporate.margerp.com/api/eOnlineData/InsertOrderDetail';
 
         try {
-            // Construct comma-separated ProductCodes and Quantities
+            // Construct comma-separated ProductCodes and Quantities (Unit 2nd strip/pack equivalents)
             const productCodes = [];
             const quantities = [];
 
             for (const item of order.items) {
-                // If item has a MARG Code or PID, use it, else use 0
                 const code = item.margPID || item.code || '0';
                 productCodes.push(code);
-                quantities.push(item.quantity || 1);
+                quantities.push(this.getUnitQuantity(item));
             }
 
             const shipping = order.shippingAddress || {};
-            const customerName = shipping.name || (order.user && order.user.name) || 'Valued Patient';
+            const customerName = shipping.name || order.recipientDetails?.patientName || (order.user && order.user.name) || 'Valued Patient';
             const customerMobile = shipping.phone || (order.user && order.user.mobile) || '9999999999';
+            const payMethod = order.paymentDetails?.method || order.paymentMethod || 'Online';
+            const uniqueOrderId = String(order._id || Date.now()).slice(-8);
+            const uniqueOrderNo = String(Date.now()).slice(-7);
 
             const payload = {
-                OrderID: '',
-                OrderNo: '',
-                Partycode: process.env.MARG_DEFAULT_PARTY_CODE || 'HAQ   ',
+                OrderID: uniqueOrderId,
+                OrderNo: uniqueOrderNo,
                 CustomerID: String(order.user?.margCustomerId || process.env.MARG_DEFAULT_CUSTOMER_ID || '1237178'),
                 MargID: String(margId),
                 Type: 'S',
@@ -246,19 +263,17 @@ class MargErpService {
                 shipAdd1: shipping.street ? shipping.street.substring(0, 35) : '',
                 shipAdd2: shipping.city ? shipping.city.substring(0, 35) : '',
                 shipAdd3: shipping.zip ? shipping.zip.substring(0, 35) : '',
-                paymentmode: order.paymentMethod === 'PARTNER_COD' ? '2' : '1',
+                paymentmode: payMethod === 'PARTNER_COD' ? '2' : '1',
                 paymentmodeAmount: String(order.totalAmount || 0),
-                payment_remarks: order.paymentMethod || 'Online',
+                payment_remarks: payMethod,
                 order_remarks: `The Dharmarth Foundation Medicine Order #${order._id.toString().slice(-6).toUpperCase()}`,
                 CustName: customerName,
                 CustMobile: customerMobile,
-                DoctorName: order.prescription?.doctorName || 'The Dharmarth Medical Clinic',
-                DoctorMobile: '',
                 CompanyCode: companyCode,
                 OrderFrom: companyCode
             };
 
-            console.log(`[MARG ERP] Pushing B2C Order #${order._id} to MARG (${orderUrl})...`);
+            console.log(`[MARG ERP] Pushing Order #${order._id} to MARG (${orderUrl})...`);
 
             const response = await axios.post(orderUrl, payload, {
                 timeout: 30000,
@@ -270,15 +285,16 @@ class MargErpService {
             const decrypted = MargDecryption.decrypt(rawData, process.env.MARG_DECRYPTION_KEY) || rawData;
             const data = Array.isArray(decrypted?.Details)
                 ? (decrypted.Details[0] || decrypted)
-                : (Array.isArray(decrypted) ? (decrypted[0] || decrypted) : decrypted);
-            console.log('[MARG ERP] B2C Order Response (decrypted):', data);
+                : (decrypted?.Details || (Array.isArray(decrypted) ? (decrypted[0] || decrypted) : decrypted));
+            console.log('[MARG ERP] Order Response (decrypted):', data);
 
-            const margOrderNoVal = data?.OrderNo || data?.['OrderNo.'];
+            const margOrderNoVal = data?.OrderDetails?.[0]?.OrderNo || data?.OrderNo || data?.['OrderNo.'];
+            const statusStr = String(data?.Status || data?.status || '').toLowerCase();
             const isSuccess = Boolean(
                 data && (
-                    data.Status === 'Success' ||
-                    data.Status === '1' ||
-                    data.status === 'Success' ||
+                    statusStr === 'success' ||
+                    statusStr === 'sucess' ||
+                    statusStr === '1' ||
                     margOrderNoVal
                 )
             );

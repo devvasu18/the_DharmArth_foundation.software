@@ -93,6 +93,7 @@ export default function TabLayout() {
   const menuItems = [
     { label: t('navbar.leaderboard') || 'Leaderboard', icon: 'trophy-outline', route: '/leaderboard', public: true },
     { label: t('navbar.myProfile'), icon: 'person-outline', route: '/profile' },
+    { label: locale === 'hi' ? 'ऑर्डर इतिहास' : 'Order History', icon: 'receipt-outline', route: '/order-history', public: true },
     { label: t('navbar.mySubscriptions'), icon: 'card-outline', route: '/my-subscriptions' },
     { label: t('navbar.myNetwork'), icon: 'git-network-outline', route: '/my-network' },
     { label: t('navbar.myReferrals'), icon: 'people-outline', route: '/my-referrals' },

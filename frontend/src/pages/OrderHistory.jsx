@@ -115,13 +115,32 @@ const OrderHistory = () => {
         <div className="order-medicine-container">
             <Navbar />
             <div className="order-medicine-main order-history-main">
-                <div className="page-header history-header">
+                <div className="page-header history-header" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px' }}>
+                    <button
+                        type="button"
+                        onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/order-medicine'))}
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 14px',
+                            borderRadius: '10px',
+                            border: '1px solid #cbd5e1',
+                            background: '#ffffff',
+                            color: '#1e293b',
+                            fontWeight: '700',
+                            fontSize: '13px',
+                            cursor: 'pointer',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+                        }}
+                    >
+                        <ArrowLeft size={16} />
+                        <span>{t('common.back', { defaultValue: 'Back' })}</span>
+                    </button>
                     <div className="header-text">
-
                         <h1>{t('orderHistory.title')}</h1>
                         <p>{t('orderHistory.subtitle')}</p>
                     </div>
-
                 </div>
 
                 <div className="history-box glass-card history-page-card">

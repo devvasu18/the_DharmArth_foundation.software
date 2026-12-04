@@ -26,7 +26,11 @@ const validate = (req, res, next) => {
     next();
 };
 
-router.post('/', optionalProtect, upload.single('prescription'), uploadPrescription);
+const uploadPrescriptionFiles = typeof upload.array === 'function'
+    ? upload.array('prescription', 3)
+    : upload.single('prescription');
+
+router.post('/', optionalProtect, uploadPrescriptionFiles, uploadPrescription);
 router.post('/:id/re-submit', optionalProtect, reSubmitPrescription);
 router.get('/my', protect, getMyPrescriptions);
 router.get('/', protect, checkPermission('Prescription Management', 'view'), getAllPrescriptions);

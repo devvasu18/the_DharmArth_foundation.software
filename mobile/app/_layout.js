@@ -57,8 +57,8 @@ function RootLayoutNav() {
         }
 
         const inAuthGroup = segments[0] === '(auth)';
-        const publicRoutes = ['index', 'donate', 'events', 'contact', 'body-tests', 'doctors', 'leaderboard', 'share-app'];
-        const isPublicRoute = segments.length <= 1 || (segments[0] === '(tabs)' && publicRoutes.includes(segments[1])) || segments[0] === 'event' || segments[0] === 'contact' || segments[0] === 'body-tests' || segments[0] === 'doctors' || segments[0] === 'leaderboard' || segments[0] === 'share-app' || segments[0] === 'p' || segments[0] === 'v';
+        const publicRoutes = ['index', 'donate', 'events', 'contact', 'body-tests', 'doctors', 'leaderboard', 'share-app', 'order-medicine', 'order-history'];
+        const isPublicRoute = segments.length <= 1 || (segments[0] === '(tabs)' && publicRoutes.includes(segments[1])) || segments[0] === 'event' || segments[0] === 'contact' || segments[0] === 'body-tests' || segments[0] === 'doctors' || segments[0] === 'leaderboard' || segments[0] === 'share-app' || segments[0] === 'order-medicine' || segments[0] === 'order-history' || segments[0] === 'checkout' || segments[0] === 'track' || segments[0] === 'p' || segments[0] === 'v';
 
         if (!user && !inAuthGroup && !isPublicRoute && !inOnboarding) {
           router.replace('/login');
@@ -155,6 +155,30 @@ function RootLayoutNav() {
         />
         <Stack.Screen 
           name="share-app" 
+          options={{ 
+            headerShown: false
+          }} 
+        />
+        <Stack.Screen 
+          name="order-medicine" 
+          options={{ 
+            headerShown: false
+          }} 
+        />
+        <Stack.Screen 
+          name="order-history" 
+          options={{ 
+            headerShown: false
+          }} 
+        />
+        <Stack.Screen 
+          name="checkout/[id]" 
+          options={{ 
+            headerShown: false
+          }} 
+        />
+        <Stack.Screen 
+          name="track/[orderId]" 
           options={{ 
             headerShown: false
           }} 

@@ -12,6 +12,9 @@ const prescriptionSchema = new mongoose.Schema({
         type: String,
         required: false // Cloudinary URL (Optional for admin orders)
     },
+    images: [{
+        type: String
+    }],
     status: {
         type: String,
         enum: ['Pending', 'Under Review', 'Doctor Approval Pending', 'Verified', 'Rejected', 'Ordered'],

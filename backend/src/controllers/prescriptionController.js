@@ -11,22 +11,28 @@ const { upsertUserSavedAddress, deduplicateAddresses } = require('../utils/addre
 // @access  Private
 exports.uploadPrescription = async (req, res) => {
     try {
-        let imagePath = req.file ? req.file.path : null;
+        const uploadedFiles = Array.isArray(req.files) && req.files.length > 0
+            ? req.files
+            : (req.file ? [req.file] : []);
+        let imagePaths = uploadedFiles.slice(0, 3).map(f => f.path).filter(Boolean);
         let verifiedItemsToCarry = [];
 
-        if (!imagePath && req.body.reusedPrescriptionId) {
+        if (imagePaths.length === 0 && req.body.reusedPrescriptionId) {
             const pastRx = await Prescription.findById(req.body.reusedPrescriptionId);
-            if (pastRx && pastRx.image) {
-                imagePath = pastRx.image;
+            if (pastRx) {
+                imagePaths = Array.isArray(pastRx.images) && pastRx.images.length > 0
+                    ? pastRx.images.slice(0, 3)
+                    : (pastRx.image ? [pastRx.image] : []);
                 if (pastRx.verifiedItems && pastRx.verifiedItems.length > 0) {
                     verifiedItemsToCarry = pastRx.verifiedItems;
                 }
             }
         }
 
-        if (!imagePath) {
+        if (imagePaths.length === 0) {
             return res.status(400).json({ message: 'Please upload a prescription image' });
         }
+        const imagePath = imagePaths[0];
 
         let userId = req.user ? req.user._id : null;
         let guestInfo = {};
@@ -88,6 +94,7 @@ exports.uploadPrescription = async (req, res) => {
         const prescription = await Prescription.create({
             user: userId,
             image: imagePath,
+            images: imagePaths,
             status: 'Pending',
             notes: req.body.notes,
             courseDays: (req.body.courseDays && Number(req.body.courseDays) > 0) ? Number(req.body.courseDays) : 15,

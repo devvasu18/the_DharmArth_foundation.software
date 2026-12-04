@@ -548,16 +548,18 @@ const AdminPrescriptions = () => {
                             </div>
 
                             <div className={`master-grid ${selected.image ? 'has-image' : 'no-image'}`}>
-                                {/* Left: Sticky/Scrollable Prescription Image */}
-                                {selected.image && (
-                                    <div className="image-view-pane">
-                                        <div className="img-wrapper" onClick={() => setImageModalSrc(selected.image)}>
-                                            <img src={selected.image} alt="Full Prescription" />
-                                            <div className="zoom-overlay">
-                                                <Search size={24} />
-                                                <span>Click to Zoom</span>
+                                {/* Left: Sticky/Scrollable Prescription Image(s) */}
+                                {(selected.images?.length > 0 || selected.image) && (
+                                    <div className="image-view-pane" style={{ flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+                                        {(selected.images?.length > 0 ? selected.images : [selected.image]).map((imgUrl, imgIdx) => (
+                                            <div key={imgIdx} className="img-wrapper" onClick={() => setImageModalSrc(imgUrl)}>
+                                                <img src={imgUrl} alt={`Prescription ${imgIdx + 1}`} />
+                                                <div className="zoom-overlay">
+                                                    <Search size={24} />
+                                                    <span>Click to Zoom</span>
+                                                </div>
                                             </div>
-                                        </div>
+                                        ))}
                                     </div>
                                 )}
 

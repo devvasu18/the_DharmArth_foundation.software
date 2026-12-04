@@ -259,23 +259,10 @@ const LandingScreen = () => {
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.quickLinkBtn, { backgroundColor: '#47b7d3ff', position: 'relative' }]}
-              activeOpacity={1}
+              style={[styles.quickLinkBtn, { backgroundColor: '#47b7d3ff' }]}
+              onPress={() => router.push('/order-medicine')}
             >
-              <View style={{
-                position: 'absolute',
-                top: 8,
-                left: 12,
-                backgroundColor: '#ef4444',
-                paddingHorizontal: 6,
-                paddingVertical: 2,
-                borderRadius: 4,
-              }}>
-                <Text style={{ color: 'white', fontSize: 9, fontWeight: '900' }}>
-                  {locale === 'hi' ? 'जल्द आ रहा है' : 'Coming Soon'}
-                </Text>
-              </View>
-              <Text style={[styles.quickLinkText, { paddingTop: 10 }]}>
+              <Text style={styles.quickLinkText}>
                 {locale === 'hi' ? 'ऑनलाइन\nदवा ऑर्डर करें' : 'Order Online\nMedicine'}
               </Text>
               <CapsuleSvg size={42} />

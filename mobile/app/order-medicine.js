@@ -1,0 +1,1082 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  TextInput,
+  Image,
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Linking,
+  RefreshControl,
+  Platform,
+  KeyboardAvoidingView
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import RazorpayCheckout from 'react-native-razorpay';
+import api, { API_BASE_URL } from '../src/services/api';
+import { useAuth } from '../src/context/AuthContext';
+import { useTranslation } from '../src/context/LanguageContext';
+import OrderHistoryView from '../src/components/OrderHistoryView';
+
+export default function OrderMedicineScreen() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const { locale } = useTranslation();
+  const isHindi = locale === 'hi';
+
+  const [activeTab, setActiveTab] = useState('new'); // 'new' | 'history'
+  const [step, setStep] = useState(1); // 1: Address, 2: Prescription, 3: Preference, 4: Notes & FAQs
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [pharmacyConfig, setPharmacyConfig] = useState(null);
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [shipping, setShipping] = useState({
+    street: '',
+    city: '',
+    villageName: '',
+    state: 'Rajasthan',
+    zip: '',
+    phone: '',
+    deliveryMode: 'Bus / Partner Shop Pickup'
+  });
+
+  // Step 2: Prescription Images (max 3) or Past Prescription
+  const [pickedImages, setPickedImages] = useState([]); // [{ uri, name, type }]
+  const [selectedPastRx, setSelectedPastRx] = useState(null);
+
+  // Step 3: Preference & Course
+  const [needAllMedicines, setNeedAllMedicines] = useState(true);
+  const [courseDays, setCourseDays] = useState('15');
+
+  // Step 4: Notes, FAQs & Guest
+  const [notes, setNotes] = useState('');
+  const [faqAnswers, setFaqAnswers] = useState({});
+  const [guestName, setGuestName] = useState('');
+  const [guestMobile, setGuestMobile] = useState('');
+
+  // History & Checkout
+  const [prescriptions, setPrescriptions] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [postUploadVisible, setPostUploadVisible] = useState(false);
+  const [checkoutRx, setCheckoutRx] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState('Online');
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [paymentSuccessInfo, setPaymentSuccessInfo] = useState(null);
+  const [payingOrderId, setPayingOrderId] = useState(null);
+
+  const loadInitialData = useCallback(async () => {
+    try {
+      const cfgRes = await api.get('/settings/pharmacy/public');
+      setPharmacyConfig(cfgRes.data);
+    } catch (e) {
+      console.error('Failed to fetch pharmacy config:', e.message);
+    }
+
+    try {
+      const storedGuest = await AsyncStorage.getItem('guestMobile');
+      if (storedGuest && !guestMobile) setGuestMobile(storedGuest);
+
+      const storedAddr = await AsyncStorage.getItem('savedAddresses');
+      if (storedAddr) {
+        const parsed = JSON.parse(storedAddr);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSavedAddresses(parsed);
+          setShipping(prev => (prev.zip ? prev : { ...prev, ...parsed[0] }));
+        }
+      }
+
+      if (user) {
+        setShipping(prev => ({ ...prev, phone: prev.phone || user.mobile || '' }));
+        try {
+          const prof = await api.get('/users/profile');
+          if (Array.isArray(prof.data?.savedAddresses) && prof.data.savedAddresses.length > 0) {
+            setSavedAddresses(prof.data.savedAddresses);
+            setShipping(prev => (prev.zip ? prev : { ...prev, ...prof.data.savedAddresses[0] }));
+          }
+        } catch (_) { }
+      }
+    } catch (e) {
+      console.error('Failed to load local addresses:', e.message);
+    }
+  }, [user]);
+
+  const fetchHistory = useCallback(async () => {
+    try {
+      const gMobile = guestMobile || (await AsyncStorage.getItem('guestMobile')) || '';
+      if (!user && !gMobile) return;
+
+      const [rxRes, ordRes] = await Promise.all([
+        user ? api.get('/prescriptions/my') : api.get(`/prescriptions/guest-history/${gMobile}`),
+        user ? api.get('/orders/my') : api.get(`/orders/guest-history/${gMobile}`)
+      ]);
+      setPrescriptions(Array.isArray(rxRes.data) ? rxRes.data : []);
+      setOrders(Array.isArray(ordRes.data) ? ordRes.data : []);
+    } catch (e) {
+      console.error('Failed to fetch medicine history:', e.message);
+    }
+  }, [user, guestMobile]);
+
+  useEffect(() => {
+    loadInitialData();
+    fetchHistory();
+  }, [loadInitialData, fetchHistory]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([loadInitialData(), fetchHistory()]);
+    setRefreshing(false);
+  };
+
+  // 2-level PIN -> Villages helpers
+  const acceptedPins = String(pharmacyConfig?.acceptedPincodes || '')
+    .split(',')
+    .map(p => p.trim())
+    .filter(Boolean);
+
+  const matchedPinMapping = (pharmacyConfig?.pincodeVillages || []).find(
+    m => String(m.pincode || '').trim() === String(shipping.zip || '').trim()
+  );
+
+  const pinVillageOptions = matchedPinMapping
+    ? String(matchedPinMapping.villages || '').split(',').map(v => v.trim()).filter(Boolean)
+    : [];
+
+  const isPinServiceable = !shipping.zip.trim() || acceptedPins.length === 0 || acceptedPins.includes(shipping.zip.trim());
+
+  const getContactTiming = () => {
+    const hour = new Date().getHours();
+    if (hour >= 21 || hour < 8) {
+      return {
+        isNight: true,
+        text: isHindi
+          ? (pharmacyConfig?.nightTimeContactTextHi || pharmacyConfig?.nightTimeContactText || 'फाउंडेशन आपसे सुबह 8:30 बजे संपर्क करेगा')
+          : (pharmacyConfig?.nightTimeContactText || 'Foundation will contact you at 8:30 AM')
+      };
+    }
+    return {
+      isNight: false,
+      text: isHindi
+        ? (pharmacyConfig?.dayTimeContactTextHi || pharmacyConfig?.dayTimeContactText || 'फार्मासिस्ट आपसे 10-20 मिनट में संपर्क करेगा')
+        : (pharmacyConfig?.dayTimeContactText || 'Pharmacist will contact you in 10-20 minutes')
+    };
+  };
+
+  const pickImage = async (useCamera) => {
+    try {
+      const remaining = 3 - pickedImages.length;
+      if (remaining <= 0) {
+        Alert.alert(isHindi ? 'सीमा पूर्ण' : 'Limit Reached', isHindi ? 'अधिकतम 3 फोटो ही अपलोड किए जा सकते हैं।' : 'Maximum 3 prescription photos allowed.');
+        return;
+      }
+
+      if (useCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert(isHindi ? 'अनुमति आवश्यक' : 'Permission Required', isHindi ? 'कैमरा उपयोग करने की अनुमति दें।' : 'Please allow camera access.');
+          return;
+        }
+        const res = await ImagePicker.launchCameraAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          quality: 0.8
+        });
+        if (!res.canceled && res.assets?.[0]) {
+          const asset = res.assets[0];
+          setPickedImages(prev => [
+            ...prev,
+            {
+              uri: asset.uri,
+              name: asset.fileName || `prescription_${Date.now()}.jpg`,
+              type: asset.mimeType || 'image/jpeg'
+            }
+          ].slice(0, 3));
+          setSelectedPastRx(null);
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert(isHindi ? 'अनुमति आवश्यक' : 'Permission Required', isHindi ? 'गैलरी की अनुमति दें।' : 'Please allow gallery access.');
+          return;
+        }
+        const res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          allowsMultipleSelection: true,
+          selectionLimit: remaining,
+          quality: 0.8
+        });
+        if (!res.canceled && Array.isArray(res.assets) && res.assets.length > 0) {
+          const added = res.assets.slice(0, remaining).map((asset, i) => ({
+            uri: asset.uri,
+            name: asset.fileName || `prescription_${Date.now()}_${i}.jpg`,
+            type: asset.mimeType || 'image/jpeg'
+          }));
+          setPickedImages(prev => [...prev, ...added].slice(0, 3));
+          setSelectedPastRx(null);
+        }
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Could not select image.');
+    }
+  };
+
+  const handleNextFromStep1 = () => {
+    const zip = shipping.zip.trim();
+    if (!zip || zip.length !== 6) {
+      Alert.alert(isHindi ? 'अमान्य पिन कोड' : 'Invalid PIN Code', isHindi ? 'कृपया 6 अंकों का पिन कोड दर्ज करें।' : 'Please enter a valid 6-digit PIN code.');
+      return;
+    }
+    if (!isPinServiceable) {
+      Alert.alert(
+        isHindi ? 'सेवा उपलब्ध नहीं' : 'Area Not Serviceable',
+        pharmacyConfig?.unserviceableNotice || 'Service is not available in this PIN code yet.'
+      );
+      return;
+    }
+    if (pinVillageOptions.length > 0 && !shipping.villageName && !shipping.city) {
+      Alert.alert(isHindi ? 'गाँव / शहर चुनें' : 'Select Village / City', isHindi ? 'कृपया सूची से अपना गाँव या शहर चुनें।' : 'Please select your village or city.');
+      return;
+    }
+    if (!shipping.street.trim()) {
+      Alert.alert(isHindi ? 'पता आवश्यक है' : 'Address Required', isHindi ? 'कृपया गली / घर का पता लिखें।' : 'Please enter your street/house address.');
+      return;
+    }
+    const phone = (shipping.phone || user?.mobile || '').trim();
+    if (!/^\d{10}$/.test(phone)) {
+      Alert.alert(isHindi ? 'मोबाइल नंबर' : 'Mobile Required', isHindi ? 'कृपया 10 अंकों का मोबाइल नंबर दर्ज करें।' : 'Please enter a valid 10-digit delivery mobile number.');
+      return;
+    }
+    setStep(2);
+  };
+
+  const handleSubmitPrescription = async () => {
+    if (pickedImages.length === 0 && !selectedPastRx) {
+      Alert.alert(isHindi ? 'पर्ची अपलोड करें' : 'Prescription Required', isHindi ? 'कृपया डॉक्टर की पर्ची की फोटो अपलोड करें।' : 'Please upload a prescription photo.');
+      return;
+    }
+    if (!user && (!guestName.trim() || !/^\d{10}$/.test(guestMobile.trim()))) {
+      Alert.alert(isHindi ? 'जानकारी आवश्यक' : 'Details Required', isHindi ? 'कृपया अपना नाम और 10 अंकों का मोबाइल नंबर लिखें।' : 'Please enter your name and 10-digit mobile number.');
+      return;
+    }
+    if (pharmacyConfig?.faqs?.length > 0) {
+      const missing = pharmacyConfig.faqs.find(f => !faqAnswers[f.id]?.trim());
+      if (missing) {
+        Alert.alert(isHindi ? 'उत्तर आवश्यक' : 'Answer Required', isHindi ? (missing.question_hi || missing.question) : missing.question);
+        return;
+      }
+    }
+
+    setLoading(true);
+    try {
+      const formData = new FormData();
+      pickedImages.slice(0, 3).forEach((img) => {
+        formData.append('prescription', {
+          uri: Platform.OS === 'ios' ? img.uri.replace('file://', '') : img.uri,
+          name: img.name,
+          type: img.type
+        });
+      });
+      if (selectedPastRx) formData.append('reusedPrescriptionId', selectedPastRx._id);
+      if (notes.trim()) formData.append('notes', notes.trim());
+      formData.append('courseDays', String(Number(courseDays) > 0 ? Number(courseDays) : 15));
+      formData.append('needAllMedicines', needAllMedicines ? 'ALL' : 'PARTIAL');
+      formData.append('deliveryMode', shipping.deliveryMode || 'Bus / Partner Shop Pickup');
+
+      const ansArr = (pharmacyConfig?.faqs || [])
+        .filter(f => faqAnswers[f.id])
+        .map(f => ({ question: f.question, answer: faqAnswers[f.id] }));
+      if (ansArr.length > 0) formData.append('faqAnswers', JSON.stringify(ansArr));
+
+      const finalPhone = shipping.phone.trim() || user?.mobile || guestMobile.trim();
+      const finalShipping = {
+        ...shipping,
+        city: shipping.city || shipping.villageName,
+        phone: finalPhone
+      };
+      formData.append('shippingAddress', JSON.stringify(finalShipping));
+
+      if (!user) {
+        formData.append('guestName', guestName.trim());
+        formData.append('guestMobile', guestMobile.trim());
+        await AsyncStorage.setItem('guestMobile', guestMobile.trim());
+      } else {
+        api.post('/users/profile/addresses', finalShipping).catch(() => { });
+      }
+
+      await api.post('/prescriptions', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+
+      const updatedSaved = [finalShipping, ...savedAddresses.filter(a => a.street !== finalShipping.street)].slice(0, 5);
+      setSavedAddresses(updatedSaved);
+      await AsyncStorage.setItem('savedAddresses', JSON.stringify(updatedSaved));
+
+      setPickedImages([]);
+      setSelectedPastRx(null);
+      setNotes('');
+      setStep(1);
+      setPostUploadVisible(true);
+      fetchHistory();
+    } catch (e) {
+      Alert.alert('Upload Failed', e.response?.data?.message || 'Could not submit prescription.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Checkout Billing Helpers (aligned with backend: delivery deferred to 2nd payment for advance orders)
+  const calcRxTotals = (rx) => {
+    const items = rx?.verifiedItems || [];
+    const inStockSub = items
+      .filter(i => i.fulfillmentStatus !== 'Shortlisted' && (i.isAvailable !== false || Number(i.price) > 0))
+      .reduce((s, i) => s + (Number(i.price) || 0), 0);
+    const shortlistedTotal = items
+      .filter(i => i.fulfillmentStatus === 'Shortlisted' && Number(i.price) > 0)
+      .reduce((s, i) => s + (Number(i.price) || 0), 0);
+    const hasShortlisted = shortlistedTotal > 0 || items.some(i => i.fulfillmentStatus === 'Shortlisted');
+    const shortlistedAdv = Number((shortlistedTotal * 0.5).toFixed(2));
+    const sub = inStockSub + shortlistedAdv;
+    const pFee = sub > 0 ? sub * ((pharmacyConfig?.platformFeePercent || 0) / 100) : 0;
+
+    let dFee = 0;
+    if (sub > 0 && pharmacyConfig) {
+      if (pharmacyConfig.deliveryChargeType === 'flat') {
+        dFee = Number(pharmacyConfig.flatDeliveryCharge) || 0;
+      } else if (sub < (pharmacyConfig.percentDeliveryThreshold || 0)) {
+        dFee = sub * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
+      } else {
+        dFee = sub * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
+      }
+    }
+
+    const firstPaymentDelivery = hasShortlisted ? 0 : dFee;
+    const payableNow = Number((sub + pFee + firstPaymentDelivery).toFixed(2));
+    const remainingOnArrival = Number(Math.max(0, (shortlistedTotal - shortlistedAdv) + (hasShortlisted ? dFee : 0)).toFixed(2));
+    return { inStockSub, shortlistedTotal, shortlistedAdv, hasShortlisted, sub, pFee, dFee, payableNow, remainingOnArrival };
+  };
+
+  const isPartnerCodEligible = (addr) => {
+    if (pharmacyConfig?.allowPartnerCod !== true) return false;
+    const locs = String(pharmacyConfig?.partnerCodLocations || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (!locs.length) return false;
+    const pin = String(addr?.zip || '').trim().toLowerCase();
+    const vil = String(addr?.villageName || '').trim().toLowerCase();
+    const city = String(addr?.city || '').trim().toLowerCase();
+    return Boolean((pin && locs.includes(pin)) || (vil && locs.includes(vil)) || (city && locs.includes(city)));
+  };
+
+  const handleApproveProvision = async (rx) => {
+    setCheckoutLoading(true);
+    try {
+      await api.post(`/prescriptions/${rx._id}/approve-provision`);
+      await fetchHistory();
+      setCheckoutRx(prev => (prev ? { ...prev, userApproved: true } : null));
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to approve provision bill');
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
+
+  const handlePayPrescription = async (rx) => {
+    const totals = calcRxTotals(rx);
+    const addr = rx.pendingShippingAddress?.street ? rx.pendingShippingAddress : shipping;
+    setCheckoutLoading(true);
+    try {
+      if (paymentMethod === 'PARTNER_COD') {
+        await api.post(`/prescriptions/${rx._id}/approve`, {
+          shippingAddress: addr,
+          paymentMethod: 'PARTNER_COD'
+        });
+        setCheckoutRx(null);
+        setPaymentSuccessInfo({ amount: totals.payableNow, timing: getContactTiming() });
+        fetchHistory();
+        return;
+      }
+
+      const { data: rzpOrder } = await api.post('/payment/create-order', {
+        amount: totals.payableNow,
+        prescriptionId: rx._id,
+        type: 'prescription',
+        userId: user?._id || rx.user?._id,
+        email: user?.email || 'guest@dharmarth.org',
+        contact: addr?.phone || user?.mobile || guestMobile,
+        shippingAddress: addr
+      });
+
+      const options = {
+        key: process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_live_TlhzLU5ST8XRIt',
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency || 'INR',
+        name: 'The Dharmarth Medical Foundation',
+        description: `Medicine Order #${rx._id.slice(-6).toUpperCase()}`,
+        order_id: rzpOrder.order_id,
+        prefill: {
+          name: user?.name || rx.guestName || '',
+          contact: addr?.phone || user?.mobile || guestMobile || ''
+        },
+        theme: { color: '#00bfa5' }
+      };
+
+      const rzpRes = await RazorpayCheckout.open(options);
+      const { data: verifyRes } = await api.post('/payment/verify-payment', {
+        razorpay_order_id: rzpRes.razorpay_order_id || rzpOrder.order_id,
+        razorpay_payment_id: rzpRes.razorpay_payment_id,
+        razorpay_signature: rzpRes.razorpay_signature
+      });
+
+      if (verifyRes.success) {
+        setCheckoutRx(null);
+        setPaymentSuccessInfo({ amount: totals.payableNow, timing: getContactTiming() });
+        fetchHistory();
+      } else {
+        Alert.alert('Verification Failed', 'Could not verify payment.');
+      }
+    } catch (e) {
+      if (e?.code !== 2) {
+        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Payment cancelled or failed.');
+      }
+    } finally {
+      setCheckoutLoading(false);
+    }
+  };
+
+  const handlePayPendingBalance = async (order) => {
+    const balanceDue = Number(order?.advancePaymentDetails?.balanceDue) || 0;
+    if (!order || balanceDue <= 0) return;
+    setPayingOrderId(order._id);
+    try {
+      const { data: rzpOrder } = await api.post('/payment/create-order', {
+        amount: balanceDue,
+        orderId: order._id,
+        type: 'order_balance',
+        userId: order.user?._id || order.user,
+        email: user?.email || 'guest@dharmarth.org',
+        contact: order.shippingAddress?.phone || user?.mobile || guestMobile
+      });
+
+      const options = {
+        key: process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_live_TlhzLU5ST8XRIt',
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency || 'INR',
+        name: 'The Dharmarth Medical Foundation',
+        description: `Pending Balance for Order #${order._id.slice(-6).toUpperCase()}`,
+        order_id: rzpOrder.order_id,
+        prefill: {
+          name: user?.name || '',
+          contact: order.shippingAddress?.phone || user?.mobile || ''
+        },
+        theme: { color: '#d97706' }
+      };
+
+      const rzpRes = await RazorpayCheckout.open(options);
+      const { data: verifyRes } = await api.post('/payment/verify-payment', {
+        razorpay_order_id: rzpRes.razorpay_order_id || rzpOrder.order_id,
+        razorpay_payment_id: rzpRes.razorpay_payment_id,
+        razorpay_signature: rzpRes.razorpay_signature
+      });
+
+      if (verifyRes.success) {
+        Alert.alert(isHindi ? 'भुगतान सफल' : 'Payment Successful', isHindi ? 'शेष राशि का भुगतान पूरा हो गया है!' : 'Pending balance paid successfully!');
+        fetchHistory();
+      }
+    } catch (e) {
+      if (e?.code !== 2) {
+        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Payment cancelled or failed.');
+      }
+    } finally {
+      setPayingOrderId(null);
+    }
+  };
+
+  const handleSelectBalanceCod = async (order) => {
+    setPayingOrderId(order._id);
+    try {
+      await api.post(`/orders/public/${order._id}/balance-partner-cod`);
+      Alert.alert('Partner COD Selected', isHindi ? 'शेष राशि दुकान पर नकद जमा करें।' : 'Selected Partner COD for remaining balance.');
+      fetchHistory();
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to select Partner COD.');
+    } finally {
+      setPayingOrderId(null);
+    }
+  };
+
+  const pastVerifiedPrescriptions = prescriptions.filter(p => p.image && ['Verified', 'Ordered'].includes(p.status));
+
+  return (
+    <SafeAreaView style={styles.container}>
+      {/* Top Header */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <Ionicons name="arrow-back" size={24} color="#1e293b" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>{isHindi ? 'ऑनलाइन दवा ऑर्डर' : 'Order Medicine'}</Text>
+        <View style={{ width: 32 }} />
+      </View>
+
+      {/* Tabs */}
+      <View style={styles.tabRow}>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'new' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('new')}
+        >
+          <Text style={[styles.tabText, activeTab === 'new' && styles.tabTextActive]}>
+            {isHindi ? 'नया ऑर्डर' : 'New Order'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tabBtn, activeTab === 'history' && styles.tabBtnActive]}
+          onPress={() => { setActiveTab('history'); fetchHistory(); }}
+        >
+          <Text style={[styles.tabText, activeTab === 'history' && styles.tabTextActive]}>
+            {isHindi ? `मेरे ऑर्डर (${orders.length + prescriptions.length})` : `My Orders (${orders.length + prescriptions.length})`}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {paymentSuccessInfo && (
+        <View style={styles.successBanner}>
+          <Ionicons name="checkmark-circle" size={22} color="#16a34a" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.successBannerTitle}>
+              {isHindi ? `भुगतान सफल (₹${paymentSuccessInfo.amount.toFixed(2)})` : `Payment Successful (₹${paymentSuccessInfo.amount.toFixed(2)})`}
+            </Text>
+            <Text style={styles.successBannerSub}>{paymentSuccessInfo.timing.text}</Text>
+          </View>
+          <TouchableOpacity onPress={() => setPaymentSuccessInfo(null)}>
+            <Ionicons name="close" size={18} color="#166534" />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#00bfa5']} />}
+        >
+          {activeTab === 'new' ? (
+            <View style={styles.card}>
+              {/* Step Indicator */}
+              <View style={styles.stepBar}>
+                {[1, 2, 3, 4].map(s => (
+                  <View key={s} style={[styles.stepDot, step >= s && styles.stepDotActive]}>
+                    <Text style={[styles.stepDotText, step >= s && { color: '#fff' }]}>{s}</Text>
+                  </View>
+                ))}
+              </View>
+
+              {/* STEP 1: ADDRESS */}
+              {step === 1 && (
+                <View>
+                  <Text style={styles.stepTitle}>{isHindi ? '1. डिलीवरी का पता' : '1. Delivery Address'}</Text>
+
+                  {savedAddresses.length > 0 && (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                      {savedAddresses.map((addr, idx) => (
+                        <TouchableOpacity
+                          key={idx}
+                          style={styles.savedChip}
+                          onPress={() => setShipping(prev => ({ ...prev, ...addr }))}
+                        >
+                          <Ionicons name="location" size={14} color="#0284c7" />
+                          <Text style={styles.savedChipText}>{addr.villageName || addr.city} ({addr.zip})</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  )}
+
+                  <Text style={styles.label}>{isHindi ? 'पिन कोड (PIN Code) *' : 'PIN Code *'}</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    value={shipping.zip}
+                    onChangeText={(val) => setShipping(prev => ({ ...prev, zip: val.replace(/\D/g, ''), villageName: '', city: '' }))}
+                    placeholder="e.g. 331502"
+                  />
+
+                  {shipping.zip.length === 6 && !isPinServiceable && (
+                    <View style={styles.warnBox}>
+                      <Text style={styles.warnText}>
+                        {pharmacyConfig?.unserviceableNotice || 'Service is not available in this PIN code yet.'}
+                      </Text>
+                    </View>
+                  )}
+
+                  {pinVillageOptions.length > 0 && (
+                    <View style={{ marginBottom: 12 }}>
+                      <Text style={styles.label}>{isHindi ? 'गाँव / शहर चुनें *' : 'Select Village / City *'}</Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        {pinVillageOptions.map((vil) => {
+                          const active = shipping.villageName === vil || shipping.city === vil;
+                          return (
+                            <TouchableOpacity
+                              key={vil}
+                              style={[styles.choiceChip, active && styles.choiceChipActive]}
+                              onPress={() => setShipping(prev => ({ ...prev, villageName: vil, city: vil }))}
+                            >
+                              <Text style={[styles.choiceChipText, active && { color: '#fff' }]}>{vil}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
+
+                  <Text style={styles.label}>{isHindi ? 'पूरा पता (गली / मोहल्ला / मकान नं.) *' : 'Street / House Address *'}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={shipping.street}
+                    onChangeText={(val) => setShipping(prev => ({ ...prev, street: val }))}
+                    placeholder={isHindi ? 'जैसे: नया बाजार, सुजानगढ़ रोड' : 'Street, Landmark...'}
+                  />
+
+                  <Text style={styles.label}>{isHindi ? 'डिलीवरी मोबाइल नंबर *' : 'Delivery Mobile Number *'}</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="phone-pad"
+                    maxLength={10}
+                    value={shipping.phone}
+                    onChangeText={(val) => setShipping(prev => ({ ...prev, phone: val.replace(/\D/g, '') }))}
+                    placeholder="10-digit mobile"
+                  />
+
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handleNextFromStep1}>
+                    <Text style={styles.primaryBtnText}>{isHindi ? 'आगे बढ़ें' : 'Next'}</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* STEP 2: UPLOAD PRESCRIPTION */}
+              {step === 2 && (
+                <View>
+                  <Text style={styles.stepTitle}>
+                    {isHindi ? `2. डॉक्टर की पर्ची अपलोड करें (${pickedImages.length}/3)` : `2. Upload Prescription (${pickedImages.length}/3)`}
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+                    <TouchableOpacity style={[styles.uploadBtn, { flex: 1 }]} onPress={() => pickImage(true)}>
+                      <Ionicons name="camera" size={22} color="#0284c7" />
+                      <Text style={styles.uploadBtnText}>{isHindi ? 'कैमरा' : 'Camera'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.uploadBtn, { flex: 1 }]} onPress={() => pickImage(false)}>
+                      <Ionicons name="images" size={22} color="#0284c7" />
+                      <Text style={styles.uploadBtnText}>{isHindi ? 'गैलरी' : 'Gallery'}</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {(pickedImages.length > 0 || selectedPastRx) && (
+                    <View style={{ marginBottom: 14 }}>
+                      {pickedImages.length > 0 ? (
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                          {pickedImages.map((img, idx) => (
+                            <View key={idx} style={{ position: 'relative', marginRight: 10 }}>
+                              <Image
+                                source={{ uri: img.uri }}
+                                style={{ width: 120, height: 150, borderRadius: 12, backgroundColor: '#f1f5f9' }}
+                                resizeMode="cover"
+                              />
+                              <TouchableOpacity
+                                onPress={() => setPickedImages(prev => prev.filter((_, i) => i !== idx))}
+                                style={{
+                                  position: 'absolute',
+                                  top: 6,
+                                  right: 6,
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: 12,
+                                  backgroundColor: 'rgba(239,68,68,0.92)',
+                                  alignItems: 'center',
+                                  justifyContent: 'center'
+                                }}
+                              >
+                                <Ionicons name="close" size={15} color="#fff" />
+                              </TouchableOpacity>
+                            </View>
+                          ))}
+                        </ScrollView>
+                      ) : (
+                        <View style={{ alignItems: 'center' }}>
+                          <Image
+                            source={{ uri: selectedPastRx.image }}
+                            style={{ width: '100%', height: 220, borderRadius: 12, backgroundColor: '#f1f5f9' }}
+                            resizeMode="contain"
+                          />
+                          <TouchableOpacity style={{ marginTop: 8 }} onPress={() => setSelectedPastRx(null)}>
+                            <Text style={{ color: '#dc2626', fontWeight: '700' }}>{isHindi ? 'हटाएँ / बदलें' : 'Remove / Change'}</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {pastVerifiedPrescriptions.length > 0 && pickedImages.length === 0 && (
+                    <View style={{ marginBottom: 14 }}>
+                      <Text style={styles.label}>{isHindi ? 'या पुरानी पर्ची चुनें:' : 'Or Reuse Past Prescription:'}</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                        {pastVerifiedPrescriptions.map((p) => (
+                          <TouchableOpacity
+                            key={p._id}
+                            onPress={() => { setSelectedPastRx(p); setPickedImages([]); }}
+                            style={[styles.pastRxThumb, selectedPastRx?._id === p._id && { borderColor: '#2563eb', borderWidth: 2 }]}
+                          >
+                            <Image source={{ uri: p.image }} style={{ width: 64, height: 64, borderRadius: 8 }} />
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                    </View>
+                  )}
+
+                  <View style={styles.rowBtns}>
+                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(1)}>
+                      <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { flex: 1 }]}
+                      onPress={() => {
+                        if (pickedImages.length === 0 && !selectedPastRx) {
+                          Alert.alert(isHindi ? 'पर्ची चुनें' : 'Required', isHindi ? 'कृपया पर्ची की फोटो अपलोड करें।' : 'Please upload a prescription image.');
+                          return;
+                        }
+                        setStep(3);
+                      }}
+                    >
+                      <Text style={styles.primaryBtnText}>{isHindi ? 'आगे बढ़ें' : 'Next'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* STEP 3: HA / NA + COURSE DAYS */}
+              {step === 3 && (
+                <View>
+                  <Text style={styles.stepTitle}>{isHindi ? '3. दवाई की जानकारी' : '3. Medicine Preference'}</Text>
+                  <Text style={styles.label}>{isHindi ? 'पर्ची की सारी दवाई चाहिए ?' : 'Do you need all medicines from the prescription?'}</Text>
+                  <View style={{ flexDirection: 'row', gap: 12, marginBottom: 18 }}>
+                    <TouchableOpacity
+                      style={[styles.haNaBtn, needAllMedicines && styles.haNaBtnActive]}
+                      onPress={() => setNeedAllMedicines(true)}
+                    >
+                      <Text style={[styles.haNaText, needAllMedicines && { color: '#1d4ed8' }]}>
+                        {isHindi ? 'हाँ' : 'Yes'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.haNaBtn, !needAllMedicines && styles.haNaBtnActive]}
+                      onPress={() => setNeedAllMedicines(false)}
+                    >
+                      <Text style={[styles.haNaText, !needAllMedicines && { color: '#1d4ed8' }]}>
+                        {isHindi ? 'ना' : 'No'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.label}>{isHindi ? 'कितने दिन की दवाई चाहिए?' : 'Course Duration (Days)'}</Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                    {['7', '15', '30'].map((d) => (
+                      <TouchableOpacity
+                        key={d}
+                        style={[styles.choiceChip, courseDays === d && styles.choiceChipActive]}
+                        onPress={() => setCourseDays(d)}
+                      >
+                        <Text style={[styles.choiceChipText, courseDays === d && { color: '#fff' }]}>
+                          {d} {isHindi ? 'दिन' : 'Days'}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="number-pad"
+                    maxLength={3}
+                    value={courseDays}
+                    onChangeText={(val) => setCourseDays(val.replace(/\D/g, ''))}
+                    placeholder={isHindi ? 'या दिन लिखें (जैसे: 10, 45)' : 'Or enter custom days (e.g. 10, 45)'}
+                  />
+
+                  <View style={styles.rowBtns}>
+                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(2)}>
+                      <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.primaryBtn, { flex: 1 }]} onPress={() => setStep(4)}>
+                      <Text style={styles.primaryBtnText}>{isHindi ? 'आगे बढ़ें' : 'Next'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* STEP 4: NOTES, FAQS & SUBMIT */}
+              {step === 4 && (
+                <View>
+                  <Text style={styles.stepTitle}>{isHindi ? '4. अंतिम पुष्टि' : '4. Final Details'}</Text>
+
+                  {!user && (
+                    <View style={{ marginBottom: 12 }}>
+                      <Text style={styles.label}>{isHindi ? 'मरीज / आपका नाम *' : 'Your Name *'}</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={guestName}
+                        onChangeText={setGuestName}
+                        placeholder={isHindi ? 'पूरा नाम' : 'Full Name'}
+                      />
+                      <Text style={styles.label}>{isHindi ? 'मोबाइल नंबर *' : 'Mobile Number *'}</Text>
+                      <TextInput
+                        style={styles.input}
+                        keyboardType="phone-pad"
+                        maxLength={10}
+                        value={guestMobile}
+                        onChangeText={(v) => setGuestMobile(v.replace(/\D/g, ''))}
+                        placeholder="10-digit mobile"
+                      />
+                    </View>
+                  )}
+
+                  <Text style={styles.label}>{isHindi ? 'विशेष नोट (वैकल्पिक)' : 'Notes / Specific Medicine Names (Optional)'}</Text>
+                  <TextInput
+                    style={[styles.input, { height: 80, textAlignVertical: 'top' }]}
+                    multiline
+                    value={notes}
+                    onChangeText={setNotes}
+                    placeholder={isHindi ? 'यदि केवल कुछ दवाइयाँ चाहिए तो यहाँ लिखें...' : 'Write any instructions or specific medicine names...'}
+                  />
+
+                  {(pharmacyConfig?.faqs || []).map((faq) => (
+                    <View key={faq.id} style={{ marginBottom: 10 }}>
+                      <Text style={styles.label}>{isHindi ? (faq.question_hi || faq.question) : faq.question} *</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={faqAnswers[faq.id] || ''}
+                        onChangeText={(val) => setFaqAnswers(prev => ({ ...prev, [faq.id]: val }))}
+                        placeholder={isHindi ? 'अपना उत्तर लिखें...' : 'Your answer...'}
+                      />
+                    </View>
+                  ))}
+
+                  <View style={styles.rowBtns}>
+                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(3)}>
+                      <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { flex: 1, backgroundColor: '#16a34a' }]}
+                      onPress={handleSubmitPrescription}
+                      disabled={loading}
+                    >
+                      {loading ? (
+                        <ActivityIndicator color="#fff" />
+                      ) : (
+                        <Text style={styles.primaryBtnText}>{isHindi ? 'पर्ची भेजें' : 'Submit Prescription'}</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+            </View>
+          ) : (
+            /* HISTORY & PENDING ORDERS */
+            <OrderHistoryView
+              prescriptions={prescriptions}
+              orders={orders}
+              pharmacyConfig={pharmacyConfig}
+              loading={false}
+              isHindi={isHindi}
+              onCheckoutRx={(rx) => { setCheckoutRx(rx); setPaymentMethod('Online'); }}
+              onPayPendingBalance={handlePayPendingBalance}
+              onSelectBalanceCod={handleSelectBalanceCod}
+              payingOrderId={payingOrderId}
+              onOrderMedicinePress={() => setActiveTab('new')}
+            />
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* Post Upload Modal */}
+      <Modal visible={postUploadVisible} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Ionicons name="checkmark-circle" size={54} color="#16a34a" style={{ alignSelf: 'center' }} />
+            <Text style={styles.modalTitle}>{isHindi ? 'पर्ची सफलतापूर्वक अपलोड हुई!' : 'Prescription Uploaded!'}</Text>
+            <Text style={styles.modalDesc}>
+              {isHindi
+                ? 'हमारे फार्मासिस्ट आपकी पर्ची की जांच कर रहे हैं। बिल तैयार होते ही आपको सूचना मिलेगी।'
+                : 'Our pharmacist is reviewing your prescription. You will be notified as soon as your bill is ready.'}
+            </Text>
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={() => { setPostUploadVisible(false); setActiveTab('history'); }}
+            >
+              <Text style={styles.primaryBtnText}>{isHindi ? 'ठीक है' : 'OK'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Checkout Modal for Verified Prescription */}
+      <Modal visible={Boolean(checkoutRx)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '85%' }]}>
+            {checkoutRx && (() => {
+              const totals = calcRxTotals(checkoutRx);
+              const addr = checkoutRx.pendingShippingAddress?.street ? checkoutRx.pendingShippingAddress : shipping;
+              const codOk = isPartnerCodEligible(addr);
+              return (
+                <ScrollView>
+                  <View style={styles.cardRow}>
+                    <Text style={styles.modalTitle}>{isHindi ? 'बिल विवरण' : 'Order Summary'}</Text>
+                    <TouchableOpacity onPress={() => setCheckoutRx(null)}>
+                      <Ionicons name="close" size={24} color="#64748b" />
+                    </TouchableOpacity>
+                  </View>
+                  {(checkoutRx.verifiedItems || []).map((it, idx) => (
+                    <View key={idx} style={styles.billItemRow}>
+                      <Text style={{ flex: 1, fontSize: 13, color: '#0f172a', fontWeight: '600' }}>
+                        {it.medicineName} {it.fulfillmentStatus === 'Shortlisted' ? '(50% Adv)' : ''}
+                      </Text>
+                      <Text style={{ fontSize: 13, fontWeight: '700' }}>₹{(Number(it.price) || 0).toFixed(2)}</Text>
+                    </View>
+                  ))}
+                  <View style={styles.divider} />
+                  {totals.hasShortlisted && (
+                    <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>
+                      {isHindi
+                        ? `आगमन पर शेष (डिलीवरी सहित): ₹${totals.remainingOnArrival.toFixed(2)}`
+                        : `Remaining on Arrival (incl. Delivery): ₹${totals.remainingOnArrival.toFixed(2)}`}
+                    </Text>
+                  )}
+                  <Text style={{ fontSize: 12, color: '#475569' }}>
+                    Platform Fee: ₹{totals.pFee.toFixed(2)}  |  Delivery{totals.hasShortlisted ? ' (2nd Payment)' : ''}: ₹{totals.dFee.toFixed(2)}
+                  </Text>
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: '#0f172a', marginVertical: 10 }}>
+                    {isHindi ? `अभी भुगतान करें: ₹${totals.payableNow.toFixed(2)}` : `Pay Now: ₹${totals.payableNow.toFixed(2)}`}
+                  </Text>
+
+                  {checkoutRx.approvalRequired && !checkoutRx.userApproved ? (
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { backgroundColor: '#f59e0b' }]}
+                      onPress={() => handleApproveProvision(checkoutRx)}
+                      disabled={checkoutLoading}
+                    >
+                      <Text style={styles.primaryBtnText}>{isHindi ? 'प्रोविजन बिल स्वीकृत करें' : 'Approve Provision Bill'}</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <>
+                      {codOk ? (
+                        <View style={{ marginBottom: 12, gap: 8 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>
+                            {isHindi ? 'भुगतान विकल्प चुनें' : 'Payment Option'}
+                          </Text>
+                          <TouchableOpacity
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
+                            onPress={() => setPaymentMethod('Online')}
+                          >
+                            <Ionicons
+                              name={paymentMethod === 'Online' ? 'radio-button-on' : 'radio-button-off'}
+                              size={20}
+                              color={paymentMethod === 'Online' ? '#16a34a' : '#94a3b8'}
+                            />
+                            <Text style={{ fontSize: 14, fontWeight: '600', color: '#0f172a' }}>
+                              {isHindi ? 'ऑनलाइन भुगतान (UPI / कार्ड)' : 'Online Payment (UPI / Card)'}
+                            </Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
+                            onPress={() => setPaymentMethod('PARTNER_COD')}
+                          >
+                            <Ionicons
+                              name={paymentMethod === 'PARTNER_COD' ? 'radio-button-on' : 'radio-button-off'}
+                              size={20}
+                              color={paymentMethod === 'PARTNER_COD' ? '#16a34a' : '#94a3b8'}
+                            />
+                            <Text style={{ fontSize: 14, fontWeight: '600', color: '#0f172a' }}>
+                              {isHindi ? 'पार्टनर COD (दुकान पर नकद)' : 'Partner COD (Pay at Shop)'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <Text style={{ fontSize: 12, color: '#64748b', marginBottom: 10, fontWeight: '600' }}>
+                          {isHindi ? 'भुगतान माध्यम: ऑनलाइन (UPI / कार्ड)' : 'Payment Mode: Online (UPI / Card)'}
+                        </Text>
+                      )}
+                      <TouchableOpacity
+                        style={[styles.primaryBtn, { backgroundColor: '#16a34a' }]}
+                        onPress={() => handlePayPrescription(checkoutRx)}
+                        disabled={checkoutLoading}
+                      >
+                        {checkoutLoading ? (
+                          <ActivityIndicator color="#fff" />
+                        ) : (
+                          <Text style={styles.primaryBtnText}>
+                            {paymentMethod === 'PARTNER_COD' ? 'Confirm Partner COD' : `Pay ₹${totals.payableNow.toFixed(2)}`}
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </ScrollView>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#f8fafc' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  backBtn: { padding: 4 },
+  headerTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
+  tabRow: { flexDirection: 'row', padding: 12, gap: 10, backgroundColor: '#fff' },
+  tabBtn: { flex: 1, paddingVertical: 10, borderRadius: 10, backgroundColor: '#f1f5f9', alignItems: 'center' },
+  tabBtnActive: { backgroundColor: '#00bfa5' },
+  tabText: { fontWeight: '700', color: '#475569', fontSize: 13 },
+  tabTextActive: { color: '#fff' },
+  card: { backgroundColor: '#fff', borderRadius: 16, padding: 16, borderWidth: 1, borderColor: '#e2e8f0' },
+  stepBar: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 16 },
+  stepDot: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#e2e8f0', alignItems: 'center', justifyContent: 'center' },
+  stepDotActive: { backgroundColor: '#00bfa5' },
+  stepDotText: { fontSize: 12, fontWeight: '800', color: '#475569' },
+  stepTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginBottom: 12 },
+  label: { fontSize: 13, fontWeight: '700', color: '#334155', marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: '#0f172a', backgroundColor: '#fff', marginBottom: 12 },
+  savedChip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#e0f2fe', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, marginRight: 8 },
+  savedChipText: { fontSize: 12, fontWeight: '700', color: '#0369a1' },
+  choiceChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: '#cbd5e1', backgroundColor: '#fff' },
+  choiceChipActive: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+  choiceChipText: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  haNaBtn: { flex: 1, paddingVertical: 14, borderRadius: 12, borderWidth: 2, borderColor: '#e2e8f0', alignItems: 'center', backgroundColor: '#fff' },
+  haNaBtnActive: { borderColor: '#2563eb', backgroundColor: '#eff6ff' },
+  haNaText: { fontSize: 15, fontWeight: '800', color: '#1e293b' },
+  uploadBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: 12, borderWidth: 1.5, borderColor: '#0284c7', backgroundColor: '#f0f9ff' },
+  uploadBtnText: { fontWeight: '700', color: '#0284c7' },
+  pastRxThumb: { marginRight: 10, borderRadius: 10, padding: 2, borderWidth: 1, borderColor: '#cbd5e1' },
+  rowBtns: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  primaryBtn: { backgroundColor: '#00bfa5', paddingVertical: 13, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  primaryBtnText: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  secondaryBtn: { paddingVertical: 12, paddingHorizontal: 18, borderRadius: 12, borderWidth: 1.5, borderColor: '#cbd5e1', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
+  secondaryBtnText: { color: '#334155', fontWeight: '700', fontSize: 13 },
+  warnBox: { backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca', borderRadius: 10, padding: 10, marginBottom: 12 },
+  warnText: { color: '#b91c1c', fontSize: 12, fontWeight: '600' },
+  cardRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardTitle: { fontSize: 15, fontWeight: '800', color: '#0f172a' },
+  cardSub: { fontSize: 12, color: '#64748b', marginTop: 4 },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  pendingBox: { marginTop: 10, padding: 12, borderRadius: 12, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fcd34d' },
+  successBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: 12, marginBottom: 0, padding: 12, borderRadius: 12, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#86efac' },
+  successBannerTitle: { fontSize: 13, fontWeight: '800', color: '#166534' },
+  successBannerSub: { fontSize: 12, fontWeight: '600', color: '#15803d', marginTop: 2 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 20 },
+  modalCard: { backgroundColor: '#fff', borderRadius: 18, padding: 20 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', textAlign: 'center', marginTop: 8, marginBottom: 8 },
+  modalDesc: { fontSize: 13, color: '#475569', textAlign: 'center', marginBottom: 16, lineHeight: 19 },
+  billItemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
+  divider: { height: 1, backgroundColor: '#e2e8f0', marginVertical: 10 }
+});

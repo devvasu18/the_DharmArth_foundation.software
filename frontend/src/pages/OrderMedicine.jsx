@@ -121,8 +121,12 @@ const OrderMedicine = () => {
     const navigate = useNavigate();
     const { user } = useAuth();
     const { showAlert } = useConfirm();
-    const [file, setFile] = useState(null);
-    const [preview, setPreview] = useState(null);
+    const [files, setFiles] = useState([]);
+    const [previews, setPreviews] = useState([]);
+    const file = files[0] || null;
+    const preview = previews[0] || null;
+    const setFile = (f) => setFiles(f ? [f] : []);
+    const setPreview = (p) => setPreviews(p ? [p] : []);
     const [loading, setLoading] = useState(false);
     const [success, setSuccess] = useState(false);
     const [error, setError] = useState(null);
@@ -639,29 +643,45 @@ const OrderMedicine = () => {
 
     const [isDragOver, setIsDragOver] = useState(false);
 
-    const processFile = (selectedFile) => {
+    const processFiles = (selectedList) => {
         setShowUploadPickerModal(false);
-        if (!selectedFile) return;
-        if (!selectedFile.type.startsWith('image/')) {
-            toast.error(isHindi ? "केवल छवि फ़ाइलें (JPG, PNG) स्वीकार्य हैं" : "Only image files (JPG, PNG) are accepted");
+        const incoming = Array.from(selectedList || []);
+        if (incoming.length === 0) return;
+
+        const remainingSlots = 3 - files.length;
+        if (remainingSlots <= 0) {
+            toast.error(isHindi ? 'अधिकतम 3 फोटो ही अपलोड किए जा सकते हैं' : 'Maximum 3 photos allowed');
             return;
         }
-        if (selectedFile.size > 4 * 1024 * 1024) {
-            toast.error(t('pharmacy.maxSizeError'));
-            return;
+
+        const validFiles = [];
+        for (const f of incoming) {
+            if (!f.type.startsWith('image/')) {
+                toast.error(isHindi ? 'केवल छवि फ़ाइलें (JPG, PNG) स्वीकार्य हैं' : 'Only image files (JPG, PNG) are accepted');
+                continue;
+            }
+            if (f.size > 4 * 1024 * 1024) {
+                toast.error(t('pharmacy.maxSizeError'));
+                continue;
+            }
+            validFiles.push(f);
         }
-        setFile(selectedFile);
+
+        if (validFiles.length === 0) return;
+        if (validFiles.length > remainingSlots) {
+            toast.error(isHindi ? 'अधिकतम 3 फोटो ही अपलोड किए जा सकते हैं' : 'Maximum 3 photos allowed');
+        }
+        const toAdd = validFiles.slice(0, remainingSlots);
         setSelectedPastRx(null);
-        setPreview(URL.createObjectURL(selectedFile));
-        setShowUploadPickerModal(false);
+        setFiles(prev => [...prev, ...toAdd]);
+        setPreviews(prev => [...prev, ...toAdd.map(f => URL.createObjectURL(f))]);
         setError(null);
     };
 
     const handleFileChange = (e) => {
         setShowUploadPickerModal(false);
-        const selectedFile = e.target.files && e.target.files[0];
-        if (selectedFile) {
-            processFile(selectedFile);
+        if (e.target.files && e.target.files.length > 0) {
+            processFiles(e.target.files);
         }
     };
 
@@ -681,8 +701,8 @@ const OrderMedicine = () => {
         e.preventDefault();
         e.stopPropagation();
         setIsDragOver(false);
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-            processFile(e.dataTransfer.files[0]);
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            processFiles(e.dataTransfer.files);
         }
     };
 
@@ -742,8 +762,8 @@ const OrderMedicine = () => {
         }
 
         const formData = new FormData();
-        if (file) {
-            formData.append('prescription', file);
+        if (files.length > 0) {
+            files.slice(0, 3).forEach(f => formData.append('prescription', f));
         }
         if (notes) formData.append('notes', notes);
         formData.append('courseDays', (courseDays && Number(courseDays) > 0) ? Number(courseDays) : 15);
@@ -1973,56 +1993,56 @@ const OrderMedicine = () => {
                                                                     boxShadow: '0 2px 8px rgba(0,0,0,0.03)'
                                                                 }}
                                                             >
-                                                                {preview ? (
-                                                                    <div className="preview-container" style={{ position: 'relative' }}>
-                                                                        <img src={preview} alt="Doctor Prescription Receipt Preview for Free Medicine Delivery" />
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={(e) => {
-                                                                                e.stopPropagation();
-                                                                                setFile(null);
-                                                                                setPreview(null);
-                                                                                setSelectedPastRx(null);
-                                                                                const camInput = document.getElementById('presc-upload-camera');
-                                                                                if (camInput) camInput.value = '';
-                                                                                const galInput = document.getElementById('presc-upload-gallery');
-                                                                                if (galInput) galInput.value = '';
-                                                                                const fileInput = document.getElementById('presc-upload');
-                                                                                if (fileInput) fileInput.value = '';
-                                                                            }}
-                                                                            title={isHindi ? 'हटाएं' : 'Remove'}
-                                                                            aria-label="Remove prescription"
-                                                                            style={{
-                                                                                position: 'absolute',
-                                                                                top: '8px',
-                                                                                right: '8px',
-                                                                                width: '32px',
-                                                                                height: '32px',
-                                                                                borderRadius: '50%',
-                                                                                background: 'rgba(239, 68, 68, 0.92)',
-                                                                                color: '#ffffff',
-                                                                                border: '2px solid #ffffff',
-                                                                                display: 'flex',
-                                                                                alignItems: 'center',
-                                                                                justifyContent: 'center',
-                                                                                cursor: 'pointer',
-                                                                                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.25)',
-                                                                                zIndex: 10,
-                                                                                transition: 'transform 0.15s ease, background 0.15s ease'
-                                                                            }}
-                                                                        >
-                                                                            <X size={18} strokeWidth={2.5} />
-                                                                        </button>
-                                                                        <div
-                                                                            className="change-btn"
-                                                                            onClick={(e) => {
-                                                                                e.stopPropagation();
-                                                                                setShowUploadPickerModal(true);
-                                                                            }}
-                                                                            style={{ cursor: 'pointer' }}
-                                                                        >
-                                                                            {t('pharmacy.changePhoto', { defaultValue: isHindi ? 'फोटो बदलें' : 'Change Photo' })}
+                                                                {previews.length > 0 ? (
+                                                                    <div style={{ width: '100%' }}>
+                                                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'center', marginBottom: '10px' }}>
+                                                                            {previews.map((src, idx) => (
+                                                                                <div key={idx} style={{ position: 'relative', width: '110px', height: '120px', borderRadius: '10px', overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff' }}>
+                                                                                    <img src={src} alt={`Prescription ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={(e) => {
+                                                                                            e.stopPropagation();
+                                                                                            setFiles(prev => prev.filter((_, i) => i !== idx));
+                                                                                            setPreviews(prev => prev.filter((_, i) => i !== idx));
+                                                                                            if (selectedPastRx) setSelectedPastRx(null);
+                                                                                        }}
+                                                                                        title={isHindi ? 'हटाएं' : 'Remove'}
+                                                                                        aria-label="Remove prescription"
+                                                                                        style={{
+                                                                                            position: 'absolute',
+                                                                                            top: '4px',
+                                                                                            right: '4px',
+                                                                                            width: '24px',
+                                                                                            height: '24px',
+                                                                                            borderRadius: '50%',
+                                                                                            background: 'rgba(239, 68, 68, 0.92)',
+                                                                                            color: '#ffffff',
+                                                                                            border: '1.5px solid #ffffff',
+                                                                                            display: 'flex',
+                                                                                            alignItems: 'center',
+                                                                                            justifyContent: 'center',
+                                                                                            cursor: 'pointer',
+                                                                                            zIndex: 10
+                                                                                        }}
+                                                                                    >
+                                                                                        <X size={14} strokeWidth={2.5} />
+                                                                                    </button>
+                                                                                </div>
+                                                                            ))}
                                                                         </div>
+                                                                        {previews.length < 3 && !selectedPastRx && (
+                                                                            <div
+                                                                                className="change-btn"
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
+                                                                                    setShowUploadPickerModal(true);
+                                                                                }}
+                                                                                style={{ cursor: 'pointer', display: 'inline-block' }}
+                                                                            >
+                                                                                {isHindi ? `+ और फोटो जोड़ें (${previews.length}/3)` : `+ Add Photo (${previews.length}/3)`}
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                 ) : (
                                                                     <div className="placeholder" style={{ padding: 0, width: '100%', textAlign: 'center' }}>
@@ -2092,7 +2112,7 @@ const OrderMedicine = () => {
                                                                         </div>
 
                                                                         <span style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginTop: '10px' }}>
-                                                                            {isHindi ? 'JPG, PNG फॉर्मेट (अधिकतम 4MB)' : 'Supports JPG, PNG (Max 4MB)'}
+                                                                            {isHindi ? 'JPG, PNG फॉर्मेट (अधिकतम 3 फोटो, 4MB प्रत्येक)' : 'Supports JPG, PNG (Max 3 photos, 4MB each)'}
                                                                         </span>
                                                                     </div>
                                                                 )}
@@ -2115,6 +2135,7 @@ const OrderMedicine = () => {
                                                                 type="file"
                                                                 id="presc-upload-gallery"
                                                                 hidden
+                                                                multiple
                                                                 accept="image/*"
                                                                 onClick={(e) => e.stopPropagation()}
                                                                 onChange={(e) => {
@@ -2126,6 +2147,7 @@ const OrderMedicine = () => {
                                                                 type="file"
                                                                 id="presc-upload"
                                                                 hidden
+                                                                multiple
                                                                 accept="image/*"
                                                                 onClick={(e) => e.stopPropagation()}
                                                                 onChange={(e) => {
@@ -3546,8 +3568,20 @@ const OrderMedicine = () => {
 
             {/* Past Prescription Archive Selector Modal ("पहले की पर्ची चुनें") */}
             {showPastRxModal && (
-                <div className="modal-overlay" onClick={() => setShowPastRxModal(false)}>
-                    <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '520px', maxHeight: '80vh', overflowY: 'auto' }}>
+                <div className="order-modal-overlay" onClick={() => setShowPastRxModal(false)}>
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            background: '#ffffff',
+                            borderRadius: '20px',
+                            padding: '24px',
+                            width: '92%',
+                            maxWidth: '520px',
+                            maxHeight: '80vh',
+                            overflowY: 'auto',
+                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+                        }}
+                    >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                             <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#1e293b' }}>
                                 {isHindi ? 'पहले की पर्ची चुनें' : 'Select from Past Prescriptions'}
