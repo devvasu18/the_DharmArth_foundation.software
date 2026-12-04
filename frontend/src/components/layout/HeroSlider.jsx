@@ -166,7 +166,7 @@ const HeroSlider = () => {
                                 </motion.div>
                             );
                         })}
-                        {slides.length > 1 && (
+                        {!isMobile && slides.length > 1 && (
                             <div className="hero-dots hero-visual-dots">
                                 {slides.map((_, idx) => (
                                     <span

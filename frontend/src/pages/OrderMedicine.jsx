@@ -167,12 +167,10 @@ const OrderMedicine = () => {
         villageName: '',
         state: '',
         zip: '',
-        phone: '',
-        altPhone: ''
+        phone: ''
     });
     const [savedAddresses, setSavedAddresses] = useState([]);
     const [isAddingNewAddress, setIsAddingNewAddress] = useState(false);
-    const [isOrderingForSomeoneElse, setIsOrderingForSomeoneElse] = useState(false);
     const [activeStep, setActiveStep] = useState(1);
 
     const [notes, setNotes] = useState('');
@@ -225,23 +223,32 @@ const OrderMedicine = () => {
         }, 50);
     };
 
-    const validatePincode = (pincodeValue) => {
+    const getAllowedPincodes = (cfg = pharmacyConfig) => {
+        const fromAccepted = String(cfg?.acceptedPincodes || '')
+            .split(',')
+            .map(p => p.trim())
+            .filter(Boolean);
+        if (fromAccepted.length > 0) return fromAccepted;
+        return (cfg?.pincodeVillages || [])
+            .map(pv => String(pv?.pincode || '').trim())
+            .filter(Boolean);
+    };
+
+    const validatePincode = (pincodeValue, cfg = pharmacyConfig) => {
         const pin = (pincodeValue || '').trim();
-        if (!pin) {
+        if (!pin || pin.length < 6 || !/^\d{6}$/.test(pin)) {
             setPincodeError('');
-            return true;
+            return false;
         }
-        if (pharmacyConfig?.acceptedPincodes && pharmacyConfig.acceptedPincodes.trim() !== '') {
-            const allowedPincodes = pharmacyConfig.acceptedPincodes.split(',').map(p => p.trim());
-            if (!allowedPincodes.includes(pin)) {
-                const villages = pharmacyConfig?.serviceableVillages || (isHindi ? "छापर, सांडवा, बीदासर" : "Chhapar, Sandwa, Bidasar");
-                const defaultNotice = isHindi 
-                    ? `इस शहर/गाँव में अभी सेवा उपलब्ध नहीं है, शीघ्र ही सेवा शुरू होगी, अभी यह सेवा ${villages} के लिए उपलब्ध है`
-                    : `Service is not yet available in this town/village. It will start soon. Currently, this service is available for ${villages}`;
-                const errMsg = (isHindi ? pharmacyConfig?.unserviceableNoticeHi : pharmacyConfig?.unserviceableNotice) || pharmacyConfig?.unserviceableNotice || defaultNotice;
-                setPincodeError(errMsg);
-                return false;
-            }
+        const allowedPincodes = getAllowedPincodes(cfg);
+        if (allowedPincodes.length > 0 && !allowedPincodes.includes(pin)) {
+            const villages = cfg?.serviceableVillages || (isHindi ? "छापर, सांडवा, बीदासर" : "Chhapar, Sandwa, Bidasar");
+            const defaultNotice = isHindi 
+                ? `इस शहर/गाँव में अभी सेवा उपलब्ध नहीं है, शीघ्र ही सेवा शुरू होगी, अभी यह सेवा ${villages} के लिए उपलब्ध है`
+                : `Service is not yet available in this town/village. It will start soon. Currently, this service is available for ${villages}`;
+            const errMsg = (isHindi ? cfg?.unserviceableNoticeHi : cfg?.unserviceableNotice) || cfg?.unserviceableNotice || defaultNotice;
+            setPincodeError(errMsg);
+            return false;
         }
         setPincodeError('');
         return true;
@@ -249,10 +256,14 @@ const OrderMedicine = () => {
 
     const getVillagesForPincode = (pincodeValue) => {
         const pin = (pincodeValue || '').trim();
-        if (!pin) return [];
-        const match = (pharmacyConfig?.pincodeVillages || []).find(pv => (pv.pincode || '').trim() === pin);
-        if (match && match.villages) {
-            return match.villages.split(',').map(v => v.trim()).filter(Boolean);
+        if (!/^\d{6}$/.test(pin)) return [];
+        const pvList = pharmacyConfig?.pincodeVillages || [];
+        const match = pvList.find(pv => (pv.pincode || '').trim() === pin);
+        if (match) {
+            return String(match.villages || '').split(',').map(v => v.trim()).filter(Boolean);
+        }
+        if (pvList.length > 0) {
+            return [];
         }
         if (pharmacyConfig?.serviceableVillages) {
             return pharmacyConfig.serviceableVillages.split(',').map(v => v.trim()).filter(Boolean);
@@ -261,27 +272,23 @@ const OrderMedicine = () => {
     };
 
     const handleManualZipChange = (newZip) => {
-        setShippingDetails(prev => ({ ...prev, zip: newZip }));
+        const cleanZip = String(newZip || '').replace(/\D/g, '').slice(0, 6);
         if (zipTimeoutRef.current) {
             clearTimeout(zipTimeoutRef.current);
         }
-        if (newZip.trim().length < 4) {
+        if (cleanZip.length < 6) {
             setPincodeError('');
+            setShippingDetails(prev => ({ ...prev, zip: cleanZip, villageName: '', city: '' }));
             return;
         }
-        zipTimeoutRef.current = setTimeout(() => {
-            const isValid = validatePincode(newZip);
-            if (isValid) {
-                const villages = getVillagesForPincode(newZip);
-                if (villages.length > 0 && !shippingDetails.villageName) {
-                    setShippingDetails(prev => ({ 
-                        ...prev, 
-                        city: prev.city || villages[0], 
-                        villageName: prev.villageName || villages[0] 
-                    }));
-                }
-            }
-        }, 400);
+        const isValid = validatePincode(cleanZip);
+        const villages = isValid ? getVillagesForPincode(cleanZip) : [];
+        setShippingDetails(prev => ({
+            ...prev,
+            zip: cleanZip,
+            city: villages.length > 0 ? villages[0] : '',
+            villageName: villages.length > 0 ? villages[0] : ''
+        }));
     };
 
     const [suggestions, setSuggestions] = useState([]);
@@ -519,28 +526,49 @@ const OrderMedicine = () => {
                 try {
                     const { latitude, longitude } = position.coords;
                     const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-                    const response = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}`);
-                    const data = await response.json();
+                    let street = '';
+                    let city = '';
+                    let state = '';
+                    let zip = '';
 
-                    if (data.status === 'OK' && data.results[0]) {
-                        const components = data.results[0].address_components;
-                        let street = data.results[0].formatted_address;
-                        let city = '';
-                        let state = '';
-                        let zip = '';
+                    if (apiKey) {
+                        try {
+                            const response = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}`);
+                            const data = await response.json();
+                            if (data.status === 'OK' && data.results?.[0]) {
+                                const components = data.results[0].address_components || [];
+                                street = data.results[0].formatted_address || '';
+                                components.forEach(c => {
+                                    if (c.types.includes('locality')) city = c.long_name;
+                                    else if (c.types.includes('sublocality_level_1') && !city) city = c.long_name;
+                                    else if (c.types.includes('postal_town') && !city) city = c.long_name;
+                                    else if (c.types.includes('administrative_area_level_2') && !city) city = c.long_name;
+                                    if (c.types.includes('administrative_area_level_1')) state = c.long_name;
+                                    if (c.types.includes('postal_code')) zip = c.long_name;
+                                });
+                            }
+                        } catch {
+                            // fall through to Nominatim
+                        }
+                    }
 
-                        components.forEach(c => {
-                            if (c.types.includes('locality')) city = c.long_name;
-                            else if (c.types.includes('sublocality_level_1') && !city) city = c.long_name;
-                            else if (c.types.includes('postal_town') && !city) city = c.long_name;
-                            else if (c.types.includes('administrative_area_level_2') && !city) city = c.long_name;
+                    if (!street && !zip) {
+                        const nomRes = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`);
+                        const nomData = await nomRes.json();
+                        if (nomData?.address) {
+                            const a = nomData.address;
+                            street = nomData.display_name || [a.house_number, a.road, a.suburb, a.neighbourhood].filter(Boolean).join(', ');
+                            city = a.city || a.town || a.village || a.county || '';
+                            state = a.state || 'Rajasthan';
+                            zip = a.postcode || '';
+                        }
+                    }
 
-                            if (c.types.includes('administrative_area_level_1')) state = c.long_name;
-                            if (c.types.includes('postal_code')) zip = c.long_name;
-                        });
+                    zip = String(zip || '').replace(/\D/g, '').slice(0, 6);
 
+                    if (street || zip) {
                         let matchedVillage = city;
-                        if (zip) {
+                        if (/^\d{6}$/.test(zip)) {
                             const isPinValid = validatePincode(zip);
                             if (isPinValid) {
                                 const pinVillages = getVillagesForPincode(zip);
@@ -553,7 +581,7 @@ const OrderMedicine = () => {
 
                         setShippingDetails(prev => ({
                             ...prev,
-                            street,
+                            street: street || prev.street,
                             city: matchedVillage || city || prev.city,
                             villageName: matchedVillage || prev.villageName,
                             state: state || prev.state || 'Rajasthan',
@@ -575,9 +603,16 @@ const OrderMedicine = () => {
                 toast.dismiss('detect-location');
                 console.error("Location error:", error);
                 setShowLocationHelp(true);
-            }
+            },
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
         );
     };
+
+    useEffect(() => {
+        if (pharmacyConfig && /^\d{6}$/.test((shippingDetails.zip || '').trim())) {
+            validatePincode(shippingDetails.zip, pharmacyConfig);
+        }
+    }, [pharmacyConfig]);
 
     useEffect(() => {
         const storedName = localStorage.getItem('guestName');
@@ -906,8 +941,8 @@ const OrderMedicine = () => {
             toast.error(isHindi ? "कृपया मकान/सड़क का पता भरें" : "Please enter street address");
             return;
         }
-        if (!shippingDetails.zip || !shippingDetails.zip.trim()) {
-            toast.error(isHindi ? "कृपया पिन कोड भरें" : "Please enter PIN code");
+        if (!/^\d{6}$/.test((shippingDetails.zip || '').trim())) {
+            toast.error(isHindi ? "कृपया 6 अंकों का पिन कोड भरें" : "Please enter a valid 6-digit PIN code");
             return;
         }
         if (!validatePincode(shippingDetails.zip)) {
@@ -919,10 +954,7 @@ const OrderMedicine = () => {
             toast.error(isHindi ? "कृपया गाँव / कस्बा चुनें" : "Please select village/city");
             return;
         }
-        if (!shippingDetails.state || !shippingDetails.state.trim()) {
-            toast.error(isHindi ? "कृपया राज्य भरें" : "Please enter state");
-            return;
-        }
+        const resolvedState = (shippingDetails.state || '').trim() || 'Rajasthan';
 
         const phoneToUse = shippingDetails.phone || guestMobile || (user ? user.mobile : '');
         if (!phoneToUse || phoneToUse.trim().length < 10) {
@@ -932,6 +964,7 @@ const OrderMedicine = () => {
 
         const updatedShipping = {
             ...shippingDetails,
+            state: resolvedState,
             city: currentVillage,
             villageName: currentVillage,
             phone: phoneToUse,
@@ -1390,380 +1423,195 @@ const OrderMedicine = () => {
                                                         <MapPin size={18} color="#e53e3e" />
                                                         1. {isHindi ? 'डिलीवरी का पता' : (t('pharmacy.deliveryAddress') || 'Delivery Address')}
                                                     </h4>
-                                                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 8px', borderRadius: '10px' }}>
-                                                        {isHindi ? 'चरण 1 का 4' : 'Step 1 of 4'}
-                                                    </span>
                                                 </div>
 
-                                                {/* CASE A: User has saved addresses and is NOT adding a new one */}
-                                                {!isAddingNewAddress && savedAddresses.length > 0 ? (
-                                                    <div className="saved-address-container">
-                                                        <div style={{ fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                            <span>{isHindi ? 'सहेजा गया डिलीवरी पता:' : 'Saved Delivery Address:'}</span>
-                                                            {savedAddresses.length > 1 && (
-                                                                <span style={{ fontSize: '11px', color: '#64748b' }}>
-                                                                    {isHindi ? `(${savedAddresses.length} पते सहेजे हुए)` : `(${savedAddresses.length} addresses saved)`}
-                                                                </span>
-                                                            )}
-                                                        </div>
+                                                {/* Saved Address Pills (Add 1, Add 2 / पता 1, पता 2) */}
+                                                {savedAddresses.length > 0 && (
+                                                    <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px', marginBottom: '14px' }}>
+                                                        {savedAddresses.map((addr, idx) => {
+                                                            const isSelected = shippingDetails.street === addr.street && shippingDetails.zip === addr.zip;
+                                                            return (
+                                                                <button
+                                                                    key={idx}
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setShippingDetails(prev => ({ ...prev, ...addr }));
+                                                                        validatePincode(addr.zip);
+                                                                    }}
+                                                                    style={{
+                                                                        display: 'inline-flex',
+                                                                        alignItems: 'center',
+                                                                        gap: '5px',
+                                                                        padding: '6px 12px',
+                                                                        borderRadius: '20px',
+                                                                        border: isSelected ? '1.5px solid #0284c7' : '1px solid #bae6fd',
+                                                                        background: isSelected ? '#bae6fd' : '#e0f2fe',
+                                                                        color: '#0369a1',
+                                                                        fontWeight: '700',
+                                                                        fontSize: '12px',
+                                                                        cursor: 'pointer',
+                                                                        whiteSpace: 'nowrap'
+                                                                    }}
+                                                                >
+                                                                    <MapPin size={13} color="#0284c7" />
+                                                                    <span>{isHindi ? `पता ${idx + 1}` : `Add ${idx + 1}`}</span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
 
-                                                        {/* Multiple address pills switcher if > 1 */}
-                                                        {savedAddresses.length > 1 && (
-                                                            <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '8px', marginBottom: '12px' }}>
-                                                                {savedAddresses.map((addr, idx) => {
-                                                                    const isSelected = (shippingDetails.street === addr.street && shippingDetails.zip === addr.zip);
+                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
+                                                    {/* Street / House Address + Detect */}
+                                                    <div style={{ position: 'relative' }}>
+                                                        <label style={{ fontSize: '13px', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '6px' }}>
+                                                            {isHindi ? 'पूरा पता (गली / मोहल्ला / मकान नं.)' : 'Street / House Address'} <span style={{ color: '#ef4444' }}>*</span>
+                                                        </label>
+                                                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                                            <input
+                                                                type="text"
+                                                                value={shippingDetails.street}
+                                                                onChange={(e) => handleStreetChange(e.target.value, 'main')}
+                                                                placeholder={isDetecting
+                                                                    ? (isHindi ? 'लोकेशन खोजी जा रही है...' : 'Detecting location...')
+                                                                    : (isHindi ? 'जैसे: नया बाजार, सुजानगढ़ रोड' : 'House/Plot No, Street, Landmark...')}
+                                                                required
+                                                                style={{ flex: 1, padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '14px', color: '#0f172a', background: '#fff' }}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={handleDetectLocation}
+                                                                disabled={isDetecting}
+                                                                style={{
+                                                                    padding: '10px 14px',
+                                                                    borderRadius: '10px',
+                                                                    background: '#2563eb',
+                                                                    color: '#fff',
+                                                                    border: 'none',
+                                                                    fontSize: '12px',
+                                                                    fontWeight: '700',
+                                                                    cursor: 'pointer',
+                                                                    display: 'inline-flex',
+                                                                    alignItems: 'center',
+                                                                    gap: '5px',
+                                                                    whiteSpace: 'nowrap'
+                                                                }}
+                                                            >
+                                                                <MapPin size={14} />
+                                                                {isDetecting ? '...' : (isHindi ? 'पता लगाएं' : (t('pharmacy.detect') || 'Detect'))}
+                                                            </button>
+                                                        </div>
+                                                        {activeInputContext === 'main' && suggestions.length > 0 && (
+                                                            <ul style={{
+                                                                position: 'absolute',
+                                                                top: '100%',
+                                                                left: 0,
+                                                                right: 0,
+                                                                zIndex: 99,
+                                                                background: '#ffffff',
+                                                                border: '1px solid #cbd5e1',
+                                                                borderRadius: '10px',
+                                                                boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)',
+                                                                marginTop: '4px',
+                                                                listStyle: 'none',
+                                                                padding: '4px 0',
+                                                                maxHeight: '200px',
+                                                                overflowY: 'auto',
+                                                                textAlign: 'left'
+                                                            }}>
+                                                                {suggestions.map((sug) => (
+                                                                    <li
+                                                                        key={sug.place_id}
+                                                                        onClick={() => handleSelectSuggestion(sug.place_id)}
+                                                                        style={{
+                                                                            padding: '10px 12px',
+                                                                            fontSize: '13px',
+                                                                            color: '#334155',
+                                                                            cursor: 'pointer',
+                                                                            borderBottom: '1px solid #f1f5f9'
+                                                                        }}
+                                                                    >
+                                                                        <div style={{ fontWeight: '600', color: '#1e293b' }}>{sug.structured_formatting?.main_text || sug.description}</div>
+                                                                        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>{sug.structured_formatting?.secondary_text}</div>
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        )}
+                                                    </div>
+
+                                                    {/* PIN Code (6-digit numeric) */}
+                                                    <div>
+                                                        <label style={{ fontSize: '13px', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '6px' }}>
+                                                            {isHindi ? 'पिन कोड (PIN Code)' : 'PIN Code'} <span style={{ color: '#ef4444' }}>*</span>
+                                                        </label>
+                                                        <input
+                                                            type="tel"
+                                                            inputMode="numeric"
+                                                            maxLength={6}
+                                                            value={shippingDetails.zip}
+                                                            onChange={(e) => handleManualZipChange(e.target.value)}
+                                                            placeholder={isHindi ? 'उदा. 331502' : 'e.g. 331502'}
+                                                            required
+                                                            style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '14px', fontWeight: '600', color: '#0f172a', background: '#fff' }}
+                                                        />
+                                                    </div>
+
+                                                    {pincodeError && (
+                                                        <div style={{ color: '#b91c1c', fontSize: '12px', fontWeight: '600', textAlign: 'left', background: '#fef2f2', padding: '10px 12px', borderRadius: '10px', border: '1px solid #fecaca' }}>
+                                                            {pincodeError}
+                                                        </div>
+                                                    )}
+
+                                                    {/* Village / City Chips (Level 2: Only for valid 6-digit PIN) */}
+                                                    {/^\d{6}$/.test((shippingDetails.zip || '').trim()) && !pincodeError && getVillagesForPincode(shippingDetails.zip).length > 0 && (
+                                                        <div style={{ background: '#f0fdf4', padding: '12px', borderRadius: '12px', border: '1px solid #bbf7d0' }}>
+                                                            <label style={{ fontSize: '13px', fontWeight: '700', color: '#166534', display: 'block', marginBottom: '8px' }}>
+                                                                {isHindi ? `गाँव / शहर चुनें (पिन ${shippingDetails.zip} के लिए)` : `Select Village / City (For PIN ${shippingDetails.zip})`} <span style={{ color: '#ef4444' }}>*</span>
+                                                            </label>
+                                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                                                                {getVillagesForPincode(shippingDetails.zip).map((village) => {
+                                                                    const active = shippingDetails.villageName === village || shippingDetails.city === village;
                                                                     return (
                                                                         <button
-                                                                            key={idx}
+                                                                            key={village}
                                                                             type="button"
-                                                                            onClick={() => {
-                                                                                setShippingDetails(addr);
-                                                                                validatePincode(addr.zip);
-                                                                            }}
+                                                                            onClick={() => setShippingDetails(prev => ({ ...prev, city: village, villageName: village }))}
                                                                             style={{
-                                                                                padding: '6px 12px',
-                                                                                borderRadius: '8px',
-                                                                                border: isSelected ? '2px solid #2563eb' : '1px solid #cbd5e1',
-                                                                                background: isSelected ? '#eff6ff' : '#f8fafc',
-                                                                                color: isSelected ? '#1d4ed8' : '#475569',
-                                                                                fontWeight: '600',
-                                                                                fontSize: '12px',
-                                                                                cursor: 'pointer',
-                                                                                whiteSpace: 'nowrap'
+                                                                                padding: '8px 14px',
+                                                                                borderRadius: '20px',
+                                                                                border: active ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                                                                                background: active ? '#2563eb' : '#ffffff',
+                                                                                color: active ? '#ffffff' : '#334155',
+                                                                                fontSize: '13px',
+                                                                                fontWeight: '700',
+                                                                                cursor: 'pointer'
                                                                             }}
                                                                         >
-                                                                            📍 {addr.villageName || addr.city || (isHindi ? 'पता' : 'Address')} {idx === 0 ? (isHindi ? '(हालिया)' : '(Recent)') : ''}
+                                                                            {village}
                                                                         </button>
                                                                     );
                                                                 })}
                                                             </div>
-                                                        )}
-
-                                                        {/* Selected Address Display Card */}
-                                                        <div style={{
-                                                            padding: '12px 14px',
-                                                            borderRadius: '12px',
-                                                            border: '2px solid #3b82f6',
-                                                            background: 'linear-gradient(135deg, #f0f7ff 0%, #ffffff 100%)',
-                                                            boxShadow: '0 4px 12px rgba(59, 130, 246, 0.08)',
-                                                            marginBottom: '10px'
-                                                        }}>
-                                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10px' }}>
-                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                                    <span style={{ background: '#16a34a', color: '#fff', fontSize: '11px', fontWeight: '700', padding: '2px 8px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                                                        <CheckCircle size={12} color="#fff" /> {isHindi ? 'चुना गया पता' : 'Selected Address'}
-                                                                    </span>
-                                                                    <span style={{ fontSize: '13px', fontWeight: '700', color: '#1e293b' }}>
-                                                                        {shippingDetails.villageName || shippingDetails.city || (isHindi ? 'डिलीवरी पता' : 'Delivery Address')}
-                                                                    </span>
-                                                                </div>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        setIsAddingNewAddress(true);
-                                                                    }}
-                                                                    style={{
-                                                                        background: '#fff',
-                                                                        border: '1px solid #cbd5e1',
-                                                                        padding: '4px 10px',
-                                                                        borderRadius: '6px',
-                                                                        fontSize: '11px',
-                                                                        fontWeight: '600',
-                                                                        color: '#334155',
-                                                                        cursor: 'pointer',
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '4px'
-                                                                    }}
-                                                                >
-                                                                    <Edit2 size={12} /> {t('pharmacy.edit', { defaultValue: isHindi ? 'बदलें' : 'Edit' })}
-                                                                </button>
-                                                            </div>
-
-                                                            <div style={{ fontSize: '13px', color: '#334155', lineHeight: '1.6', marginBottom: '8px' }}>
-                                                                <div style={{ fontWeight: '600' }}>{shippingDetails.street}</div>
-                                                                <div>{shippingDetails.villageName || shippingDetails.city}, {shippingDetails.state} - <strong>{shippingDetails.zip}</strong></div>
-                                                            </div>
-
-                                                            <div style={{ fontSize: '12px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid #e2e8f0', paddingTop: '8px' }}>
-                                                                <Phone size={13} color="#2563eb" />
-                                                                <span>{isHindi ? 'मोबाइल:' : 'Mobile:'} <strong>{shippingDetails.phone || user?.mobile || guestMobile || (isHindi ? 'उपलब्ध नहीं' : 'Not provided')}</strong></span>
-                                                                {shippingDetails.altPhone && <span>{isHindi ? '| अन्य: ' : '| Alt: '}{shippingDetails.altPhone}</span>}
-                                                            </div>
                                                         </div>
+                                                    )}
 
-                                                        {/* Add New Address Button */}
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setShippingDetails({
-                                                                    _id: null,
-                                                                    street: '',
-                                                                    city: '',
-                                                                    villageName: '',
-                                                                    state: '',
-                                                                    zip: '',
-                                                                    phone: user?.mobile || guestMobile || '',
-                                                                    altPhone: ''
-                                                                });
-                                                                setIsAddingNewAddress(true);
-                                                                setPincodeError('');
-                                                            }}
-                                                            style={{
-                                                                width: '100%',
-                                                                padding: '9px 14px',
-                                                                borderRadius: '10px',
-                                                                border: '2px dashed #94a3b8',
-                                                                background: '#f8fafc',
-                                                                color: '#2563eb',
-                                                                fontWeight: '700',
-                                                                fontSize: '12px',
-                                                                cursor: 'pointer',
-                                                                display: 'flex',
-                                                                alignItems: 'center',
-                                                                justifyContent: 'center',
-                                                                gap: '6px',
-                                                                marginBottom: '10px',
-                                                                transition: 'all 0.2s'
-                                                            }}
-                                                        >
-                                                            <Plus size={16} /> + {t('pharmacy.addNewAddress', { defaultValue: isHindi ? 'नया पता जोड़ें' : 'Add New Address' })}
-                                                        </button>
+                                                    {/* Delivery Mobile Number */}
+                                                    <div>
+                                                        <label style={{ fontSize: '13px', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '6px' }}>
+                                                            {isHindi ? 'डिलीवरी मोबाइल नंबर' : 'Delivery Mobile Number'} <span style={{ color: '#ef4444' }}>*</span>
+                                                        </label>
+                                                        <input
+                                                            type="tel"
+                                                            inputMode="numeric"
+                                                            maxLength={10}
+                                                            value={shippingDetails.phone}
+                                                            onChange={(e) => setShippingDetails(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                                                            placeholder={isHindi ? '10 अंकों का मोबाइल नंबर' : '10-digit mobile'}
+                                                            required
+                                                            style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '14px', color: '#0f172a', background: '#fff' }}
+                                                        />
                                                     </div>
-                                                ) : (
-                                                    /* CASE B: User is entering or editing a new address */
-                                                    <div className="new-address-form">
-                                                        {savedAddresses.length > 0 && (
-                                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                                                                <span style={{ fontSize: '12px', fontWeight: '700', color: '#1e293b' }}>
-                                                                    {isHindi ? 'नया डिलीवरी पता भरें:' : 'Enter New Delivery Address:'}
-                                                                </span>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        setIsAddingNewAddress(false);
-                                                                        if (savedAddresses.length > 0) {
-                                                                            setShippingDetails(savedAddresses[0]);
-                                                                            validatePincode(savedAddresses[0].zip);
-                                                                        }
-                                                                    }}
-                                                                    style={{
-                                                                        background: 'transparent',
-                                                                        border: 'none',
-                                                                        color: '#2563eb',
-                                                                        fontSize: '12px',
-                                                                        fontWeight: '600',
-                                                                        cursor: 'pointer',
-                                                                        textDecoration: 'underline'
-                                                                    }}
-                                                                >
-                                                                    {isHindi ? '← सहेजा गया पता चुनें' : '← Use Saved Address'}
-                                                                </button>
-                                                            </div>
-                                                        )}
-
-                                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px' }}>
-                                                            <div style={{ position: 'relative' }}>
-                                                                <label style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                                                                    {isHindi ? 'सड़क का पता' : (t('pharmacy.streetAddress') || 'Street Address')} <span style={{ color: '#ef4444' }}>*</span>
-                                                                </label>
-                                                                <input
-                                                                    type="text"
-                                                                    value={shippingDetails.street}
-                                                                    onChange={(e) => handleStreetChange(e.target.value, 'main')}
-                                                                    placeholder={isDetecting ? (isHindi ? "स्थान का पता लगाया जा रहा है..." : "Detecting location...") : (isHindi ? "मकान/प्लॉट नं., अपार्टमेंट, सड़क का नाम" : "House/Plot No, Apartment, Street")}
-                                                                    required
-                                                                    style={{ width: '100%', padding: '10px 90px 10px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                                                />
-                                                                {activeInputContext === 'main' && suggestions.length > 0 && (
-                                                                    <ul style={{
-                                                                        position: 'absolute',
-                                                                        top: '100%',
-                                                                        left: 0,
-                                                                        right: 0,
-                                                                        zIndex: 99,
-                                                                        background: '#ffffff',
-                                                                        border: '1px solid #cbd5e1',
-                                                                        borderRadius: '8px',
-                                                                        boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
-                                                                        marginTop: '4px',
-                                                                        listStyle: 'none',
-                                                                        padding: '4px 0',
-                                                                        maxHeight: '200px',
-                                                                        overflowY: 'auto',
-                                                                        textAlign: 'left'
-                                                                    }}>
-                                                                        {suggestions.map((sug) => (
-                                                                            <li
-                                                                                key={sug.place_id}
-                                                                                onClick={() => handleSelectSuggestion(sug.place_id)}
-                                                                                style={{
-                                                                                    padding: '10px 12px',
-                                                                                    fontSize: '13px',
-                                                                                    color: '#334155',
-                                                                                    cursor: 'pointer',
-                                                                                    transition: 'background-color 0.2s',
-                                                                                    borderBottom: '1px solid #f1f5f9'
-                                                                                }}
-                                                                                onMouseEnter={(e) => e.currentTarget.style.background = '#f8fafc'}
-                                                                                onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                                                                            >
-                                                                                <div style={{ fontWeight: '600', color: '#1e293b' }}>{sug.structured_formatting?.main_text || sug.description}</div>
-                                                                                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>{sug.structured_formatting?.secondary_text}</div>
-                                                                            </li>
-                                                                        ))}
-                                                                    </ul>
-                                                                )}
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={handleDetectLocation}
-                                                                    disabled={isDetecting}
-                                                                    style={{
-                                                                        position: 'absolute',
-                                                                        right: '6px',
-                                                                        bottom: '6px',
-                                                                        padding: '5px 10px',
-                                                                        borderRadius: '6px',
-                                                                        background: '#3b82f6',
-                                                                        color: '#fff',
-                                                                        border: 'none',
-                                                                        fontSize: '11px',
-                                                                        fontWeight: '600',
-                                                                        cursor: 'pointer',
-                                                                        display: 'flex',
-                                                                        alignItems: 'center',
-                                                                        gap: '4px'
-                                                                    }}
-                                                                >
-                                                                    <MapPin size={11} />
-                                                                    {isDetecting ? '...' : (isHindi ? 'पता लगाएं' : (t('pharmacy.detect') || 'Detect'))}
-                                                                </button>
-                                                            </div>
-
-                                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
-                                                                <div>
-                                                                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#475569', display: 'block', marginBottom: '4px' }}>
-                                                                        {isHindi ? 'पिन कोड' : (t('pharmacy.pinCode') || 'PIN Code')} <span style={{ fontSize: '10px', color: '#64748b', fontWeight: 'normal' }}>{isHindi ? '(स्तर 1 जाँच)' : '(Level 1 Check)'}</span> <span style={{ color: '#ef4444' }}>*</span>
-                                                                    </label>
-                                                                    <input
-                                                                        type="text"
-                                                                        value={shippingDetails.zip}
-                                                                        onChange={(e) => handleManualZipChange(e.target.value)}
-                                                                        placeholder={isHindi ? "उदा. 331502" : "e.g. 331502"}
-                                                                        required
-                                                                        style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '600' }}
-                                                                    />
-                                                                </div>
-                                                                <div>
-                                                                    <label style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                                                                        {isHindi ? 'राज्य' : (t('pharmacy.state') || 'State')} <span style={{ color: '#ef4444' }}>*</span>
-                                                                    </label>
-                                                                    <input
-                                                                        type="text"
-                                                                        value={shippingDetails.state}
-                                                                        onChange={(e) => setShippingDetails(prev => ({ ...prev, state: e.target.value }))}
-                                                                        placeholder={isHindi ? "उदा. राजस्थान" : "e.g. Rajasthan"}
-                                                                        required
-                                                                        style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                                                    />
-                                                                </div>
-                                                            </div>
-
-                                                            {pincodeError && (
-                                                                <div style={{ color: '#e53e3e', fontSize: '12px', marginBottom: '12px', fontWeight: '600', width: '100%', textAlign: 'left', background: '#fff5f5', padding: '10px 12px', borderRadius: '8px', border: '1px solid #fed7d7' }}>
-                                                                    {pincodeError}
-                                                                </div>
-                                                            )}
-
-                                                            {/* Level 2: Dynamic Village/City Dropdown for this PIN Code */}
-                                                            {shippingDetails.zip && !pincodeError && (
-                                                                <div style={{ marginBottom: '12px', background: '#f0fdf4', padding: '12px', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
-                                                                    <label style={{ fontSize: '12px', fontWeight: '700', color: '#166534', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                                                                        <CheckCircle size={15} color="#16a34a" />
-                                                                        {isHindi ? `गाँव / कस्बा चुनें (स्तर 2: पिन ${shippingDetails.zip} के लिए)` : `Select Village / Town (Level 2: For PIN ${shippingDetails.zip})`} <span style={{ color: '#ef4444' }}>*</span>
-                                                                    </label>
-                                                                    <select
-                                                                        value={shippingDetails.villageName || shippingDetails.city || ''}
-                                                                        onChange={(e) => {
-                                                                            const selectedVal = e.target.value;
-                                                                            setShippingDetails(prev => ({ ...prev, city: selectedVal, villageName: selectedVal }));
-                                                                        }}
-                                                                        required
-                                                                        style={{
-                                                                            width: '100%',
-                                                                            padding: '10px 12px',
-                                                                            borderRadius: '8px',
-                                                                            border: '2px solid #16a34a',
-                                                                            background: '#ffffff',
-                                                                            fontWeight: '700',
-                                                                            color: '#0f172a',
-                                                                            fontSize: '13px',
-                                                                            cursor: 'pointer'
-                                                                        }}
-                                                                    >
-                                                                        <option value="">{isHindi ? '-- इस पिन कोड के तहत अपना गाँव / कस्बा चुनें --' : '-- Select your Village / Town for this PIN --'}</option>
-                                                                        {getVillagesForPincode(shippingDetails.zip).map((village, idx) => (
-                                                                            <option key={idx} value={village}>{village}</option>
-                                                                        ))}
-                                                                    </select>
-                                                                    <small style={{ color: '#15803d', fontSize: '11px', marginTop: '4px', display: 'block', fontWeight: '500' }}>
-                                                                        {isHindi ? '✓ पिन कोड स्वीकृत! कृपया डिलीवरी के लिए उपरोक्त सूची में से अपना गाँव/शहर चुनें।' : '✓ PIN code accepted! Please select your village/city from above list for delivery.'}
-                                                                    </small>
-                                                                </div>
-                                                            )}
-
-                                                            {user && user.mobile && (
-                                                                <div style={{ marginTop: '5px' }}>
-                                                                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#475569', cursor: 'pointer' }}>
-                                                                        <input
-                                                                            type="checkbox"
-                                                                            checked={isOrderingForSomeoneElse}
-                                                                            onChange={(e) => {
-                                                                                setIsOrderingForSomeoneElse(e.target.checked);
-                                                                                if (!e.target.checked) {
-                                                                                    setShippingDetails(prev => ({ ...prev, phone: user.mobile }));
-                                                                                }
-                                                                            }}
-                                                                        />
-                                                                        {isHindi ? 'किसी और के लिए ऑर्डर कर रहे हैं?' : (t('pharmacy.someoneElse') || 'Ordering for someone else?')}
-                                                                    </label>
-                                                                </div>
-                                                            )}
-
-                                                            {(isOrderingForSomeoneElse || !user || !user?.mobile) && (
-                                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '5px' }}>
-                                                                    <div>
-                                                                        <label style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                                                                            {isHindi ? 'प्राप्तकर्ता का फ़ोन नंबर' : (t('pharmacy.receiverPhone') || "Receiver's Phone Number")} <span style={{ color: '#ef4444' }}>*</span>
-                                                                        </label>
-                                                                        <input
-                                                                            type="tel"
-                                                                            maxLength={10}
-                                                                            value={shippingDetails.phone}
-                                                                            onChange={(e) => setShippingDetails(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
-                                                                            placeholder={isHindi ? "10 अंकों का मोबाइल नंबर" : "10-digit number"}
-                                                                            required
-                                                                            style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                                                        />
-                                                                    </div>
-                                                                    <div>
-                                                                        <label style={{ fontSize: '11px', fontWeight: '600', color: '#64748b', display: 'block', marginBottom: '4px' }}>
-                                                                            {isHindi ? 'वैकल्पिक मोबाइल नंबर' : (t('pharmacy.altPhone') || 'Alternate Phone')}
-                                                                        </label>
-                                                                        <input
-                                                                            type="tel"
-                                                                            maxLength={10}
-                                                                            value={shippingDetails.altPhone}
-                                                                            onChange={(e) => setShippingDetails(prev => ({ ...prev, altPhone: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
-                                                                            placeholder={isHindi ? "वैकल्पिक" : "Optional"}
-                                                                            style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                                                        />
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                )}
+                                                </div>
 
                                                 {/* Proceed to Step 2 Button */}
                                                 <button
@@ -1787,6 +1635,11 @@ const OrderMedicine = () => {
                                                     <span>{isHindi ? 'आगे बढ़ें (पर्ची अपलोड करें)' : 'Proceed to Step 2'}</span>
                                                     <ArrowRight size={18} />
                                                 </button>
+                                                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '10px' }}>
+                                                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 10px', borderRadius: '10px' }}>
+                                                        {isHindi ? 'चरण 1 का 4' : 'Step 1 of 4'}
+                                                    </span>
+                                                </div>
                                             </div>
                                         )}
 
@@ -1838,9 +1691,6 @@ const OrderMedicine = () => {
                                                         <FileText size={18} color="#3b82f6" />
                                                         2. {isHindi ? 'पर्चा अपलोड करें या फोन पर ऑर्डर करें' : (t('pharmacy.uploadPrescriptionStep') || 'Upload Prescription or Order by Phone')}
                                                     </h4>
-                                                    <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 8px', borderRadius: '10px' }}>
-                                                        {isHindi ? 'चरण 2 का 4' : 'Step 2 of 4'}
-                                                    </span>
                                                 </div>
 
                                                 {/* Two Equal Size Ordering Cards (Phone Call vs Prescription Upload) */}
@@ -2236,6 +2086,11 @@ const OrderMedicine = () => {
                                                     <ArrowRight size={18} />
                                                 </button>
                                             </div>
+                                            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                                                <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 10px', borderRadius: '10px' }}>
+                                                    {isHindi ? 'चरण 2 का 4' : 'Step 2 of 4'}
+                                                </span>
+                                            </div>
                                         </div>
                                     </div>
                                 )}
@@ -2249,9 +2104,6 @@ const OrderMedicine = () => {
                                                 <span style={{ fontSize: '18px' }}>💊</span>
                                                 3. {isHindi ? 'पर्ची की दवाई का चयन' : 'Medicine Selection'}
                                             </h4>
-                                            <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 8px', borderRadius: '10px' }}>
-                                                {isHindi ? 'चरण 3 का 4' : 'Step 3 of 4'}
-                                            </span>
                                         </div>
 
                                         {/* Selected Prescription Confirmation Card */}
@@ -2413,6 +2265,11 @@ const OrderMedicine = () => {
                                                     <ArrowRight size={18} />
                                                 </button>
                                             </div>
+                                            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                                                <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 10px', borderRadius: '10px' }}>
+                                                    {isHindi ? 'चरण 3 का 4' : 'Step 3 of 4'}
+                                                </span>
+                                            </div>
                                         </div>
                                     </div>
                                 )}
@@ -2426,9 +2283,6 @@ const OrderMedicine = () => {
                                                 <span style={{ fontSize: '18px' }}>📅</span>
                                                 4. {isHindi ? 'कोर्स अवधि एवं अंतिम विवरण' : 'Course Duration & Final Details'}
                                             </h4>
-                                            <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 8px', borderRadius: '10px' }}>
-                                                {isHindi ? 'चरण 4 का 4' : 'Step 4 of 4'}
-                                            </span>
                                         </div>
 
                                         {/* Course Duration Selector */}
@@ -2655,6 +2509,11 @@ const OrderMedicine = () => {
                                                     )}
                                                 </button>
                                             </div>
+                                            <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                                                <span style={{ fontSize: '11px', fontWeight: '700', color: '#2563eb', background: '#eff6ff', padding: '3px 10px', borderRadius: '10px' }}>
+                                                    {isHindi ? 'चरण 4 का 4' : 'Step 4 of 4'}
+                                                </span>
+                                            </div>
                                         </div>
                                     </div>
                                 )}
@@ -2805,8 +2664,7 @@ const OrderMedicine = () => {
                                                     className="btn-add-new-addr"
                                                     onClick={() => {
                                                         setIsAddingNewAddress(true);
-                                                        setIsOrderingForSomeoneElse(false);
-                                                        setShippingDetails({ _id: null, street: '', city: '', state: '', zip: '', phone: '', altPhone: '' });
+                                                        setShippingDetails({ _id: null, street: '', city: '', state: '', zip: '', phone: user?.mobile || guestMobile || '' });
                                                         setPincodeError('');
                                                     }}
                                                     style={{ fontSize: '12px', background: '#f7fafc', border: '1px solid #e2e8f0', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
@@ -2839,7 +2697,7 @@ const OrderMedicine = () => {
                                                             <div style={{ fontWeight: '600', marginBottom: '2px' }}>{addr.label || t('pharmacy.home')}</div>
                                                             <div style={{ color: '#4a5568' }}>{addr.street}, {addr.city}, {addr.zip}</div>
                                                             <div style={{ color: '#718096', fontSize: '12px', marginTop: '4px' }}>
-                                                                {isHindi ? 'मोबाइल: ' : 'Phone: '}{addr.phone} {addr.altPhone && `| ${isHindi ? 'अन्य: ' : 'Alt: '}${addr.altPhone}`}
+                                                                {isHindi ? 'मोबाइल: ' : 'Phone: '}{addr.phone}
                                                             </div>
                                                         </div>
                                                         <button
@@ -2907,7 +2765,7 @@ const OrderMedicine = () => {
                                             <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
                                                 <div className="form-group" style={{ flex: 1 }}>
                                                     <label>{t('pharmacy.pinCode')} <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 'normal' }}>{isHindi ? '(पहला चरण)' : '(Step 1)'}</span></label>
-                                                    <input type="text" required value={shippingDetails.zip} onChange={e => handleManualZipChange(e.target.value)} placeholder={t('pharmacy.placeholderPin')} />
+                                                    <input type="tel" inputMode="numeric" maxLength={6} required value={shippingDetails.zip} onChange={e => handleManualZipChange(e.target.value)} placeholder={t('pharmacy.placeholderPin')} />
                                                 </div>
                                                 <div className="form-group" style={{ flex: 1 }}>
                                                     <label>{t('pharmacy.state')}</label>
@@ -2922,7 +2780,7 @@ const OrderMedicine = () => {
                                             )}
 
                                             {/* Level 2: Dynamic Village/City Dropdown for this PIN Code */}
-                                            {shippingDetails.zip && !pincodeError && (
+                                            {/^\d{6}$/.test((shippingDetails.zip || '').trim()) && !pincodeError && getVillagesForPincode(shippingDetails.zip).length > 0 && (
                                                 <div className="form-group" style={{ marginBottom: '15px', background: '#f0fdf4', padding: '12px', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
                                                     <label style={{ fontSize: '13px', fontWeight: '700', color: '#166534', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
                                                         <CheckCircle size={16} color="#16a34a" />
@@ -2957,32 +2815,18 @@ const OrderMedicine = () => {
                                                     </small>
                                                 </div>
                                             )}
-                                            <div style={{ marginBottom: '15px', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', justifyContent: 'flex-start' }} onClick={() => setIsOrderingForSomeoneElse(!isOrderingForSomeoneElse)}>
+                                            <div className="form-group" style={{ marginBottom: '15px' }}>
+                                                <label>{isHindi ? 'डिलीवरी मोबाइल नंबर' : (t('pharmacy.phone') || 'Delivery Phone Number')}</label>
                                                 <input
-                                                    type="checkbox"
-                                                    id="someone-else"
-                                                    checked={isOrderingForSomeoneElse}
-                                                    onChange={e => {
-                                                        e.stopPropagation();
-                                                        setIsOrderingForSomeoneElse(e.target.checked);
-                                                    }}
-                                                    style={{ width: '18px', height: '18px', cursor: 'pointer', margin: 0 }}
+                                                    type="tel"
+                                                    inputMode="numeric"
+                                                    maxLength={10}
+                                                    required
+                                                    value={shippingDetails.phone}
+                                                    onChange={e => setShippingDetails({ ...shippingDetails, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                                                    placeholder={t('pharmacy.placeholderMobile')}
                                                 />
-                                                <label htmlFor="someone-else" style={{ margin: 0, cursor: 'pointer', fontWeight: '500', color: '#3182ce', fontSize: '14px' }}>{t('pharmacy.orderingForSomeoneElse')}</label>
                                             </div>
-
-                                            {isOrderingForSomeoneElse && (
-                                                <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
-                                                    <div className="form-group" style={{ flex: 1 }}>
-                                                        <label>{t('pharmacy.receiverPhone')}</label>
-                                                        <input type="text" required value={shippingDetails.phone} onChange={e => setShippingDetails({ ...shippingDetails, phone: e.target.value })} placeholder={t('pharmacy.placeholderMobile')} />
-                                                    </div>
-                                                    <div className="form-group" style={{ flex: 1 }}>
-                                                        <label>{t('pharmacy.altPhoneOptional')}</label>
-                                                        <input type="text" value={shippingDetails.altPhone || ''} onChange={e => setShippingDetails({ ...shippingDetails, altPhone: e.target.value })} placeholder={t('pharmacy.placeholderAltPhone')} />
-                                                    </div>
-                                                </div>
-                                            )}
                                             {savedAddresses.length > 0 && (
                                                 <button
                                                     type="button"

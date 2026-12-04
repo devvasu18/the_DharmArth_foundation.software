@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import RazorpayCheckout from 'react-native-razorpay';
 import api, { API_BASE_URL } from '../src/services/api';
@@ -72,6 +73,9 @@ export default function OrderMedicineScreen() {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [paymentSuccessInfo, setPaymentSuccessInfo] = useState(null);
   const [payingOrderId, setPayingOrderId] = useState(null);
+  const [streetSuggestions, setStreetSuggestions] = useState([]);
+  const [isDetecting, setIsDetecting] = useState(false);
+  const streetDebounceRef = useRef(null);
 
   const loadInitialData = useCallback(async () => {
     try {
@@ -136,21 +140,152 @@ export default function OrderMedicineScreen() {
     setRefreshing(false);
   };
 
-  // 2-level PIN -> Villages helpers
-  const acceptedPins = String(pharmacyConfig?.acceptedPincodes || '')
+  // 2-level PIN -> Villages helpers (strictly 6-digit numeric rule)
+  const cleanZip = String(shipping.zip || '').trim();
+  const isSixDigitPin = /^\d{6}$/.test(cleanZip);
+
+  const fromAcceptedPins = String(pharmacyConfig?.acceptedPincodes || '')
     .split(',')
     .map(p => p.trim())
     .filter(Boolean);
+  const acceptedPins = fromAcceptedPins.length > 0
+    ? fromAcceptedPins
+    : (pharmacyConfig?.pincodeVillages || []).map(m => String(m.pincode || '').trim()).filter(Boolean);
 
-  const matchedPinMapping = (pharmacyConfig?.pincodeVillages || []).find(
-    m => String(m.pincode || '').trim() === String(shipping.zip || '').trim()
-  );
+  const pvList = Array.isArray(pharmacyConfig?.pincodeVillages) ? pharmacyConfig.pincodeVillages : [];
+  const matchedPinMapping = isSixDigitPin
+    ? pvList.find(m => String(m.pincode || '').trim() === cleanZip)
+    : null;
 
-  const pinVillageOptions = matchedPinMapping
-    ? String(matchedPinMapping.villages || '').split(',').map(v => v.trim()).filter(Boolean)
-    : [];
+  const pinVillageOptions = !isSixDigitPin
+    ? []
+    : matchedPinMapping
+      ? String(matchedPinMapping.villages || '').split(',').map(v => v.trim()).filter(Boolean)
+      : pvList.length === 0 && pharmacyConfig?.serviceableVillages
+        ? String(pharmacyConfig.serviceableVillages).split(',').map(v => v.trim()).filter(Boolean)
+        : [];
 
-  const isPinServiceable = !shipping.zip.trim() || acceptedPins.length === 0 || acceptedPins.includes(shipping.zip.trim());
+  const isPinServiceable = !isSixDigitPin || acceptedPins.length === 0 || acceptedPins.includes(cleanZip);
+
+  const googleMapsKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || '';
+
+  const applyParsedAddress = (street, city, state, zip) => {
+    const cleanDetectedZip = String(zip || '').replace(/\D/g, '').slice(0, 6);
+    let matchedVillage = city || '';
+    if (/^\d{6}$/.test(cleanDetectedZip)) {
+      const m = (pharmacyConfig?.pincodeVillages || []).find(
+        pv => String(pv.pincode || '').trim() === cleanDetectedZip
+      );
+      const vList = m ? String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean) : [];
+      if (vList.length > 0) {
+        const found = vList.find(
+          v => (city || '').toLowerCase().includes(v.toLowerCase()) || v.toLowerCase().includes((city || '').toLowerCase())
+        );
+        matchedVillage = found || vList[0];
+      }
+    }
+    setShipping(prev => ({
+      ...prev,
+      street: street || prev.street,
+      city: matchedVillage || city || prev.city,
+      villageName: matchedVillage || prev.villageName,
+      state: state || prev.state || 'Rajasthan',
+      zip: cleanDetectedZip || prev.zip
+    }));
+  };
+
+  const handleStreetChange = (val) => {
+    setShipping(prev => ({ ...prev, street: val }));
+    if (streetDebounceRef.current) clearTimeout(streetDebounceRef.current);
+    if (!val || val.trim().length < 3 || !googleMapsKey) {
+      setStreetSuggestions([]);
+      return;
+    }
+    streetDebounceRef.current = setTimeout(async () => {
+      try {
+        const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(val)}&components=country:in&key=${googleMapsKey}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data.status === 'OK' && Array.isArray(data.predictions)) {
+          setStreetSuggestions(data.predictions.slice(0, 5));
+        } else {
+          setStreetSuggestions([]);
+        }
+      } catch {
+        setStreetSuggestions([]);
+      }
+    }, 350);
+  };
+
+  const handleSelectSuggestion = async (placeId) => {
+    if (!googleMapsKey) return;
+    try {
+      const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${encodeURIComponent(placeId)}&fields=address_components,formatted_address&key=${googleMapsKey}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const place = data.result;
+      if (data.status === 'OK' && place) {
+        let city = '';
+        let state = '';
+        let zip = '';
+        (place.address_components || []).forEach(c => {
+          if (c.types.includes('locality')) city = c.long_name;
+          else if (c.types.includes('sublocality_level_1') && !city) city = c.long_name;
+          if (c.types.includes('administrative_area_level_1')) state = c.long_name;
+          if (c.types.includes('postal_code')) zip = c.long_name;
+        });
+        applyParsedAddress(place.formatted_address, city, state, zip);
+      }
+    } catch (e) {
+      console.error('Place details error:', e.message);
+    } finally {
+      setStreetSuggestions([]);
+    }
+  };
+
+  const handleDetectLocation = async () => {
+    if (!googleMapsKey) {
+      Alert.alert('Unavailable', 'Google Maps key not configured.');
+      return;
+    }
+    setIsDetecting(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          isHindi ? 'अनुमति आवश्यक' : 'Permission Required',
+          isHindi ? 'लोकेशन पता करने के लिए अनुमति दें।' : 'Please allow location permission to auto-fill your address.'
+        );
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const { latitude, longitude } = pos.coords;
+      const res = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${googleMapsKey}`);
+      const data = await res.json();
+      if (data.status === 'OK' && data.results?.[0]) {
+        const result = data.results[0];
+        let city = '';
+        let state = '';
+        let zip = '';
+        (result.address_components || []).forEach(c => {
+          if (c.types.includes('locality')) city = c.long_name;
+          else if (c.types.includes('sublocality_level_1') && !city) city = c.long_name;
+          else if (c.types.includes('postal_town') && !city) city = c.long_name;
+          else if (c.types.includes('administrative_area_level_2') && !city) city = c.long_name;
+          if (c.types.includes('administrative_area_level_1')) state = c.long_name;
+          if (c.types.includes('postal_code')) zip = c.long_name;
+        });
+        applyParsedAddress(result.formatted_address, city, state, zip);
+        setStreetSuggestions([]);
+      } else {
+        Alert.alert('Error', isHindi ? 'पता प्राप्त नहीं हो सका।' : 'Could not fetch address from location.');
+      }
+    } catch (e) {
+      Alert.alert('Error', isHindi ? 'लोकेशन प्राप्त करने में समस्या।' : 'Failed to detect location.');
+    } finally {
+      setIsDetecting(false);
+    }
+  };
 
   const getContactTiming = () => {
     const hour = new Date().getHours();
@@ -578,7 +713,7 @@ export default function OrderMedicineScreen() {
               {step === 1 && (
                 <View>
                   <Text style={styles.stepTitle}>{isHindi ? '1. डिलीवरी का पता' : '1. Delivery Address'}</Text>
-
+ 
                   {savedAddresses.length > 0 && (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
                       {savedAddresses.map((addr, idx) => (
@@ -588,23 +723,84 @@ export default function OrderMedicineScreen() {
                           onPress={() => setShipping(prev => ({ ...prev, ...addr }))}
                         >
                           <Ionicons name="location" size={14} color="#0284c7" />
-                          <Text style={styles.savedChipText}>{addr.villageName || addr.city} ({addr.zip})</Text>
+                          <Text style={styles.savedChipText}>
+                            {isHindi ? `पता ${idx + 1}` : `Add ${idx + 1}`}
+                          </Text>
                         </TouchableOpacity>
                       ))}
                     </ScrollView>
                   )}
 
-                  <Text style={styles.label}>{isHindi ? 'पिन कोड (PIN Code) *' : 'PIN Code *'}</Text>
+                  <Text style={styles.label}>{isHindi ? 'पूरा पता (गली / मोहल्ला / मकान नं.) *' : 'Street / House Address *'}</Text>
+                  <View style={styles.streetRow}>
+                    <TextInput
+                      style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                      value={shipping.street}
+                      onChangeText={handleStreetChange}
+                      placeholder={isDetecting
+                        ? (isHindi ? 'लोकेशन खोजी जा रही है...' : 'Detecting location...')
+                        : (isHindi ? 'जैसे: नया बाजार, सुजानगढ़ रोड' : 'House/Plot No, Street, Landmark...')}
+                    />
+                    <TouchableOpacity
+                      style={styles.detectBtn}
+                      onPress={handleDetectLocation}
+                      disabled={isDetecting}
+                    >
+                      {isDetecting ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <>
+                          <Ionicons name="locate" size={15} color="#fff" />
+                          <Text style={styles.detectBtnText}>{isHindi ? 'पता लगाएं' : 'Detect'}</Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  {streetSuggestions.length > 0 && (
+                    <View style={styles.suggestionsBox}>
+                      {streetSuggestions.map((sug) => (
+                        <TouchableOpacity
+                          key={sug.place_id}
+                          style={styles.suggestionItem}
+                          onPress={() => handleSelectSuggestion(sug.place_id)}
+                        >
+                          <Ionicons name="location-outline" size={16} color="#0284c7" style={{ marginTop: 2 }} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.suggestionMain}>{sug.structured_formatting?.main_text || sug.description}</Text>
+                            {Boolean(sug.structured_formatting?.secondary_text) && (
+                              <Text style={styles.suggestionSub}>{sug.structured_formatting.secondary_text}</Text>
+                            )}
+                          </View>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+
+                  <Text style={[styles.label, { marginTop: 12 }]}>{isHindi ? 'पिन कोड (PIN Code) *' : 'PIN Code *'}</Text>
                   <TextInput
                     style={styles.input}
                     keyboardType="number-pad"
                     maxLength={6}
                     value={shipping.zip}
-                    onChangeText={(val) => setShipping(prev => ({ ...prev, zip: val.replace(/\D/g, ''), villageName: '', city: '' }))}
+                    onChangeText={(val) => {
+                      const nextZip = val.replace(/\D/g, '').slice(0, 6);
+                      let autoVillage = '';
+                      if (/^\d{6}$/.test(nextZip)) {
+                        const m = pvList.find(pv => String(pv.pincode || '').trim() === nextZip);
+                        const vList = m
+                          ? String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean)
+                          : pvList.length === 0 && pharmacyConfig?.serviceableVillages
+                            ? String(pharmacyConfig.serviceableVillages).split(',').map(v => v.trim()).filter(Boolean)
+                            : [];
+                        if (vList.length > 0) autoVillage = vList[0];
+                      }
+                      setShipping(prev => ({ ...prev, zip: nextZip, villageName: autoVillage, city: autoVillage }));
+                    }}
                     placeholder="e.g. 331502"
                   />
 
-                  {shipping.zip.length === 6 && !isPinServiceable && (
+                  {isSixDigitPin && !isPinServiceable && (
                     <View style={styles.warnBox}>
                       <Text style={styles.warnText}>
                         {pharmacyConfig?.unserviceableNotice || 'Service is not available in this PIN code yet.'}
@@ -612,9 +808,11 @@ export default function OrderMedicineScreen() {
                     </View>
                   )}
 
-                  {pinVillageOptions.length > 0 && (
-                    <View style={{ marginBottom: 12 }}>
-                      <Text style={styles.label}>{isHindi ? 'गाँव / शहर चुनें *' : 'Select Village / City *'}</Text>
+                  {isSixDigitPin && isPinServiceable && pinVillageOptions.length > 0 && (
+                    <View style={{ marginBottom: 12, backgroundColor: '#f0fdf4', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#bbf7d0' }}>
+                      <Text style={[styles.label, { color: '#166534' }]}>
+                        {isHindi ? `गाँव / शहर चुनें (पिन ${cleanZip} के लिए) *` : `Select Village / City (For PIN ${cleanZip}) *`}
+                      </Text>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                         {pinVillageOptions.map((vil) => {
                           const active = shipping.villageName === vil || shipping.city === vil;
@@ -631,14 +829,6 @@ export default function OrderMedicineScreen() {
                       </View>
                     </View>
                   )}
-
-                  <Text style={styles.label}>{isHindi ? 'पूरा पता (गली / मोहल्ला / मकान नं.) *' : 'Street / House Address *'}</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={shipping.street}
-                    onChangeText={(val) => setShipping(prev => ({ ...prev, street: val }))}
-                    placeholder={isHindi ? 'जैसे: नया बाजार, सुजानगढ़ रोड' : 'Street, Landmark...'}
-                  />
 
                   <Text style={styles.label}>{isHindi ? 'डिलीवरी मोबाइल नंबर *' : 'Delivery Mobile Number *'}</Text>
                   <TextInput
@@ -1078,5 +1268,12 @@ const styles = StyleSheet.create({
   modalTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', textAlign: 'center', marginTop: 8, marginBottom: 8 },
   modalDesc: { fontSize: 13, color: '#475569', textAlign: 'center', marginBottom: 16, lineHeight: 19 },
   billItemRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
-  divider: { height: 1, backgroundColor: '#e2e8f0', marginVertical: 10 }
+  divider: { height: 1, backgroundColor: '#e2e8f0', marginVertical: 10 },
+  streetRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  detectBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#2563eb', paddingHorizontal: 12, paddingVertical: 11, borderRadius: 10 },
+  detectBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  suggestionsBox: { marginTop: 6, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, backgroundColor: '#fff', overflow: 'hidden' },
+  suggestionItem: { flexDirection: 'row', gap: 8, padding: 10, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' },
+  suggestionMain: { fontSize: 13, fontWeight: '700', color: '#1e293b' },
+  suggestionSub: { fontSize: 11, color: '#64748b', marginTop: 2 }
 });

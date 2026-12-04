@@ -80,8 +80,10 @@ exports.uploadPrescription = async (req, res) => {
         if (parsedShippingAddress && parsedShippingAddress.zip) {
             const { getPharmacyConfig } = require('./settingsController');
             const config = await getPharmacyConfig();
-            if (config.acceptedPincodes && config.acceptedPincodes.trim() !== '') {
-                const allowedPincodes = config.acceptedPincodes.split(',').map(pin => pin.trim());
+            const fromAccepted = String(config.acceptedPincodes || '').split(',').map(pin => pin.trim()).filter(Boolean);
+            const fromMappings = (config.pincodeVillages || []).map(pv => String(pv?.pincode || '').trim()).filter(Boolean);
+            const allowedPincodes = fromAccepted.length > 0 ? fromAccepted : fromMappings;
+            if (allowedPincodes.length > 0) {
                 const userPincode = parsedShippingAddress.zip.trim();
                 if (!allowedPincodes.includes(userPincode)) {
                     return res.status(400).json({ 

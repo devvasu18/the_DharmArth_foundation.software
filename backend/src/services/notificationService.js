@@ -60,7 +60,12 @@ class NotificationService {
                     userIds: [userId],
                     title: type.replace(/_/g, ' '),
                     message: message,
-                    useRingingSound: true
+                    useRingingSound: true,
+                    data: {
+                        type,
+                        referenceId: referenceId ? String(referenceId) : '',
+                        onModel: onModel || ''
+                    }
                 });
             }
 

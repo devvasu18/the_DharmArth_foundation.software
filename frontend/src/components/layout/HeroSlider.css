@@ -364,8 +364,8 @@
         display: none !important;
     }
 
-    .hero-visual-dots {
-        display: none;
+    .hero-dots.hero-visual-dots {
+        display: none !important;
     }
 
     .hero-dots {

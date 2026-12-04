@@ -73,6 +73,31 @@ function RootLayoutNav() {
     performNavigationCheck();
   }, [user, loading, segments, onboardingChecked]);
 
+  useEffect(() => {
+    const handleNotifClick = (event) => {
+      try {
+        const data = event?.notification?.additionalData || {};
+        const refId = data.referenceId;
+        const onModel = data.onModel;
+        const type = data.type;
+        if (refId && (onModel === 'Prescription' || type === 'PRESCRIPTION_VERIFIED')) {
+          router.push(`/checkout/${refId}`);
+        } else if (refId && (onModel === 'Order' || type === 'RESTOCK_ALERT' || type === 'ORDER_ARRIVED_AT_PARTNER_SHOP')) {
+          router.push(`/track/${refId}`);
+        } else if (type) {
+          router.push('/notifications');
+        }
+      } catch (e) {
+        console.error('Notification click routing failed:', e);
+      }
+    };
+
+    OneSignal.Notifications.addEventListener('click', handleNotifClick);
+    return () => {
+      OneSignal.Notifications.removeEventListener('click', handleNotifClick);
+    };
+  }, [router]);
+
   if (loading || !onboardingChecked) {
     return (
       <View style={styles.loadingContainer}>

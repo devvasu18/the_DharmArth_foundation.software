@@ -19,7 +19,7 @@ class OneSignalService {
      * @param {string} params.message - Notification Message body
      * @param {boolean} params.useRingingSound - Whether to play the loud ringing sound
      */
-    async sendPush({ userIds, title, message, useRingingSound = true }) {
+    async sendPush({ userIds, title, message, useRingingSound = true, data = null }) {
         if (!this.appId || !this.restApiKey) {
             console.warn('[ONESIGNAL] App ID or REST API Key not configured. Skipping push notification.');
             return;
@@ -37,6 +37,10 @@ class OneSignalService {
             headings: { en: title || 'New Notification' },
             contents: { en: message },
         };
+
+        if (data && typeof data === 'object') {
+            payload.data = data;
+        }
 
         if (useRingingSound) {
             // iOS custom sound

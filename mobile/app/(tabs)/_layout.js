@@ -84,6 +84,8 @@ export default function TabLayout() {
 
     socketRef.current.on('payout_processed', handleNewNotif);
     socketRef.current.on('payout_rejected', handleNewNotif);
+    socketRef.current.on('new_notification', handleNewNotif);
+    socketRef.current.on('order_status_updated', handleNewNotif);
 
     return () => {
       if (socketRef.current) socketRef.current.disconnect();

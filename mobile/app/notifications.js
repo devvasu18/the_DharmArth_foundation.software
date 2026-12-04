@@ -52,26 +52,60 @@ export default function NotificationsScreen() {
     }
   };
 
-  const renderItem = ({ item }) => (
-    <View style={[styles.notifItem, !item.isRead && styles.unreadItem]}>
-      <View style={[styles.iconContainer, { backgroundColor: item.type === 'error' ? '#fef2f2' : '#ecfdf5' }]}>
-        <Ionicons 
-          name={item.type === 'error' ? "alert-circle" : "notifications"} 
-          size={20} 
-          color={item.type === 'error' ? "#ef4444" : "#00bfa5"} 
-        />
-      </View>
-      <View style={styles.notifContent}>
-        <Text style={[styles.notifMessage, !item.isRead && styles.unreadText]}>
-          {item.message}
-        </Text>
-        <Text style={styles.notifDate}>
-          {new Date(item.createdAt).toLocaleString()}
-        </Text>
-      </View>
-      {!item.isRead && <View style={styles.unreadDot} />}
-    </View>
-  );
+  const getNotificationTarget = (item) => {
+    const refId = item?.referenceId;
+    if (!refId) return null;
+    if (item.onModel === 'Prescription' || item.type === 'PRESCRIPTION_VERIFIED') {
+      return `/checkout/${refId}`;
+    }
+    if (item.onModel === 'Order' || item.type === 'RESTOCK_ALERT' || item.type === 'ORDER_ARRIVED_AT_PARTNER_SHOP') {
+      return `/track/${refId}`;
+    }
+    return null;
+  };
+
+  const handlePressNotification = (item) => {
+    const target = getNotificationTarget(item);
+    if (target) {
+      setNotifications(prev => prev.map(n => (n._id === item._id ? { ...n, isRead: true } : n)));
+      router.push(target);
+    }
+  };
+
+  const renderItem = ({ item }) => {
+    const target = getNotificationTarget(item);
+    return (
+      <TouchableOpacity
+        activeOpacity={target ? 0.7 : 1}
+        onPress={() => handlePressNotification(item)}
+        style={[styles.notifItem, !item.isRead && styles.unreadItem]}
+      >
+        <View style={[styles.iconContainer, { backgroundColor: item.type === 'error' ? '#fef2f2' : '#ecfdf5' }]}>
+          <Ionicons 
+            name={item.type === 'error' ? "alert-circle" : "notifications"} 
+            size={20} 
+            color={item.type === 'error' ? "#ef4444" : "#00bfa5"} 
+          />
+        </View>
+        <View style={styles.notifContent}>
+          <Text style={[styles.notifMessage, !item.isRead && styles.unreadText]}>
+            {item.message}
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+            <Text style={styles.notifDate}>
+              {new Date(item.createdAt).toLocaleString()}
+            </Text>
+            {target && (
+              <Text style={{ fontSize: 11, fontWeight: '700', color: '#0284c7' }}>
+                {target.startsWith('/checkout/') ? 'Open Checkout →' : 'Track Order →'}
+              </Text>
+            )}
+          </View>
+        </View>
+        {!item.isRead && <View style={styles.unreadDot} />}
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={styles.container}>
