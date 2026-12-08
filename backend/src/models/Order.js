@@ -63,6 +63,11 @@ const orderSchema = new mongoose.Schema({
         enum: ['Home Delivery', 'Bus / Partner Shop Pickup'],
         default: 'Bus / Partner Shop Pickup'
     },
+    busPickupType: {
+        type: String,
+        enum: ['Partner Shop', 'Direct Bus', 'Home Delivery'],
+        default: 'Partner Shop'
+    },
     advancePaymentDetails: {
         isAdvanceOrder: { type: Boolean, default: false },
         tokenPercentage: { type: Number, default: 50 },
@@ -83,7 +88,24 @@ const orderSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['Awaiting Approval', 'Payment Pending', 'Doctor Consultation Pending', 'Advance Paid', 'Processing', 'Ready for Packing', 'Ready for Dispatch', 'In Transit', 'Arrived at Partner Shop', 'Out for Delivery', 'Delivered', 'Cancelled'],
+        enum: [
+            'Awaiting Approval',
+            'Payment Pending',
+            'Doctor Consultation Pending',
+            'Advance Paid',
+            'Processing',
+            'Ready for Packing',
+            'Ready for Dispatch',
+            'Dispatched',
+            'Assigned to Bus',
+            'In Transit',
+            'Reached Destination',
+            'Arrived at Partner Shop',
+            'Ready for Direct Bus Pickup',
+            'Out for Delivery',
+            'Delivered',
+            'Cancelled'
+        ],
         default: 'Payment Pending'
     },
     shippingAddress: {
@@ -100,10 +122,22 @@ const orderSchema = new mongoose.Schema({
         partnerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         shopName: String,
         location: String,
+        partnerMobile: String,
         receivedFromBusAt: Date,
         pickupOtp: String,
+        handedOverAt: Date,
         codCollected: { type: Boolean, default: false },
-        codAmount: { type: Number, default: 0 }
+        codAmount: { type: Number, default: 0 },
+        amountToCollectFromCustomer: { type: Number, default: 0 },
+        amountAdminToCollectFromPartner: { type: Number, default: 0 },
+        partnerCommission: { type: Number, default: 0 },
+        adminSettlementStatus: {
+            type: String,
+            enum: ['Not Applicable', 'Pending', 'Settled'],
+            default: 'Not Applicable'
+        },
+        settledToAdminAt: Date,
+        settlementNote: String
     },
     paymentDetails: {
         method: { type: String, enum: ['COD', 'Online', 'Wallet', 'PARTNER_COD'], default: 'Online' },
@@ -130,12 +164,23 @@ const orderSchema = new mongoose.Schema({
         busNumber: String,
         busName: String,
         vehicleName: String,
+        driverName: String,
         conductorNumber: String,
         routeName: String,
         busImage: String,
         pickupStoppage: String,
+        pickupLocation: String,
+        scheduledDepartureTime: String,
         estimatedArrivalTime: String,
-        dispatchedAt: Date
+        actualDepartureTime: Date,
+        dispatchedAt: Date,
+        delayMinutes: { type: Number, default: 0 },
+        scheduleNote: String,
+        scheduleUpdatedAt: Date,
+        autoStatusDelayMinutes: { type: Number, default: 15 },
+        approachingNotifiedAt: Date,
+        reachedNotifiedAt: Date,
+        directPickupOtp: String
     },
     margOrderDetails: {
         margOrderNo: String,

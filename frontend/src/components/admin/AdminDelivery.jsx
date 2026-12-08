@@ -12,6 +12,7 @@ const AdminDelivery = () => {
     const [newBus, setNewBus] = useState({ 
         busNumber: '', 
         busName: '',
+        driverName: '',
         mobileNumber: '', 
         comment: '', 
         image: '',
@@ -23,6 +24,9 @@ const AdminDelivery = () => {
     const [showBusForm, setShowBusForm] = useState(false);
     const [editRouteId, setEditRouteId] = useState(null);
     const [editBusId, setEditBusId] = useState(null);
+    const [pincodeVillages, setPincodeVillages] = useState([]);
+    const [selectedPin, setSelectedPin] = useState('');
+    const [selectedVillage, setSelectedVillage] = useState('');
 
     // Custom Modal State
     const [modal, setModal] = useState({
@@ -35,6 +39,25 @@ const AdminDelivery = () => {
 
     useEffect(() => {
         fetchRoutes();
+        api.get('/settings/pharmacy/public')
+            .then(res => {
+                const pv = Array.isArray(res.data?.pincodeVillages) ? res.data.pincodeVillages : [];
+                const parsed = pv
+                    .map(item => ({
+                        pincode: String(item.pincode || '').trim(),
+                        villages: String(item.villages || '')
+                            .split(',')
+                            .map(v => v.trim())
+                            .filter(Boolean)
+                    }))
+                    .filter(item => item.pincode || item.villages.length > 0);
+                setPincodeVillages(parsed);
+                if (parsed.length > 0) {
+                    setSelectedPin(parsed[0].pincode);
+                    setSelectedVillage(parsed[0].villages[0] || '');
+                }
+            })
+            .catch(() => {});
     }, []);
 
     const fetchRoutes = async () => {
@@ -81,6 +104,28 @@ const AdminDelivery = () => {
     };
 
     const handleAddStop = () => setStops([...stops, '']);
+
+    const availableVillagesForPin = (() => {
+        if (!selectedPin) {
+            return Array.from(new Set(pincodeVillages.flatMap(p => p.villages)));
+        }
+        const match = pincodeVillages.find(p => p.pincode === selectedPin);
+        return match ? match.villages : [];
+    })();
+
+    const handleAddSelectedVillageStop = () => {
+        const villageToAdd = (selectedVillage || '').trim();
+        if (!villageToAdd) return;
+        if (stops.length === 1 && !String(stops[0] || '').trim()) {
+            setStops([villageToAdd]);
+            return;
+        }
+        if (stops.some(s => String(s || '').trim().toLowerCase() === villageToAdd.toLowerCase())) {
+            triggerModal('error', 'Duplicate Stop', `${villageToAdd} is already added to this route.`);
+            return;
+        }
+        setStops([...stops, villageToAdd]);
+    };
     
     const handleStopChange = (index, value) => {
         const newStops = [...stops];
@@ -156,6 +201,7 @@ const AdminDelivery = () => {
             setNewBus({
                 busNumber: '', 
                 busName: '',
+                driverName: '',
                 mobileNumber: '', 
                 comment: '', 
                 image: '',
@@ -209,6 +255,7 @@ const AdminDelivery = () => {
         setNewBus({
             busNumber: bus.busNumber,
             busName: bus.busName || '',
+            driverName: bus.driverName || '',
             mobileNumber: bus.mobileNumber || '',
             comment: bus.comment || '',
             image: bus.image || '',
@@ -360,6 +407,43 @@ const AdminDelivery = () => {
                                 </div>
                                 <div className="w-group">
                                     <label>Defined Stops (Sequential Order)</label>
+                                    {pincodeVillages.length > 0 && (
+                                        <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap', background: '#f8fafc', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                                            <select
+                                                value={selectedPin}
+                                                onChange={(e) => {
+                                                    const nextPin = e.target.value;
+                                                    setSelectedPin(nextPin);
+                                                    const match = pincodeVillages.find(p => p.pincode === nextPin);
+                                                    setSelectedVillage(match?.villages?.[0] || '');
+                                                }}
+                                                style={{ minWidth: '140px', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff' }}
+                                            >
+                                                <option value="">All PIN Codes</option>
+                                                {pincodeVillages.map((p, idx) => (
+                                                    <option key={idx} value={p.pincode}>{p.pincode}</option>
+                                                ))}
+                                            </select>
+                                            <select
+                                                value={selectedVillage}
+                                                onChange={(e) => setSelectedVillage(e.target.value)}
+                                                style={{ flex: 1, minWidth: '180px', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff' }}
+                                            >
+                                                <option value="">-- Select Village / Stop --</option>
+                                                {availableVillagesForPin.map((v, idx) => (
+                                                    <option key={idx} value={v}>{v}</option>
+                                                ))}
+                                            </select>
+                                            <button
+                                                type="button"
+                                                onClick={handleAddSelectedVillageStop}
+                                                disabled={!selectedVillage}
+                                                style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#fff', fontWeight: 700, cursor: selectedVillage ? 'pointer' : 'not-allowed', opacity: selectedVillage ? 1 : 0.6 }}
+                                            >
+                                                + Add Village Stop
+                                            </button>
+                                        </div>
+                                    )}
                                     <div className="stops-sequence">
                                         {stops.map((stop, index) => (
                                             <div key={index} className="stop-input-row">
@@ -368,7 +452,7 @@ const AdminDelivery = () => {
                                                     type="text" 
                                                     value={stop} 
                                                     onChange={(e) => handleStopChange(index, e.target.value)}
-                                                    placeholder="Enter location name"
+                                                    placeholder="Select village above or enter stop name"
                                                     required
                                                 />
                                                 {stops.length > 1 && (
@@ -379,7 +463,7 @@ const AdminDelivery = () => {
                                             </div>
                                         ))}
                                         <button type="button" className="btn-add-stop-w" onClick={handleAddStop}>
-                                            <Plus size={16} /> Add Next Station
+                                            <Plus size={16} /> Add Custom Station
                                         </button>
                                     </div>
                                 </div>
@@ -458,6 +542,10 @@ const AdminDelivery = () => {
                                                         }} 
                                                         required 
                                                     />
+                                                </div>
+                                                <div className="f-group">
+                                                    <label>Driver Name</label>
+                                                    <input type="text" placeholder="Driver Full Name" value={newBus.driverName} onChange={e => setNewBus({...newBus, driverName: e.target.value})} />
                                                 </div>
                                                 <div className="f-group">
                                                     <label>Driver Phone</label>

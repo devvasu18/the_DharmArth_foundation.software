@@ -15,7 +15,10 @@ const {
     bulkUpdateAssignmentStatus,
     suggestRoutes,
     updateBus,
-    deleteBus
+    deleteBus,
+    updateBusSchedule,
+    markOrderReachedDestination,
+    verifyDirectBusHandoverOtp
 } = require('../controllers/deliveryController');
 const { protect, checkPermission } = require('../middlewares/authMiddleware');
 
@@ -85,5 +88,10 @@ router.get('/suggest-routes', protect, suggestRoutes);
 router.get('/my-assignments', protect, getAssignedOrders);
 router.patch('/assignments/bulk-status', protect, bulkUpdateAssignmentStatus);
 router.patch('/assignments/:id/status', protect, updateAssignmentStatus);
+
+// Bus Schedule Delay / Reached Destination / Direct Bus OTP Handover
+router.patch('/orders/:id/schedule', protect, checkPermission('Delivery Management', 'edit'), updateBusSchedule);
+router.post('/orders/:id/reached-destination', protect, checkPermission('Delivery Management', 'edit'), markOrderReachedDestination);
+router.post('/orders/:id/direct-handover-otp', protect, checkPermission('Delivery Management', 'edit'), verifyDirectBusHandoverOtp);
 
 module.exports = router;

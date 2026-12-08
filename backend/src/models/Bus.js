@@ -7,6 +7,7 @@ const busSchema = new mongoose.Schema({
         unique: true
     },
     busName: String,
+    driverName: String,
     routeId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'BusRoute',

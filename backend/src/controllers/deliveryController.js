@@ -113,11 +113,11 @@ exports.deleteBus = async (req, res) => {
 // --- Delivery Assignment (Admin) ---
 
 exports.assignDelivery = async (req, res) => {
-    const { orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, estimatedArrivalTime, vehicleName } = req.body;
+    const { orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes } = req.body;
     try {
         const result = await processAssignment({
-            orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, estimatedArrivalTime, vehicleName
-        });
+            orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes
+        }, true, req.app.get('io'));
         res.status(201).json(result);
     } catch (error) {
         res.status(400).json({ message: error.message });
@@ -125,7 +125,7 @@ exports.assignDelivery = async (req, res) => {
 };
 
 exports.bulkAssignDelivery = async (req, res) => {
-    const { orderIds, deliveryBoyId, busId, routeId, notes, pickupStoppage, estimatedArrivalTime, vehicleName } = req.body;
+    const { orderIds, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes } = req.body;
     
     if (!Array.isArray(orderIds) || orderIds.length === 0) {
         return res.status(400).json({ message: 'No orders selected for bulk assignment' });
@@ -134,19 +134,20 @@ exports.bulkAssignDelivery = async (req, res) => {
     try {
         const results = [];
         const errors = [];
+        const io = req.app.get('io');
 
         for (const orderId of orderIds) {
             try {
                 const result = await processAssignment({
-                    orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, estimatedArrivalTime, vehicleName
-                }, false); // Pass false to skip individual WhatsApp notifications
+                    orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes
+                }, false, io); // Pass false to skip individual delivery-boy WhatsApp notifications
                 results.push(result);
             } catch (err) {
                 errors.push({ orderId, message: err.message });
             }
         }
 
-        // Send a single WhatsApp notification for the batch
+        // Send a single WhatsApp notification for the batch to Delivery Boy
         const User = require('../models/User');
         const deliveryBoy = await User.findById(deliveryBoyId);
         if (deliveryBoy && deliveryBoy.mobile && results.length > 0) {
@@ -178,11 +179,17 @@ exports.bulkAssignDelivery = async (req, res) => {
 };
 
 // Internal helper for assignment logic
-const processAssignment = async (data, sendNotification = true) => {
-    const { orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, estimatedArrivalTime, vehicleName } = data;
+const processAssignment = async (data, sendDeliveryBoyNotification = true, io = null) => {
+    const { orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes } = data;
+    const { findPartnerForVillage } = require('../utils/busDeliveryHelper');
+    const User = require('../models/User');
+    const notificationService = require('../services/notificationService');
     
     // 1. Check if Order exists and is paid (or COD)
-    const order = await Order.findById(orderId);
+    const orderQuery = Order.findById(orderId);
+    const order = orderQuery && typeof orderQuery.populate === 'function'
+        ? await orderQuery.populate('user', 'name mobile email')
+        : await orderQuery;
     if (!order) throw new Error(`Order ${orderId} not found`);
 
     const isPaid = order.paymentDetails && ['Completed', 'Partially Paid'].includes(order.paymentDetails.status);
@@ -201,48 +208,98 @@ const processAssignment = async (data, sendNotification = true) => {
         throw new Error(`Order ${orderId} is already assigned`);
     }
 
+    const bus = busId ? await Bus.findById(busId) : null;
+    const route = routeId ? await BusRoute.findById(routeId) : null;
+
+    const matchedTiming = bus?.stopTimings?.find(
+        st => String(st.stopName || '').trim().toLowerCase() === String(pickupStoppage || '').trim().toLowerCase()
+    );
+    const resolvedEta = estimatedArrivalTime || matchedTiming?.arrivalTime || 'As per schedule';
+    const resolvedDeparture = bus?.timing || bus?.stopTimings?.[0]?.departureTime || '';
+    const resolvedPickupLoc = pickupLocation || pickupStoppage || order.shippingAddress?.stoppageName || order.shippingAddress?.villageName || '';
+
     const assignment = await DeliveryAssignment.create({
         orderId,
         deliveryBoyId,
         busId,
         routeId,
         pickupStoppage,
-        estimatedArrivalTime,
-        vehicleName,
+        estimatedArrivalTime: resolvedEta,
+        vehicleName: vehicleName || bus?.busName || '',
+        driverNumber: bus?.mobileNumber || '',
         notes
     });
 
-    // 3. Sync dispatch details to Order
-    const bus = await Bus.findById(busId);
-    const route = await BusRoute.findById(routeId);
-
-    await Order.findByIdAndUpdate(orderId, { 
-        status: 'Out for Delivery',
-        $push: { statusHistory: { status: 'Out for Delivery', note: `Assigned to ${bus?.busName || 'Vehicle'} (${bus?.busNumber || 'N/A'})` } },
-        $set: {
-            dispatchDetails: {
-                busId: bus?._id,
-                busNumber: bus?.busNumber,
-                busName: bus?.busName,
-                vehicleName,
-                conductorNumber: bus?.mobileNumber, 
-                routeName: route?.routeName,
-                busImage: bus?.image,
-                pickupStoppage,
-                estimatedArrivalTime,
-                dispatchedAt: Date.now()
+    // Backfill partnerShop.partnerId if missing and Scenario A
+    let partnerUser = null;
+    if (order.busPickupType !== 'Direct Bus' && order.deliveryMode !== 'Home Delivery') {
+        if (order.partnerShop?.partnerId) {
+            const pQuery = User.findById(order.partnerShop.partnerId);
+            partnerUser = pQuery && typeof pQuery.select === 'function'
+                ? await pQuery.select('_id name mobile assignedShopName assignedVillage')
+                : await pQuery;
+        } else {
+            const village = order.shippingAddress?.villageName || order.shippingAddress?.city;
+            partnerUser = await findPartnerForVillage(village);
+            if (partnerUser) {
+                order.partnerShop = {
+                    ...(order.partnerShop || {}),
+                    partnerId: partnerUser._id,
+                    shopName: partnerUser.assignedShopName || partnerUser.name || village,
+                    location: resolvedPickupLoc || village,
+                    partnerMobile: partnerUser.mobile || ''
+                };
             }
         }
-    });
+    }
 
-    // 4. WhatsApp Notification to Delivery Boy & Delivery Partner (with bus photo, number, time, arrival time)
-    if (sendNotification) {
-        const User = require('../models/User');
+    const delayMins = Number(autoStatusDelayMinutes) >= 5 ? Number(autoStatusDelayMinutes) : 15;
+
+    await Order.findByIdAndUpdate(
+        orderId,
+        {
+            status: 'Assigned to Bus',
+            $push: {
+                statusHistory: {
+                    status: 'Assigned to Bus',
+                    note: `Assigned to ${bus?.busName || vehicleName || 'Bus'} (${bus?.busNumber || 'N/A'}) - Driver: ${bus?.driverName || 'N/A'} (${bus?.mobileNumber || 'N/A'})`
+                }
+            },
+            $set: {
+                ...(order.partnerShop ? { partnerShop: order.partnerShop } : {}),
+                dispatchDetails: {
+                    busId: bus?._id,
+                    busNumber: bus?.busNumber,
+                    busName: bus?.busName,
+                    vehicleName: vehicleName || bus?.busName,
+                    driverName: bus?.driverName || '',
+                    conductorNumber: bus?.mobileNumber,
+                    routeName: route?.routeName,
+                    busImage: bus?.image,
+                    pickupStoppage,
+                    pickupLocation: resolvedPickupLoc,
+                    scheduledDepartureTime: resolvedDeparture,
+                    estimatedArrivalTime: resolvedEta,
+                    dispatchedAt: new Date(),
+                    delayMinutes: 0,
+                    autoStatusDelayMinutes: delayMins
+                }
+            }
+        }
+    );
+
+    const updatedOrderQuery = Order.findById(orderId);
+    const updatedOrder = updatedOrderQuery && typeof updatedOrderQuery.populate === 'function'
+        ? await updatedOrderQuery.populate('user', 'name mobile email')
+        : order;
+
+    // Notify Delivery Boy & Partner WhatsApp (for single assignment)
+    if (sendDeliveryBoyNotification) {
         const whatsappService = require('../services/whatsappService');
         const dispatchMeta = {
             busNumber: bus?.busNumber,
             dispatchedAt: new Date(),
-            estimatedArrivalTime,
+            estimatedArrivalTime: resolvedEta,
             busImage: bus?.image
         };
         const deliveryBoy = await User.findById(deliveryBoyId);
@@ -256,19 +313,22 @@ const processAssignment = async (data, sendNotification = true) => {
             );
         }
 
-        // Also notify assigned Village Partner Shop if linked
-        if (order.partnerShop?.partnerId) {
-            const partnerUser = await User.findById(order.partnerShop.partnerId);
-            if (partnerUser && partnerUser.mobile) {
-                await whatsappService.sendDeliveryAssignmentNotification(
-                    partnerUser.mobile,
-                    partnerUser.name,
-                    vehicleName || bus?.busName || 'Vehicle',
-                    pickupStoppage,
-                    dispatchMeta
-                );
-            }
+        if (partnerUser && partnerUser.mobile) {
+            await whatsappService.sendDeliveryAssignmentNotification(
+                partnerUser.mobile,
+                partnerUser.name,
+                vehicleName || bus?.busName || 'Vehicle',
+                pickupStoppage,
+                dispatchMeta
+            );
         }
+    }
+
+    // Notify Customer (In-App + Push + WhatsApp) & Village Partner (In-App + Push)
+    try {
+        await notificationService.notifyOrderAssignedToBus(updatedOrder, updatedOrder.user, partnerUser, io, { skipPartnerWhatsapp: sendDeliveryBoyNotification });
+    } catch (notifErr) {
+        console.error('Failed to notify customer/partner of bus assignment:', notifErr?.message || notifErr);
     }
 
     return assignment;
@@ -324,6 +384,71 @@ exports.getAssignedOrders = async (req, res) => {
     }
 };
 
+// Shared helper for completing a runner's handover (either to bus or direct home delivery)
+const completeAssignmentHandover = async (assignment, reqUser, payload, io) => {
+    const User = require('../models/User');
+    const notificationService = require('../services/notificationService');
+
+    assignment.deliveredAt = Date.now();
+    assignment.handoverImage = payload.handoverImage;
+    assignment.driverNumber = payload.driverNumber;
+    assignment.actualDepartureTime = payload.actualDepartureTime || Date.now();
+
+    const isBusHandover = Boolean(assignment.busId);
+    const nextOrderStatus = isBusHandover ? 'In Transit' : 'Delivered';
+    const statusNote = isBusHandover
+        ? `Handed over to Bus Conductor (${assignment.driverNumber || 'Driver'}) by runner ${reqUser.name}`
+        : `Delivered by: ${reqUser.name}`;
+
+    const existingOrder = await Order.findById(assignment.orderId);
+
+    const setPayload = {
+        'dispatchDetails.actualDepartureTime': assignment.actualDepartureTime,
+        ...(assignment.driverNumber ? { 'dispatchDetails.conductorNumber': assignment.driverNumber } : {}),
+        ...(assignment.handoverImage ? { 'dispatchDetails.busImage': assignment.handoverImage } : {})
+    };
+
+    await Order.findByIdAndUpdate(
+        assignment.orderId,
+        {
+            status: nextOrderStatus,
+            $push: { statusHistory: { status: nextOrderStatus, note: statusNote } },
+            $set: setPayload
+        }
+    );
+
+    const updatedOrderQuery = Order.findById(assignment.orderId);
+    const updatedOrder = updatedOrderQuery && typeof updatedOrderQuery.populate === 'function'
+        ? await updatedOrderQuery.populate('user', 'name mobile email')
+        : existingOrder;
+
+    try {
+        if (updatedOrder && isBusHandover) {
+            let partnerUser = null;
+            if (updatedOrder.busPickupType === 'Partner Shop' && updatedOrder.partnerShop?.partnerId) {
+                partnerUser = await User.findById(updatedOrder.partnerShop.partnerId).select('_id name mobile');
+            }
+            if (typeof notificationService.notifyOrderInTransitBus === 'function') {
+                await notificationService.notifyOrderInTransitBus(updatedOrder, updatedOrder.user, partnerUser, io);
+            } else if (updatedOrder.user?.mobile) {
+                const whatsappService = require('../services/whatsappService');
+                const bus = await Bus.findById(assignment.busId);
+                await whatsappService.sendOrderShippedToBusNotification(
+                    updatedOrder.user.mobile,
+                    updatedOrder.user.name,
+                    updatedOrder._id,
+                    bus?.busName || 'Express Vehicle',
+                    bus?.busNumber || 'N/A'
+                );
+            }
+        } else if (updatedOrder && !isBusHandover && typeof notificationService.notifyOrderDelivered === 'function') {
+            await notificationService.notifyOrderDelivered(updatedOrder, updatedOrder.user, io);
+        }
+    } catch (notifyErr) {
+        console.error('Handover Notification Error:', notifyErr);
+    }
+};
+
 exports.bulkUpdateAssignmentStatus = async (req, res) => {
     const { assignmentIds, status, notes, driverNumber, actualDepartureTime, handoverImage } = req.body;
     
@@ -334,6 +459,7 @@ exports.bulkUpdateAssignmentStatus = async (req, res) => {
     try {
         const results = [];
         const errors = [];
+        const io = req.app.get('io');
 
         for (const id of assignmentIds) {
             try {
@@ -349,45 +475,7 @@ exports.bulkUpdateAssignmentStatus = async (req, res) => {
                 if (notes) assignment.notes = notes;
 
                 if (status === 'Delivered') {
-                    assignment.deliveredAt = Date.now();
-                    assignment.handoverImage = handoverImage;
-                    assignment.driverNumber = driverNumber;
-                    assignment.actualDepartureTime = actualDepartureTime || Date.now();
-
-                    const isBusHandover = Boolean(assignment.busId);
-                    const nextOrderStatus = isBusHandover ? 'In Transit' : 'Delivered';
-                    const statusNote = isBusHandover 
-                        ? `Handed over to Bus Conductor (${assignment.driverNumber || 'Driver'}) by runner ${req.user.name}`
-                        : `Delivered by: ${req.user.name}`;
-
-                    await Order.findByIdAndUpdate(assignment.orderId, { 
-                        status: nextOrderStatus,
-                        $push: { statusHistory: { status: nextOrderStatus, note: statusNote } },
-                        $set: {
-                            'dispatchDetails.actualDepartureTime': assignment.actualDepartureTime,
-                            'dispatchDetails.conductorNumber': assignment.driverNumber || undefined,
-                            'dispatchDetails.busImage': assignment.handoverImage || undefined
-                        }
-                    });
-
-                    // Send WhatsApp Notification to Customer
-                    try {
-                        const updatedOrder = await Order.findById(assignment.orderId).populate('user', 'name mobile');
-                        const bus = await Bus.findById(assignment.busId);
-                        
-                        if (updatedOrder && updatedOrder.user && updatedOrder.user.mobile) {
-                            const whatsappService = require('../services/whatsappService');
-                            await whatsappService.sendOrderShippedToBusNotification(
-                                updatedOrder.user.mobile,
-                                updatedOrder.user.name,
-                                updatedOrder._id,
-                                bus?.busName || 'Express Vehicle',
-                                bus?.busNumber || 'N/A'
-                            );
-                        }
-                    } catch (notifyErr) {
-                        console.error("Bulk Handover WhatsApp Notification Error:", notifyErr);
-                    }
+                    await completeAssignmentHandover(assignment, req.user, { driverNumber, actualDepartureTime, handoverImage }, io);
                 } else if (status === 'In Transit') {
                     await Order.findByIdAndUpdate(assignment.orderId, { 
                         status: 'Out for Delivery',
@@ -427,45 +515,7 @@ exports.updateAssignmentStatus = async (req, res) => {
         if (notes) assignment.notes = notes;
         
         if (status === 'Delivered') {
-            assignment.deliveredAt = Date.now();
-            assignment.handoverImage = req.body.handoverImage;
-            assignment.driverNumber = req.body.driverNumber;
-            assignment.actualDepartureTime = req.body.actualDepartureTime || Date.now();
-
-            const isBusHandover = Boolean(assignment.busId);
-            const nextOrderStatus = isBusHandover ? 'In Transit' : 'Delivered';
-            const statusNote = isBusHandover 
-                ? `Handed over to Bus Conductor (${assignment.driverNumber || 'Driver'}) by runner ${req.user.name}`
-                : `Delivered by: ${req.user.name}`;
-
-            await Order.findByIdAndUpdate(assignment.orderId, { 
-                status: nextOrderStatus,
-                $push: { statusHistory: { status: nextOrderStatus, note: statusNote } },
-                $set: {
-                    'dispatchDetails.actualDepartureTime': assignment.actualDepartureTime,
-                    'dispatchDetails.conductorNumber': assignment.driverNumber || undefined,
-                    'dispatchDetails.busImage': assignment.handoverImage || undefined
-                }
-            });
-
-            // Send WhatsApp Notification to Customer
-            try {
-                const updatedOrder = await Order.findById(assignment.orderId).populate('user', 'name mobile');
-                const bus = await Bus.findById(assignment.busId);
-                
-                if (updatedOrder && updatedOrder.user && updatedOrder.user.mobile) {
-                    const whatsappService = require('../services/whatsappService');
-                    await whatsappService.sendOrderShippedToBusNotification(
-                        updatedOrder.user.mobile,
-                        updatedOrder.user.name,
-                        updatedOrder._id,
-                        bus?.busName || 'Express Vehicle',
-                        bus?.busNumber || 'N/A'
-                    );
-                }
-            } catch (notifyErr) {
-                console.error("Handover WhatsApp Notification Error:", notifyErr);
-            }
+            await completeAssignmentHandover(assignment, req.user, req.body, req.app.get('io'));
         } else if (status === 'In Transit') {
             await Order.findByIdAndUpdate(assignment.orderId, { 
                 status: 'Out for Delivery',
@@ -475,6 +525,133 @@ exports.updateAssignmentStatus = async (req, res) => {
 
         await assignment.save();
         res.json(assignment);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// --- Bus Schedule Delay / Updates, Reached Destination, and Direct Bus Handover OTP ---
+
+exports.updateBusSchedule = async (req, res) => {
+    try {
+        const {
+            delayMinutes,
+            estimatedArrivalTime,
+            scheduleNote,
+            pickupLocation,
+            driverName,
+            conductorNumber,
+            autoStatusDelayMinutes
+        } = req.body;
+
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile email');
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        if (!order.dispatchDetails) order.dispatchDetails = {};
+        if (delayMinutes !== undefined) order.dispatchDetails.delayMinutes = Number(delayMinutes) || 0;
+        if (estimatedArrivalTime !== undefined) order.dispatchDetails.estimatedArrivalTime = estimatedArrivalTime;
+        if (scheduleNote !== undefined) order.dispatchDetails.scheduleNote = scheduleNote;
+        if (pickupLocation !== undefined) order.dispatchDetails.pickupLocation = pickupLocation;
+        if (driverName !== undefined) order.dispatchDetails.driverName = driverName;
+        if (conductorNumber !== undefined) order.dispatchDetails.conductorNumber = conductorNumber;
+        if (autoStatusDelayMinutes !== undefined && Number(autoStatusDelayMinutes) >= 5) {
+            order.dispatchDetails.autoStatusDelayMinutes = Number(autoStatusDelayMinutes);
+        }
+        order.dispatchDetails.scheduleUpdatedAt = new Date();
+
+        const delayLabel = order.dispatchDetails.delayMinutes > 0 ? `Delay ${order.dispatchDetails.delayMinutes}m. ` : '';
+        order.statusHistory.push({
+            status: order.status,
+            note: `Bus schedule updated: ${delayLabel}ETA ${order.dispatchDetails.estimatedArrivalTime || 'N/A'}. ${scheduleNote || ''}`.trim()
+        });
+
+        await order.save();
+
+        const User = require('../models/User');
+        const notificationService = require('../services/notificationService');
+        const partnerUser = order.partnerShop?.partnerId
+            ? await User.findById(order.partnerShop.partnerId).select('_id name mobile')
+            : null;
+        await notificationService.notifyBusScheduleChanged(order, order.user, partnerUser, req.app.get('io'));
+
+        res.json({ message: 'Bus schedule updated & notifications sent', order });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+exports.markOrderReachedDestination = async (req, res) => {
+    try {
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile email');
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        if (!order.dispatchDetails) order.dispatchDetails = {};
+
+        const isDirect = order.busPickupType === 'Direct Bus';
+        const nextStatus = isDirect ? 'Ready for Direct Bus Pickup' : 'Reached Destination';
+        order.status = nextStatus;
+        order.dispatchDetails.reachedNotifiedAt = new Date();
+        order.statusHistory.push({
+            status: nextStatus,
+            note: isDirect
+                ? `Bus arrived at ${order.dispatchDetails.pickupLocation || order.dispatchDetails.pickupStoppage || 'stop'}. Ready for direct customer pickup.`
+                : `Bus arrived at ${order.dispatchDetails.pickupLocation || order.dispatchDetails.pickupStoppage || 'destination'}. Awaiting Village Partner collection.`
+        });
+
+        await order.save();
+
+        const User = require('../models/User');
+        const notificationService = require('../services/notificationService');
+        const partnerUser = order.partnerShop?.partnerId
+            ? await User.findById(order.partnerShop.partnerId).select('_id name mobile')
+            : null;
+        await notificationService.notifyOrderReachedOrReady(order, order.user, partnerUser, req.app.get('io'));
+
+        res.json({ message: `Order marked as ${nextStatus}`, order });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+exports.verifyDirectBusHandoverOtp = async (req, res) => {
+    try {
+        const { cashCollected } = req.body;
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile email');
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        const balanceDue = Number(order.advancePaymentDetails?.balanceDue) || 0;
+        const expectedCod = Number(order.partnerShop?.amountToCollectFromCustomer)
+            || (balanceDue > 0 ? balanceDue : (['COD', 'PARTNER_COD'].includes(order.paymentDetails?.method) ? Number(order.totalAmount || 0) : 0));
+
+        order.status = 'Delivered';
+        if (cashCollected && expectedCod > 0) {
+            if (order.advancePaymentDetails) {
+                order.advancePaymentDetails.advanceAmountPaid = Number(((order.advancePaymentDetails.advanceAmountPaid || 0) + expectedCod).toFixed(2));
+                order.advancePaymentDetails.balanceDue = 0;
+            }
+            if (order.paymentDetails) {
+                order.paymentDetails.status = 'Completed';
+            }
+            if (order.partnerShop) {
+                order.partnerShop.codCollected = true;
+                order.partnerShop.codAmount = expectedCod;
+                order.partnerShop.amountToCollectFromCustomer = 0;
+            }
+        } else if (expectedCod === 0 && order.paymentDetails) {
+            order.paymentDetails.status = 'Completed';
+        }
+
+        order.statusHistory.push({
+            status: 'Delivered',
+            note: `Direct bus pickup completed (no OTP required) by ${req.user?.name || 'Admin/Staff'}.${expectedCod > 0 ? ` Cash collected: ₹${cashCollected ? expectedCod : 0}` : ''}`
+        });
+
+        await order.save();
+
+        const notificationService = require('../services/notificationService');
+        await notificationService.notifyOrderDelivered(order, order.user, req.app.get('io')).catch(() => {});
+
+        res.json({ message: 'Direct bus pickup verified & order marked Delivered!', order });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }

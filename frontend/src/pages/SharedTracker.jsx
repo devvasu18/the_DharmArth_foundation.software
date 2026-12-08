@@ -21,8 +21,8 @@ const getStatusIndex = (status) => {
     if (status === 'Payment Pending' || status === 'Doctor Consultation Pending') return 0;
     if (status === 'Advance Paid' || status === 'Processing') return 1;
     if (status === 'Ready for Packing') return 2;
-    if (status === 'Ready for Dispatch') return 3;
-    if (status === 'In Transit' || status === 'Arrived at Partner Shop' || status === 'Out for Delivery') return 4;
+    if (status === 'Ready for Dispatch' || status === 'Dispatched' || status === 'Assigned to Bus') return 3;
+    if (['In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery'].includes(status)) return 4;
     if (status === 'Delivered') return 5;
     return 1;
 };
@@ -244,7 +244,7 @@ const SharedTracker = () => {
                     </div>
 
                     {(() => {
-                        const hasDispatchInfo = ['In Transit', 'Arrived at Partner Shop', 'Out for Delivery', 'Delivered', 'Ready for Dispatch'].includes(order.status) || !!order.dispatchDetails?.busNumber || !!order.partnerShop?.shopName;
+                        const hasDispatchInfo = ['Assigned to Bus', 'Dispatched', 'In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered', 'Ready for Dispatch'].includes(order.status) || !!order.dispatchDetails?.busNumber || !!order.partnerShop?.shopName;
                         return (
                             <div className="premium-grid" style={{
                                 display: 'grid',
@@ -270,18 +270,43 @@ const SharedTracker = () => {
                                                     <div style={{ fontSize: '13px', color: '#065f46', marginTop: '4px' }}>
                                                         दुकान: <strong>{order.partnerShop?.shopName || 'गाँव पार्टनर शॉप'}</strong> {order.partnerShop?.location ? `(${order.partnerShop.location})` : ''}
                                                     </div>
-                                                    {(order.paymentDetails?.method === 'PARTNER_COD' || (Number(order.advancePaymentDetails?.balanceDue) || 0) > 0) && (
-                                                        <div style={{ marginTop: '6px', fontSize: '12px', fontWeight: '700', color: '#b45309' }}>
-                                                            नकद भुगतान (Partner COD): ₹{(Number(order.advancePaymentDetails?.balanceDue) || 0) > 0 ? order.advancePaymentDetails.balanceDue : order.totalAmount} दुकान पर जमा करें
+                                                    {order.partnerShop?.pickupOtp && (
+                                                        <div style={{ marginTop: '6px', fontSize: '14px', fontWeight: '900', color: '#065f46' }}>
+                                                            पिकअप OTP: {order.partnerShop.pickupOtp}
                                                         </div>
                                                     )}
+                                                    {(Number(order.partnerShop?.amountToCollectFromCustomer) > 0 || order.paymentDetails?.method === 'PARTNER_COD' || (Number(order.advancePaymentDetails?.balanceDue) || 0) > 0) && (
+                                                        <div style={{ marginTop: '6px', fontSize: '12px', fontWeight: '700', color: '#b45309' }}>
+                                                            नकद भुगतान (Partner COD): ₹{Number(order.partnerShop?.amountToCollectFromCustomer) || (Number(order.advancePaymentDetails?.balanceDue) || 0) || order.totalAmount} दुकान पर जमा करें
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {/* Direct Bus Pickup Status Alert */}
+                                            {order.busPickupType === 'Direct Bus' && ['In Transit', 'Ready for Direct Bus Pickup'].includes(order.status) && (
+                                                <div style={{ background: '#eff6ff', border: '1px solid #3b82f6', borderRadius: '12px', padding: '14px' }}>
+                                                    <div style={{ fontWeight: '800', color: '#1d4ed8', fontSize: '13px' }}>
+                                                        🚌 {order.status === 'Ready for Direct Bus Pickup' ? 'बस पहुँच चुकी है — सीधे बस ड्राइवर से दवाई प्राप्त करें!' : 'सीधे बस से पिकअप (गाँव में पार्टनर दुकान नहीं है)'}
+                                                    </div>
+                                                    {Number(order.partnerShop?.amountToCollectFromCustomer) > 0 && (
+                                                        <div style={{ marginTop: '4px', fontSize: '12px', fontWeight: '700', color: '#b45309' }}>
+                                                            देय नकद राशि: ₹{order.partnerShop.amountToCollectFromCustomer}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {order.dispatchDetails?.delayMinutes > 0 && (
+                                                <div style={{ background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: '10px', padding: '10px', fontSize: '12px', color: '#92400e', fontWeight: '700' }}>
+                                                    ⏰ बस शेड्यूल अपडेट: {order.dispatchDetails.delayMinutes} मिनट की देरी। {order.dispatchDetails.scheduleNote || ''}
                                                 </div>
                                             )}
                                     <div className="pill-info" style={{ background: '#f8fafc', padding: '15px', borderRadius: '12px' }}>
                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                                             <div className="data-row">
                                                 <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Vehicle Name</span>
-                                                <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{order.dispatchDetails?.vehicleName || 'N/A'}</span>
+                                                <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{order.dispatchDetails?.vehicleName || order.dispatchDetails?.busName || 'N/A'}</span>
                                             </div>
                                             <div className="data-row">
                                                 <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Bus Number</span>
@@ -292,12 +317,15 @@ const SharedTracker = () => {
 
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
                                         <div className="data-row">
-                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Meet Bus At</span>
-                                            <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>{order.dispatchDetails?.pickupStoppage || 'Finalizing Station...'}</span>
+                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Pickup Location</span>
+                                            <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>{order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || 'Finalizing Station...'}</span>
                                         </div>
                                         <div className="data-row">
-                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Contact Number</span>
-                                            <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>{order.dispatchDetails?.conductorNumber || order.shippingAddress?.phone}</span>
+                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Driver Name & Mobile</span>
+                                            <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>
+                                                {order.dispatchDetails?.driverName ? `${order.dispatchDetails.driverName} • ` : ''}
+                                                {order.dispatchDetails?.conductorNumber || order.shippingAddress?.phone}
+                                            </span>
                                         </div>
                                     </div>
 
@@ -367,11 +395,45 @@ const SharedTracker = () => {
                                     </div>
 
                                     <div style={{ borderTop: '1px dashed #e2e8f0', margin: '15px 0', paddingTop: '15px' }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                                            <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: '600' }}>Order Total</span>
-                                            <span style={{ fontSize: '13px', color: '#475569', fontWeight: '700' }}>₹{order.totalAmount.toFixed(2)}</span>
+                                        {(() => {
+                                            const itemsSum = Number((order.items || []).reduce((s, it) => s + (Number(it.price) || 0), 0).toFixed(2));
+                                            const sub = itemsSum > 0 ? itemsSum : (Number(order.financials?.subtotal) || 0);
+                                            const pFee = Number(order.financials?.platformFee) || 0;
+                                            const dFee = Number(order.financials?.deliveryCharge) || 0;
+                                            const knownSum = sub + pFee + dFee;
+                                            const extraDiff = Number((Number(order.totalAmount || 0) - knownSum).toFixed(2));
+                                            return (
+                                                <>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                                                        <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: '600' }}>Medicines Subtotal</span>
+                                                        <span style={{ fontSize: '13px', color: '#475569', fontWeight: '700' }}>₹{sub.toFixed(2)}</span>
+                                                    </div>
+                                                    {pFee > 0 && (
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                                                            <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: '600' }}>Platform Fee</span>
+                                                            <span style={{ fontSize: '13px', color: '#475569', fontWeight: '700' }}>₹{pFee.toFixed(2)}</span>
+                                                        </div>
+                                                    )}
+                                                    {dFee > 0 && (
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                                                            <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: '600' }}>Delivery Charge</span>
+                                                            <span style={{ fontSize: '13px', color: '#475569', fontWeight: '700' }}>₹{dFee.toFixed(2)}</span>
+                                                        </div>
+                                                    )}
+                                                    {extraDiff > 0.01 && (
+                                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                                                            <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: '600' }}>Delivery / Other Charges</span>
+                                                            <span style={{ fontSize: '13px', color: '#475569', fontWeight: '700' }}>₹{extraDiff.toFixed(2)}</span>
+                                                        </div>
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', paddingTop: '6px', borderTop: '1px solid #f1f5f9' }}>
+                                            <span style={{ fontSize: '13px', color: '#475569', fontWeight: '700' }}>Order Total</span>
+                                            <span style={{ fontSize: '13px', color: '#1e293b', fontWeight: '800' }}>₹{order.totalAmount.toFixed(2)}</span>
                                         </div>
-                                        {order.advancePaymentDetails?.isAdvanceOrder && (
+                                        {order.advancePaymentDetails?.isAdvanceOrder && (order.advancePaymentDetails.balanceDue || 0) > 0 && (
                                             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                                                 <span style={{ fontSize: '13px', color: '#64748b', fontWeight: '600' }}>Advance Paid</span>
                                                 <span style={{ fontSize: '13px', color: '#16a34a', fontWeight: '700' }}>₹{(order.advancePaymentDetails.advanceAmountPaid || 0).toFixed(2)}</span>

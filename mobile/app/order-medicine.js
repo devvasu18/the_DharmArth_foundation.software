@@ -49,6 +49,23 @@ export default function OrderMedicineScreen() {
     phone: '',
     deliveryMode: 'Bus / Partner Shop Pickup'
   });
+  const [pickupPreference, setPickupPreference] = useState('Partner Shop');
+  const [villagePartnerInfo, setVillagePartnerInfo] = useState({ hasPartner: false, partner: null });
+
+  useEffect(() => {
+    const vil = (shipping.villageName || shipping.city || '').trim();
+    if (!vil) {
+      setVillagePartnerInfo({ hasPartner: false, partner: null });
+      return;
+    }
+    api.get(`/partner-shop/lookup?village=${encodeURIComponent(vil)}`)
+      .then((res) => {
+        const data = res.data || { hasPartner: false, partner: null };
+        setVillagePartnerInfo(data);
+        if (!data.hasPartner) setPickupPreference('Direct Bus');
+      })
+      .catch(() => setVillagePartnerInfo({ hasPartner: false, partner: null }));
+  }, [shipping.villageName, shipping.city]);
 
   // Step 2: Prescription Images (max 3) or Past Prescription
   const [pickedImages, setPickedImages] = useState([]); // [{ uri, name, type }]
@@ -423,6 +440,7 @@ export default function OrderMedicineScreen() {
       formData.append('courseDays', String(Number(courseDays) > 0 ? Number(courseDays) : 15));
       formData.append('needAllMedicines', needAllMedicines ? 'ALL' : 'PARTIAL');
       formData.append('deliveryMode', shipping.deliveryMode || 'Bus / Partner Shop Pickup');
+      formData.append('pickupPreference', (shipping.deliveryMode || 'Bus / Partner Shop Pickup') === 'Bus / Partner Shop Pickup' ? pickupPreference : 'Partner Shop');
 
       const ansArr = (pharmacyConfig?.faqs || [])
         .filter(f => faqAnswers[f.id])
@@ -925,6 +943,16 @@ export default function OrderMedicineScreen() {
                     </View>
                   )}
 
+                  {shipping.deliveryMode !== 'Home Delivery' && (shipping.villageName || shipping.city) && (
+                    <View style={{ marginBottom: 14, backgroundColor: villagePartnerInfo.hasPartner ? '#ecfdf5' : '#eff6ff', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: villagePartnerInfo.hasPartner ? '#a7f3d0' : '#bfdbfe' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: villagePartnerInfo.hasPartner ? '#065f46' : '#1e40af' }}>
+                        {villagePartnerInfo.hasPartner
+                          ? `${isHindi ? 'पार्टनर दुकान पिकअप:' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''}`
+                          : (isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared')}
+                      </Text>
+                    </View>
+                  )}
+
                   <View style={styles.rowBtns}>
                     <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(1)}>
                       <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
@@ -992,6 +1020,16 @@ export default function OrderMedicineScreen() {
                     placeholder={isHindi ? 'या दिन लिखें (जैसे: 10, 45)' : 'Or enter custom days (e.g. 10, 45)'}
                   />
 
+                  {shipping.deliveryMode !== 'Home Delivery' && (shipping.villageName || shipping.city) && (
+                    <View style={{ marginBottom: 14, backgroundColor: villagePartnerInfo.hasPartner ? '#ecfdf5' : '#eff6ff', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: villagePartnerInfo.hasPartner ? '#a7f3d0' : '#bfdbfe' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: villagePartnerInfo.hasPartner ? '#065f46' : '#1e40af' }}>
+                        {villagePartnerInfo.hasPartner
+                          ? `${isHindi ? 'पार्टनर दुकान पिकअप:' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''}`
+                          : (isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared')}
+                      </Text>
+                    </View>
+                  )}
+
                   <View style={styles.rowBtns}>
                     <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(2)}>
                       <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
@@ -1049,6 +1087,16 @@ export default function OrderMedicineScreen() {
                       />
                     </View>
                   ))}
+
+                  {shipping.deliveryMode !== 'Home Delivery' && (shipping.villageName || shipping.city) && (
+                    <View style={{ marginBottom: 14, backgroundColor: villagePartnerInfo.hasPartner ? '#ecfdf5' : '#eff6ff', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: villagePartnerInfo.hasPartner ? '#a7f3d0' : '#bfdbfe' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: villagePartnerInfo.hasPartner ? '#065f46' : '#1e40af' }}>
+                        {villagePartnerInfo.hasPartner
+                          ? `${isHindi ? 'पार्टनर दुकान पिकअप:' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''}`
+                          : (isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared')}
+                      </Text>
+                    </View>
+                  )}
 
                   <View style={styles.rowBtns}>
                     <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(3)}>

@@ -1,0 +1,336 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  Modal,
+  TextInput,
+  RefreshControl,
+  Linking,
+  Image
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import api from '../src/services/api';
+import { useAuth } from '../src/context/AuthContext';
+import { isDeliveryRole } from '../src/utils/roleHelper';
+
+export default function DeliveryBoyScreen() {
+  const { user, loading: authLoading } = useAuth();
+  const router = useRouter();
+  const authorized = isDeliveryRole(user);
+
+  const [assignments, setAssignments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [filter, setFilter] = useState('Assigned');
+  const [selectedAssignment, setSelectedAssignment] = useState(null);
+  const [driverNumber, setDriverNumber] = useState('');
+  const [handoverImage, setHandoverImage] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const fetchAssignments = useCallback(async () => {
+    if (!authorized) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const res = await api.get('/delivery/my-assignments');
+      setAssignments(Array.isArray(res.data) ? res.data : []);
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to load assignments');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [authorized]);
+
+  useEffect(() => {
+    if (!authLoading) fetchAssignments();
+  }, [authLoading, fetchAssignments]);
+
+  if (authLoading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color="#2563eb" />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!authorized) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+            <Ionicons name="arrow-back" size={24} color="#0f172a" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Delivery Runner Portal</Text>
+          <View style={{ width: 28 }} />
+        </View>
+        <View style={styles.centerBox}>
+          <Ionicons name="lock-closed" size={52} color="#ef4444" />
+          <Text style={styles.deniedTitle}>Access Restricted</Text>
+          <Text style={styles.deniedSub}>This console is only available for Delivery Rider / Dispatch staff accounts.</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const handleMarkInTransit = async (id) => {
+    try {
+      await api.patch(`/delivery/assignments/${id}/status`, { status: 'In Transit' });
+      Alert.alert('Updated', 'Assignment marked In Transit!');
+      fetchAssignments();
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to update status');
+    }
+  };
+
+  const handlePickHandoverPhoto = async () => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.7
+      });
+      if (res.canceled || !res.assets?.length) return;
+      const asset = res.assets[0];
+      const fd = new FormData();
+      fd.append('image', { uri: asset.uri, name: 'handover.jpg', type: 'image/jpeg' });
+      setUploading(true);
+      const upRes = await api.post('/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setHandoverImage(upRes.data?.imageUrl || '');
+    } catch (e) {
+      Alert.alert('Upload Failed', 'Could not upload bus handover photo.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleCompleteHandover = async () => {
+    if (!selectedAssignment) return;
+    setSubmitting(true);
+    try {
+      await api.patch(`/delivery/assignments/${selectedAssignment._id}/status`, {
+        status: 'Delivered',
+        driverNumber: driverNumber.trim(),
+        actualDepartureTime: new Date().toISOString(),
+        handoverImage
+      });
+      Alert.alert('Handover Complete', 'Parcel handed over to bus conductor & customer notified!');
+      setSelectedAssignment(null);
+      setHandoverImage('');
+      fetchAssignments();
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to complete handover');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const filtered = assignments.filter((a) => a.status === filter);
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+          <Ionicons name="arrow-back" size={24} color="#0f172a" />
+        </TouchableOpacity>
+        <View style={{ flex: 1, marginLeft: 10 }}>
+          <Text style={styles.headerTitle}>Delivery Runner Portal</Text>
+          <Text style={styles.headerSub}>{user?.name || 'Delivery Staff'}</Text>
+        </View>
+        <TouchableOpacity onPress={() => { setRefreshing(true); fetchAssignments(); }} style={styles.iconBtn}>
+          <Ionicons name="refresh" size={22} color="#2563eb" />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.tabsRow}>
+        {['Assigned', 'In Transit', 'Delivered'].map((tab) => {
+          const count = assignments.filter((a) => a.status === tab).length;
+          return (
+            <TouchableOpacity
+              key={tab}
+              style={[styles.tabBtn, filter === tab && styles.tabBtnActive]}
+              onPress={() => setFilter(tab)}
+            >
+              <Text style={[styles.tabText, filter === tab && styles.tabTextActive]}>{tab} ({count})</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {loading ? (
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color="#2563eb" />
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchAssignments(); }} colors={['#2563eb']} />}
+        >
+          {filtered.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="bicycle-outline" size={44} color="#94a3b8" />
+              <Text style={styles.emptyText}>No {filter.toLowerCase()} deliveries.</Text>
+            </View>
+          ) : (
+            filtered.map((a) => {
+              const order = a.orderId || {};
+              const bus = a.busId || {};
+              const custPhone = order.shippingAddress?.phone || order.user?.mobile;
+              return (
+                <View key={a._id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <Text style={styles.orderId}>Order #{String(order._id || a._id).slice(-6).toUpperCase()}</Text>
+                    <View style={styles.statusPill}>
+                      <Text style={styles.statusText}>{a.status}</Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.patientName}>{order.user?.name || 'Customer'}</Text>
+                  {custPhone ? (
+                    <TouchableOpacity onPress={() => Linking.openURL(`tel:${custPhone}`)} style={styles.phoneRow}>
+                      <Ionicons name="call" size={14} color="#2563eb" />
+                      <Text style={styles.phoneText}>{custPhone}</Text>
+                    </TouchableOpacity>
+                  ) : null}
+
+                  <Text style={styles.addrText}>
+                    {order.shippingAddress?.street || ''} {order.shippingAddress?.villageName || order.shippingAddress?.city || ''} {order.shippingAddress?.zip || ''}
+                  </Text>
+
+                  <View style={styles.busBox}>
+                    <Text style={styles.busTitle}>
+                      🚌 {a.vehicleName || bus.busName || 'Bus'}: {bus.busNumber || 'N/A'}
+                    </Text>
+                    <Text style={styles.busMeta}>Stop: {a.pickupStoppage || 'Assigned Stop'} • ETA: {a.estimatedArrivalTime || 'Schedule'}</Text>
+                    {bus.mobileNumber ? (
+                      <TouchableOpacity onPress={() => Linking.openURL(`tel:${bus.mobileNumber}`)} style={{ marginTop: 4 }}>
+                        <Text style={[styles.busMeta, { color: '#2563eb', fontWeight: '700' }]}>📞 Driver: {bus.driverName || ''} ({bus.mobileNumber})</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+
+                  {a.status === 'Assigned' && (
+                    <View style={styles.btnRow}>
+                      <TouchableOpacity style={[styles.primaryBtn, { flex: 1, backgroundColor: '#f59e0b' }]} onPress={() => handleMarkInTransit(a._id)}>
+                        <Text style={styles.primaryBtnText}>Start Transit</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.primaryBtn, { flex: 1 }]}
+                        onPress={() => {
+                          setSelectedAssignment(a);
+                          setDriverNumber(bus.mobileNumber || a.driverNumber || '');
+                          setHandoverImage('');
+                        }}
+                      >
+                        <Text style={styles.primaryBtnText}>Handover to Bus</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+
+                  {a.status === 'In Transit' && (
+                    <TouchableOpacity
+                      style={styles.primaryBtn}
+                      onPress={() => {
+                        setSelectedAssignment(a);
+                        setDriverNumber(bus.mobileNumber || a.driverNumber || '');
+                        setHandoverImage('');
+                      }}
+                    >
+                      <Text style={styles.primaryBtnText}>Confirm Bus Handover</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              );
+            })
+          )}
+        </ScrollView>
+      )}
+
+      {/* Bus Handover Modal */}
+      <Modal visible={Boolean(selectedAssignment)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>Handover Parcel to Bus</Text>
+            <Text style={styles.label}>Bus Driver / Conductor Mobile</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="phone-pad"
+              value={driverNumber}
+              onChangeText={setDriverNumber}
+              placeholder="10-digit driver number"
+            />
+            <TouchableOpacity style={styles.uploadBtn} onPress={handlePickHandoverPhoto} disabled={uploading}>
+              <Ionicons name="camera" size={18} color="#2563eb" />
+              <Text style={styles.uploadText}>{uploading ? 'Uploading...' : (handoverImage ? 'Photo Attached ✓' : 'Attach Bus Photo (Optional)')}</Text>
+            </TouchableOpacity>
+            {handoverImage ? <Image source={{ uri: handoverImage }} style={styles.previewImg} /> : null}
+
+            <View style={styles.btnRow}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setSelectedAssignment(null)}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, { flex: 1, marginTop: 0 }]} onPress={handleCompleteHandover} disabled={submitting}>
+                <Text style={styles.primaryBtnText}>{submitting ? 'Saving...' : 'Confirm Handover'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#f8fafc' },
+  header: { flexDirection: 'row', alignItems: 'center', padding: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e2e8f0' },
+  iconBtn: { padding: 4 },
+  headerTitle: { fontSize: 17, fontWeight: '800', color: '#0f172a' },
+  headerSub: { fontSize: 12, color: '#2563eb', fontWeight: '700' },
+  centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  deniedTitle: { fontSize: 18, fontWeight: '800', color: '#1e293b', marginTop: 12 },
+  deniedSub: { fontSize: 13, color: '#64748b', textAlign: 'center', marginTop: 6 },
+  tabsRow: { flexDirection: 'row', padding: 12, gap: 8 },
+  tabBtn: { flex: 1, paddingVertical: 9, borderRadius: 10, backgroundColor: '#e2e8f0', alignItems: 'center' },
+  tabBtnActive: { backgroundColor: '#2563eb' },
+  tabText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  tabTextActive: { color: '#fff' },
+  listContent: { padding: 12, gap: 12, paddingBottom: 40 },
+  emptyCard: { backgroundColor: '#fff', borderRadius: 14, padding: 30, alignItems: 'center', borderWidth: 1, borderColor: '#e2e8f0' },
+  emptyText: { marginTop: 10, color: '#64748b', fontWeight: '600' },
+  card: { backgroundColor: '#fff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e2e8f0' },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  orderId: { fontSize: 15, fontWeight: '900', color: '#0f172a' },
+  statusPill: { backgroundColor: '#dbeafe', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 },
+  statusText: { fontSize: 11, fontWeight: '800', color: '#1d4ed8' },
+  patientName: { fontSize: 15, fontWeight: '700', color: '#1e293b' },
+  phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 },
+  phoneText: { fontSize: 13, color: '#2563eb', fontWeight: '700' },
+  addrText: { fontSize: 12, color: '#64748b', marginTop: 4 },
+  busBox: { backgroundColor: '#f8fafc', borderRadius: 10, padding: 10, marginTop: 10, borderWidth: 1, borderColor: '#e2e8f0' },
+  busTitle: { fontSize: 13, fontWeight: '800', color: '#0f172a' },
+  busMeta: { fontSize: 12, color: '#475569', marginTop: 2 },
+  btnRow: { flexDirection: 'row', gap: 10, marginTop: 12, alignItems: 'center' },
+  primaryBtn: { backgroundColor: '#2563eb', borderRadius: 10, paddingVertical: 11, alignItems: 'center', marginTop: 10 },
+  primaryBtnText: { color: '#fff', fontWeight: '800', fontSize: 13 },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 20 },
+  modalBox: { backgroundColor: '#fff', borderRadius: 16, padding: 18 },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: '#0f172a', marginBottom: 10 },
+  label: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 6 },
+  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 14, marginBottom: 12 },
+  uploadBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 11, borderRadius: 10, borderWidth: 1, borderColor: '#93c5fd', backgroundColor: '#eff6ff', marginBottom: 10 },
+  uploadText: { fontSize: 13, fontWeight: '700', color: '#1d4ed8' },
+  previewImg: { width: '100%', height: 110, borderRadius: 10, marginBottom: 10 },
+  cancelBtn: { paddingVertical: 11, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1' },
+  cancelBtnText: { fontWeight: '700', color: '#475569' }
+});

@@ -19,6 +19,7 @@ import { Stack, useRouter, useFocusEffect } from 'expo-router';
 import DoctorSvg from '../../src/components/DoctorSvg';
 import CapsuleSvg from '../../src/components/CapsuleSvg';
 import XRaySvg from '../../src/components/XRaySvg';
+import { isPartnerRole, isDeliveryRole, isDoctorRole, isPackerRole } from '../../src/utils/roleHelper';
 
 const { width } = Dimensions.get('window');
 
@@ -307,6 +308,55 @@ const LandingScreen = () => {
               <Ionicons name="share-social" size={30} color="white" />
             </TouchableOpacity>
           </View>
+
+          {(isPartnerRole(user) || isDeliveryRole(user) || isDoctorRole(user) || isPackerRole(user)) && (
+            <View style={styles.quickLinksRow}>
+              {isPartnerRole(user) && (
+                <TouchableOpacity
+                  style={[styles.quickLinkBtn, { backgroundColor: '#059669' }]}
+                  onPress={() => router.push('/partner-shop')}
+                >
+                  <Text style={styles.quickLinkText}>
+                    {locale === 'hi' ? 'पार्टनर दुकान\nकंसोल' : 'Village Partner\nConsole'}
+                  </Text>
+                  <Ionicons name="storefront" size={34} color="white" />
+                </TouchableOpacity>
+              )}
+              {isDeliveryRole(user) && (
+                <TouchableOpacity
+                  style={[styles.quickLinkBtn, { backgroundColor: '#2563eb' }]}
+                  onPress={() => router.push('/delivery-boy')}
+                >
+                  <Text style={styles.quickLinkText}>
+                    {locale === 'hi' ? 'डिलीवरी बॉय\nपोर्टल' : 'Delivery Boy\nPortal'}
+                  </Text>
+                  <Ionicons name="bicycle" size={34} color="white" />
+                </TouchableOpacity>
+              )}
+              {isDoctorRole(user) && (
+                <TouchableOpacity
+                  style={[styles.quickLinkBtn, { backgroundColor: '#0284c7' }]}
+                  onPress={() => router.push('/doctor-consultations')}
+                >
+                  <Text style={styles.quickLinkText}>
+                    {locale === 'hi' ? 'डॉक्टर H1\nस्वीकृति' : 'Doctor H1\nApprovals'}
+                  </Text>
+                  <Ionicons name="medkit" size={34} color="white" />
+                </TouchableOpacity>
+              )}
+              {isPackerRole(user) && (
+                <TouchableOpacity
+                  style={[styles.quickLinkBtn, { backgroundColor: '#7c3aed' }]}
+                  onPress={() => router.push('/packer-dashboard')}
+                >
+                  <Text style={styles.quickLinkText}>
+                    {locale === 'hi' ? 'मेडिसिन पैकिंग\nस्टेशन' : 'Medicine Packer\nStation'}
+                  </Text>
+                  <Ionicons name="cube" size={34} color="white" />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
         </View>
 
         {textSlides[currentTextIndex] && (

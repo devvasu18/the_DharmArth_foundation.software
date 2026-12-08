@@ -24,8 +24,8 @@ const getStatusIndex = (status) => {
     if (status === 'Awaiting Approval' || status === 'Payment Pending' || status === 'Doctor Consultation Pending') return 0;
     if (status === 'Advance Paid' || status === 'Processing') return 1;
     if (status === 'Ready for Packing') return 2;
-    if (status === 'Ready for Dispatch') return 3;
-    if (status === 'In Transit' || status === 'Arrived at Partner Shop' || status === 'Out for Delivery') return 4;
+    if (status === 'Ready for Dispatch' || status === 'Dispatched' || status === 'Assigned to Bus') return 3;
+    if (['In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery'].includes(status)) return 4;
     if (status === 'Delivered') return 5;
     return -1;
 };
@@ -37,6 +37,9 @@ const AdminPharmacyOrders = () => {
         toast.success('Tracking Link Copied!');
     };
     const [orders, setOrders] = useState([]);
+    const [scheduleForm, setScheduleForm] = useState({ delayMinutes: '', estimatedArrivalTime: '', scheduleNote: '' });
+    const [directOtpInput, setDirectOtpInput] = useState('');
+    const [directCashCollected, setDirectCashCollected] = useState(true);
     const [loading, setLoading] = useState(true);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
@@ -161,6 +164,11 @@ const AdminPharmacyOrders = () => {
                         <option value="Processing">Processing</option>
                         <option value="Ready for Packing">Ready for Packing</option>
                         <option value="Ready for Dispatch">Ready for Dispatch</option>
+                        <option value="Assigned to Bus">Assigned to Bus</option>
+                        <option value="In Transit">In Transit</option>
+                        <option value="Reached Destination">Reached Destination</option>
+                        <option value="Arrived at Partner Shop">Arrived at Partner Shop</option>
+                        <option value="Ready for Direct Bus Pickup">Ready for Direct Bus Pickup</option>
                         <option value="Out for Delivery">Out for Delivery</option>
                         <option value="Delivered">Delivered</option>
                         <option value="Cancelled">Cancelled</option>
@@ -448,6 +456,115 @@ const AdminPharmacyOrders = () => {
                                                     <span className="data-label" style={{color: '#3b82f6'}}>Bus Conductor Contact</span>
                                                     <span className="data-value" style={{color: '#1d4ed8'}}>{selectedOrder.dispatchDetails.conductorNumber || 'Not Set'}</span>
                                                 </div>
+                                                <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '10px'}}>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{color: '#3b82f6'}}>Pickup Scenario</span>
+                                                        <span className="data-value" style={{color: '#1d4ed8'}}>{selectedOrder.busPickupType || selectedOrder.deliveryMode || 'Partner Shop'}</span>
+                                                    </div>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{color: '#3b82f6'}}>Driver Name & Mobile</span>
+                                                        <span className="data-value" style={{color: '#1d4ed8'}}>{selectedOrder.dispatchDetails.driverName || 'N/A'} ({selectedOrder.dispatchDetails.conductorNumber || 'Not Set'})</span>
+                                                    </div>
+                                                </div>
+                                                <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '10px'}}>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{color: '#3b82f6'}}>Pickup Location / Stop</span>
+                                                        <span className="data-value" style={{color: '#1d4ed8'}}>{selectedOrder.dispatchDetails.pickupLocation || selectedOrder.dispatchDetails.pickupStoppage || 'N/A'}</span>
+                                                    </div>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{color: '#3b82f6'}}>ETA & Delay</span>
+                                                        <span className="data-value" style={{color: '#1d4ed8'}}>
+                                                            {selectedOrder.dispatchDetails.estimatedArrivalTime || 'TBD'}
+                                                            {selectedOrder.dispatchDetails.delayMinutes > 0 ? ` (+${selectedOrder.dispatchDetails.delayMinutes}m delay)` : ''}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                {selectedOrder.partnerShop && (selectedOrder.partnerShop.shopName || selectedOrder.partnerShop.amountAdminToCollectFromPartner > 0) && (
+                                                    <div style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px', marginBottom: '10px', fontSize: '12px' }}>
+                                                        <div><strong>Village Partner:</strong> {selectedOrder.partnerShop.shopName || 'N/A'} {selectedOrder.partnerShop.partnerMobile ? `(${selectedOrder.partnerShop.partnerMobile})` : ''}</div>
+                                                        <div><strong>To Collect from Customer:</strong> ₹{selectedOrder.partnerShop.amountToCollectFromCustomer || 0}</div>
+                                                        <div>
+                                                            <strong>Admin Collects from Partner:</strong> ₹{selectedOrder.partnerShop.amountAdminToCollectFromPartner || 0}
+                                                            {selectedOrder.partnerShop.adminSettlementStatus && ` (${selectedOrder.partnerShop.adminSettlementStatus})`}
+                                                        </div>
+                                                        {selectedOrder.partnerShop.codCollected && selectedOrder.partnerShop.adminSettlementStatus === 'Pending' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.post(`/partner-shop/orders/${selectedOrder._id}/settle-admin`, { settlementNote: 'Settled from Admin Panel' });
+                                                                        setSelectedOrder(res.data.order);
+                                                                        toast.success('Partner COD settled with Admin!');
+                                                                    } catch (e) {
+                                                                        toast.error(e.response?.data?.message || 'Settlement failed');
+                                                                    }
+                                                                }}
+                                                                style={{ marginTop: '6px', background: '#059669', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', fontWeight: 700 }}
+                                                            >
+                                                                Mark Cash Collected from Partner
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                )}
+                                                <div style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px', marginBottom: '10px', fontSize: '12px' }}>
+                                                    <strong>Schedule / Delay Update & Actions</strong>
+                                                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+                                                        <input type="number" placeholder="Delay (mins)" value={scheduleForm.delayMinutes} onChange={e => setScheduleForm(p => ({ ...p, delayMinutes: e.target.value }))} style={{ width: '95px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                                        <input type="text" placeholder="New ETA (e.g. 05:30 PM)" value={scheduleForm.estimatedArrivalTime} onChange={e => setScheduleForm(p => ({ ...p, estimatedArrivalTime: e.target.value }))} style={{ flex: 1, minWidth: '120px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                                        <input type="text" placeholder="Delay note" value={scheduleForm.scheduleNote} onChange={e => setScheduleForm(p => ({ ...p, scheduleNote: e.target.value }))} style={{ flex: 1, minWidth: '120px', padding: '4px 6px', borderRadius: '6px', border: '1px solid #cbd5e1' }} />
+                                                        <button
+                                                            type="button"
+                                                            onClick={async () => {
+                                                                try {
+                                                                    const res = await api.patch(`/delivery/orders/${selectedOrder._id}/schedule`, scheduleForm);
+                                                                    setSelectedOrder(res.data.order);
+                                                                    toast.success('Bus schedule updated & customer notified!');
+                                                                } catch (e) {
+                                                                    toast.error(e.response?.data?.message || 'Failed to update schedule');
+                                                                }
+                                                            }}
+                                                            style={{ background: '#2563eb', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', fontWeight: 700 }}
+                                                        >
+                                                            Update & Notify
+                                                        </button>
+                                                    </div>
+                                                    <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                                        {selectedOrder.status === 'In Transit' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.post(`/delivery/orders/${selectedOrder._id}/reached-destination`);
+                                                                        setSelectedOrder(res.data.order);
+                                                                        toast.success('Marked reached & notified!');
+                                                                    } catch (e) {
+                                                                        toast.error(e.response?.data?.message || 'Failed');
+                                                                    }
+                                                                }}
+                                                                style={{ background: '#0d9488', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', fontWeight: 700 }}
+                                                            >
+                                                                Mark Reached Destination
+                                                            </button>
+                                                        )}
+                                                        {selectedOrder.busPickupType === 'Direct Bus' && selectedOrder.status !== 'Delivered' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.post(`/delivery/orders/${selectedOrder._id}/direct-handover-otp`, { cashCollected: true });
+                                                                        setSelectedOrder(res.data.order);
+                                                                        toast.success('Direct Bus Pickup marked Delivered!');
+                                                                    } catch (e) {
+                                                                        toast.error(e.response?.data?.message || 'Failed');
+                                                                    }
+                                                                }}
+                                                                style={{ background: '#16a34a', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', fontWeight: 700 }}
+                                                            >
+                                                                Mark Direct Bus Pickup Delivered
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
                                                 <div className="data-row" style={{marginTop: '10px'}}>
                                                     <span className="data-label" style={{color: '#3b82f6'}}>Vehicle Photo Identity</span>
                                                     <div 
@@ -500,15 +617,19 @@ const AdminPharmacyOrders = () => {
                                         <h3>Medicines Ordered</h3>
                                     </div>
                                     <div className="premium-medicine-list">
-                                        {selectedOrder.items.map((item, idx) => (
-                                            <div key={idx} className="premium-med-card">
-                                                <div className="med-main">
-                                                    <div className="med-info">
-                                                        <span className="name">{item.name || item.medicineName}</span>
-                                                        <span className="meta">Qty: {item.quantity || 1} • Unit Price: ₹{Number(item.price || 0).toFixed(2)}</span>
+                                        {selectedOrder.items.map((item, idx) => {
+                                            const qty = Number(item.quantity) || 1;
+                                            const lineTotal = Number(item.price) || 0;
+                                            const unitPrice = qty > 0 ? lineTotal / qty : lineTotal;
+                                            return (
+                                                <div key={idx} className="premium-med-card">
+                                                    <div className="med-main">
+                                                        <div className="med-info">
+                                                            <span className="name">{item.name || item.medicineName}</span>
+                                                            <span className="meta">Qty: {qty} • Unit Price: ₹{unitPrice.toFixed(2)}</span>
+                                                        </div>
+                                                        <div className="med-price-total">₹{lineTotal.toFixed(2)}</div>
                                                     </div>
-                                                    <div className="med-price-total">₹{(Number(item.price || 0) * (item.quantity || 1)).toFixed(2)}</div>
-                                                </div>
                                                 {(item.time || item.frequency || item.foodRelation) && (
                                                     <div className="dosage-strip">
                                                         <Clock size={12} />
@@ -519,8 +640,9 @@ const AdminPharmacyOrders = () => {
                                                         <span>{item.foodRelation}</span>
                                                     </div>
                                                 )}
-                                            </div>
-                                        ))}
+                                                    </div>
+                                                );
+                                            })}
                                     </div>
                                 </section>
                             </div>

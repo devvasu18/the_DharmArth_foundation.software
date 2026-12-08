@@ -102,6 +102,7 @@ exports.uploadPrescription = async (req, res) => {
             courseDays: (req.body.courseDays && Number(req.body.courseDays) > 0) ? Number(req.body.courseDays) : 15,
             needAllMedicines: req.body.needAllMedicines || 'ALL',
             deliveryMode: req.body.deliveryMode || 'Bus / Partner Shop Pickup',
+            pickupPreference: req.body.pickupPreference || 'Partner Shop',
             faqAnswers: parsedFaqAnswers,
             guestName: guestInfo.name,
             guestMobile: guestInfo.mobile,
@@ -427,6 +428,23 @@ exports.approveAndCreateOrder = async (req, res) => {
             }
         }
 
+        const effectiveDeliveryMode = req.body.deliveryMode || prescription.deliveryMode || 'Bus / Partner Shop Pickup';
+        const effectivePickupPref = req.body.pickupPreference || prescription.pickupPreference || 'Partner Shop';
+
+        if (req.body.pickupPreference && req.body.pickupPreference !== prescription.pickupPreference) {
+            prescription.pickupPreference = req.body.pickupPreference;
+        }
+
+        const { resolveOrderPartnerAndFinancials } = require('../utils/busDeliveryHelper');
+        const { busPickupType, partnerShop } = await resolveOrderPartnerAndFinancials({
+            deliveryMode: effectiveDeliveryMode,
+            pickupPreference: effectivePickupPref,
+            shippingAddress,
+            totalAmount,
+            paymentMethod: paymentMethod || 'Online',
+            balanceDue: isPartnerCod ? totalAmount : (isWallet ? (hasShortlistedItems ? shortlistedRemaining : 0) : totalAmount)
+        });
+
         // The order should always be associated with the prescription owner
         const order = await Order.create({
             user: prescription.user, 
@@ -449,19 +467,38 @@ exports.approveAndCreateOrder = async (req, res) => {
                 balanceDue
             },
             shippingAddress,
-            partnerShop: {
-                shopName: shippingAddress?.villageName || '',
-                location: shippingAddress?.stoppageName || shippingAddress?.city || ''
-            },
+            partnerShop,
             paymentDetails: {
                 method: paymentMethod || 'Online',
                 status: initialPaymentStatus
             },
             status: initialOrderStatus,
+            statusHistory: [{
+                status: initialOrderStatus,
+                note: isPartnerCod
+                    ? `Order placed with Partner COD (₹${totalAmount} due on pickup).`
+                    : isWallet
+                        ? `Paid via Wallet (₹${payableTotal}).`
+                        : 'Order created (awaiting online payment).'
+            }],
             orderType: 'Medicine',
             orderSource: prescription.orderSource || 'Website',
-            deliveryMode: prescription.deliveryMode || 'Bus / Partner Shop Pickup'
+            deliveryMode: effectiveDeliveryMode,
+            busPickupType
         });
+
+        if (isPartnerCod || isWallet) {
+            try {
+                const io = req.app.get('io');
+                const uQuery = User.findById(prescription.user);
+                const orderUser = uQuery && typeof uQuery.select === 'function'
+                    ? await uQuery.select('name mobile email')
+                    : await uQuery;
+                await notificationService.notifyOrderPaymentConfirmed(order, orderUser, io);
+            } catch (notifyErr) {
+                console.error('Order confirmation notification failed:', notifyErr?.message || notifyErr);
+            }
+        }
 
         // Mutate prescription state to prevent overlapping checkout duplication
         prescription.status = 'Ordered';

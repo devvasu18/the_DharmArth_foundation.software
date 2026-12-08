@@ -335,6 +335,57 @@ router.post('/staff', protect, async (req, res) => {
     }
 });
 
+// @desc    Update Staff Account Details (Admin)
+// @route   PUT /api/users/staff/:id
+// @access  Private/Admin
+router.put('/staff/:id', protect, async (req, res) => {
+    if (!req.user.isSuperAdmin) {
+        const hasPerm = req.user.roles && req.user.roles.some(r =>
+            r.permissions && r.permissions.some(p => ['User Management', 'Role Management'].includes(p.module) && p.actions.includes('edit'))
+        );
+        if (!hasPerm) {
+            return res.status(403).json({ message: 'Only Admin can edit staff accounts' });
+        }
+    }
+
+    const { name, mobile, email, roleId, assignedVillage, assignedShopName } = req.body;
+    try {
+        const user = await User.findById(req.params.id);
+        if (!user) return res.status(404).json({ message: 'Staff member not found' });
+        if (user.isSuperAdmin) return res.status(400).json({ message: 'Cannot modify Super Admin here' });
+
+        if (mobile && mobile !== user.mobile) {
+            const mobileExists = await User.findOne({ mobile, _id: { $ne: user._id } });
+            if (mobileExists) {
+                return res.status(400).json({ message: 'Another user with this mobile number already exists.' });
+            }
+            user.mobile = mobile;
+        }
+        if (email !== undefined && email !== user.email) {
+            if (email && email.trim() !== '') {
+                const emailExists = await User.findOne({ email: email.trim(), _id: { $ne: user._id } });
+                if (emailExists) {
+                    return res.status(400).json({ message: 'Another user with this email already exists.' });
+                }
+                user.email = email.trim();
+            } else {
+                user.email = undefined;
+            }
+        }
+        if (name) user.name = name.trim();
+        if (roleId) user.roles = [roleId];
+        user.assignedVillage = assignedVillage ? assignedVillage.trim() : undefined;
+        user.assignedShopName = assignedShopName ? assignedShopName.trim() : undefined;
+
+        await user.save();
+        const updated = await User.findById(user._id).select('-password').populate('roles', 'name');
+        res.json({ message: 'Staff account updated successfully', user: updated });
+    } catch (error) {
+        console.error('Staff Update Error:', error);
+        res.status(500).json({ message: error.message });
+    }
+});
+
 // @desc    Reset Staff Password (Admin)
 // @route   PUT /api/users/staff/:id/reset-password
 // @access  Private/Admin

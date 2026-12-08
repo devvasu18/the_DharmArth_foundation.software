@@ -1,8 +1,41 @@
 const express = require('express');
 const router = express.Router();
 const Order = require('../models/Order');
-const { protect, requirePortalRole } = require('../middlewares/authMiddleware');
+const { protect, requirePortalRole, checkPermission } = require('../middlewares/authMiddleware');
+const { findPartnerForVillage, generateFourDigitOtp } = require('../utils/busDeliveryHelper');
 const requirePartner = requirePortalRole(['partner', 'village partner', 'partner shop']);
+
+/**
+ * @desc    Public lookup: check if a village has an assigned active Village Partner
+ * @route   GET /api/partner-shop/lookup?village=...
+ * @access  Public
+ */
+router.get('/lookup', async (req, res) => {
+    try {
+        const village = String(req.query.village || '').trim();
+        if (!village) {
+            return res.json({ hasPartner: false, partner: null });
+        }
+        const partner = await findPartnerForVillage(village);
+        if (!partner) {
+            return res.json({ hasPartner: false, partner: null });
+        }
+        res.json({
+            hasPartner: true,
+            partner: {
+                _id: partner._id,
+                name: partner.name,
+                shopName: partner.assignedShopName || partner.name,
+                village: partner.assignedVillage || village,
+                mobile: partner.mobile,
+                address: partner.address || ''
+            }
+        });
+    } catch (error) {
+        console.error('Error looking up village partner:', error);
+        res.status(500).json({ message: 'Failed to check village partner' });
+    }
+});
 
 const buildPartnerScopeQuery = (user) => {
     if (user.isSuperAdmin) return {};
@@ -77,10 +110,14 @@ router.post('/orders/:id/receive-bus', protect, requirePartner, async (req, res)
         if (!order.partnerShop) order.partnerShop = {};
         order.partnerShop.receivedFromBusAt = new Date();
         order.partnerShop.partnerId = req.user._id;
+        order.partnerShop.partnerMobile = req.user.mobile || order.partnerShop.partnerMobile;
+        if (!order.partnerShop.shopName) {
+            order.partnerShop.shopName = req.user.assignedShopName || req.user.name || order.shippingAddress?.villageName || '';
+        }
         
         // Generate a 4-digit pickup OTP if not set
         if (!order.partnerShop.pickupOtp) {
-            order.partnerShop.pickupOtp = Math.floor(1000 + Math.random() * 9000).toString();
+            order.partnerShop.pickupOtp = generateFourDigitOtp();
         }
 
         order.statusHistory.push({
@@ -125,24 +162,33 @@ router.post('/orders/:id/handover-otp', protect, requirePartner, async (req, res
             return res.status(403).json({ message: 'Access denied: Order is not assigned to your shop' });
         }
 
-        // If OTP provided, verify it (or allow override if admin/partner confirms identity)
-        if (order.partnerShop?.pickupOtp && otp) {
-            if (order.partnerShop.pickupOtp !== otp.trim()) {
+        // Strictly verify 4-digit OTP when pickupOtp is set
+        if (order.partnerShop?.pickupOtp) {
+            if (!otp || !String(otp).trim()) {
+                return res.status(400).json({ message: 'OTP is required. Please verify with patient.' });
+            }
+            if (String(order.partnerShop.pickupOtp).trim() !== String(otp).trim()) {
                 return res.status(400).json({ message: 'Invalid OTP. Please verify with patient.' });
             }
         }
 
         const balanceDue = Number(order.advancePaymentDetails?.balanceDue) || 0;
-        const expectedCodAmount = balanceDue > 0
-            ? balanceDue
-            : (order.paymentDetails?.method === 'PARTNER_COD' ? (Number(order.totalAmount) || 0) : 0);
+        const expectedCodAmount = Number(order.partnerShop?.amountToCollectFromCustomer)
+            || (balanceDue > 0 ? balanceDue : (['COD', 'PARTNER_COD'].includes(order.paymentDetails?.method) ? (Number(order.totalAmount) || 0) : 0));
 
         order.status = 'Delivered';
-        if (order.partnerShop) {
-            order.partnerShop.codCollected = Boolean(cashCollected);
-            if (cashCollected) {
-                order.partnerShop.codAmount = expectedCodAmount;
-            }
+        if (!order.partnerShop) order.partnerShop = {};
+        order.partnerShop.handedOverAt = new Date();
+        order.partnerShop.codCollected = Boolean(cashCollected && expectedCodAmount > 0);
+        if (cashCollected && expectedCodAmount > 0) {
+            order.partnerShop.codAmount = expectedCodAmount;
+            order.partnerShop.amountToCollectFromCustomer = 0;
+            order.partnerShop.amountAdminToCollectFromPartner = expectedCodAmount;
+            order.partnerShop.adminSettlementStatus = 'Pending';
+        } else {
+            order.partnerShop.amountToCollectFromCustomer = 0;
+            order.partnerShop.amountAdminToCollectFromPartner = 0;
+            order.partnerShop.adminSettlementStatus = 'Not Applicable';
         }
 
         if (cashCollected && expectedCodAmount > 0) {
@@ -159,14 +205,98 @@ router.post('/orders/:id/handover-otp', protect, requirePartner, async (req, res
 
         order.statusHistory.push({
             status: 'Delivered',
-            note: `Handed over to patient by village partner ${req.user.name}. COD collected: ${cashCollected ? 'YES' : 'NO'}`
+            note: `Handed over to patient by village partner ${req.user.name} (OTP verified). COD collected: ${cashCollected && expectedCodAmount > 0 ? `₹${expectedCodAmount}` : 'NO'}`
         });
 
         await order.save();
+
+        try {
+            const ordQuery = Order.findById(order._id);
+            const populatedOrder = ordQuery && typeof ordQuery.populate === 'function'
+                ? await ordQuery.populate('user', 'name mobile')
+                : order;
+            const notificationService = require('../services/notificationService');
+            if (typeof notificationService.notifyOrderDelivered === 'function') {
+                await notificationService.notifyOrderDelivered(populatedOrder, populatedOrder?.user, req.app.get('io'));
+            }
+        } catch (notifErr) {
+            console.error('Failed to send delivery confirmation:', notifErr?.message || notifErr);
+        }
+
         res.json({ message: 'Medicine handed over to patient successfully!', order });
     } catch (error) {
         console.error('Error completing partner handover:', error);
         res.status(500).json({ message: 'Failed to complete handover' });
+    }
+});
+
+/**
+ * @desc    Admin marks COD cash collected from Village Partner as settled
+ * @route   POST /api/partner-shop/orders/:id/settle-admin
+ * @access  Private (Admin / Order Management edit)
+ */
+router.post('/orders/:id/settle-admin', protect, checkPermission('Order Management', 'edit'), async (req, res) => {
+    try {
+        const { settlementNote } = req.body;
+        const order = await Order.findById(req.params.id);
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        if (!order.partnerShop || !order.partnerShop.codCollected) {
+            return res.status(400).json({ message: 'No COD cash collected by partner for this order' });
+        }
+
+        order.partnerShop.adminSettlementStatus = 'Settled';
+        order.partnerShop.settledToAdminAt = new Date();
+        order.partnerShop.settlementNote = settlementNote || `Settled with admin ${req.user.name}`;
+        order.statusHistory.push({
+            status: order.status,
+            note: `Partner COD ₹${order.partnerShop.amountAdminToCollectFromPartner || order.partnerShop.codAmount || 0} settled with Admin (${req.user.name}).`
+        });
+
+        await order.save();
+        res.json({ message: 'Partner COD settlement recorded!', order });
+    } catch (error) {
+        console.error('Error settling partner COD:', error);
+        res.status(500).json({ message: 'Failed to settle partner COD' });
+    }
+});
+
+/**
+ * @desc    Get COD & Admin settlement summary for logged-in Partner (or all for SuperAdmin)
+ * @route   GET /api/partner-shop/settlement-summary
+ * @access  Private (Partner Shop / SuperAdmin)
+ */
+router.get('/settlement-summary', protect, requirePartner, async (req, res) => {
+    try {
+        const query = buildPartnerScopeQuery(req.user);
+        const orders = await Order.find({
+            ...query,
+            'partnerShop.codCollected': true
+        }).select('partnerShop totalAmount status updatedAt');
+
+        let totalCollected = 0;
+        let pendingToAdmin = 0;
+        let settledToAdmin = 0;
+
+        for (const o of orders) {
+            const amt = Number(o.partnerShop?.amountAdminToCollectFromPartner || o.partnerShop?.codAmount || 0);
+            totalCollected += amt;
+            if (o.partnerShop?.adminSettlementStatus === 'Settled') {
+                settledToAdmin += amt;
+            } else {
+                pendingToAdmin += amt;
+            }
+        }
+
+        res.json({
+            totalCollected: Number(totalCollected.toFixed(2)),
+            pendingToAdmin: Number(pendingToAdmin.toFixed(2)),
+            settledToAdmin: Number(settledToAdmin.toFixed(2)),
+            ordersCount: orders.length
+        });
+    } catch (error) {
+        console.error('Error computing settlement summary:', error);
+        res.status(500).json({ message: 'Failed to compute settlement summary' });
     }
 });
 

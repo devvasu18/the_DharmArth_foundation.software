@@ -40,6 +40,11 @@ const prescriptionSchema = new mongoose.Schema({
         enum: ['Home Delivery', 'Bus / Partner Shop Pickup'],
         default: 'Bus / Partner Shop Pickup'
     },
+    pickupPreference: {
+        type: String,
+        enum: ['Partner Shop', 'Direct Bus'],
+        default: 'Partner Shop'
+    },
     orderSource: {
         type: String,
         enum: ['Website', 'Created by Medical/Admin', 'Phone Call Intake'],
@@ -104,7 +109,9 @@ const prescriptionSchema = new mongoose.Schema({
         state: String,
         zip: String,
         phone: String,
-        altPhone: String
+        altPhone: String,
+        villageName: String,
+        stoppageName: String
     }
 }, {
     timestamps: true

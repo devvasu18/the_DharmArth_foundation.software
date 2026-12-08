@@ -81,35 +81,57 @@ exports.completeOrder = async (orderId, paymentId, io) => {
 
         // For advance orders, delivery charge is deferred to the 2nd (pending) payment after restock
         const balanceDue = Number(Math.max(0, (shortlistedTotal - shortlistedAdvance) + (hasShortlistedItems ? deliveryCharge : 0)).toFixed(2));
+        const totalAmount = Number((fullSubtotal + platformFee + deliveryCharge).toFixed(2));
+        const shippingAddress = prescription.pendingShippingAddress || {};
+
+        const { resolveOrderPartnerAndFinancials } = require('../utils/busDeliveryHelper');
+        const { busPickupType, partnerShop } = await resolveOrderPartnerAndFinancials({
+            deliveryMode: prescription.deliveryMode || 'Bus / Partner Shop Pickup',
+            pickupPreference: prescription.pickupPreference || 'Partner Shop',
+            shippingAddress,
+            totalAmount,
+            paymentMethod: 'Online',
+            balanceDue: hasShortlistedItems ? balanceDue : 0
+        });
+
+        const initialStatus = hasShortlistedItems ? 'Advance Paid' : 'Processing';
 
         const newOrder = await Order.create({
             user: prescription.user?._id || payment.userId,
             prescription: prescription._id,
             items: orderItems,
-            totalAmount: Number((fullSubtotal + platformFee + deliveryCharge).toFixed(2)),
+            totalAmount,
             financials: {
                 subtotal: fullSubtotal,
                 gst,
                 platformFee,
                 deliveryCharge
             },
+            recipientDetails: prescription.recipientDetails || { type: 'Self' },
+            courseDays: prescription.courseDays || 15,
             advancePaymentDetails: {
                 isAdvanceOrder: hasShortlistedItems,
                 tokenPercentage: 50,
                 advanceAmountPaid: payment.amount,
-                originalEstimatedTotal: Number((fullSubtotal + platformFee + deliveryCharge).toFixed(2)),
+                originalEstimatedTotal: totalAmount,
                 balanceDue: hasShortlistedItems ? balanceDue : 0
             },
-            shippingAddress: prescription.pendingShippingAddress || {},
+            shippingAddress,
+            partnerShop,
             paymentDetails: {
                 method: 'Online',
                 transactionId: paymentId,
                 status: hasShortlistedItems && balanceDue > 0 ? 'Partially Paid' : 'Completed'
             },
-            status: hasShortlistedItems ? 'Advance Paid' : 'Processing',
+            status: initialStatus,
+            statusHistory: [{
+                status: initialStatus,
+                note: `Payment of ₹${payment.amount} successful (Razorpay: ${paymentId}).`
+            }],
             orderType: 'Medicine',
             orderSource: prescription.orderSource || 'Website',
-            deliveryMode: prescription.deliveryMode || 'Bus / Partner Shop Pickup'
+            deliveryMode: prescription.deliveryMode || 'Bus / Partner Shop Pickup',
+            busPickupType
         });
 
         // 2. Update prescription state
@@ -122,17 +144,10 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         
         await prescription.save();
 
-        // 3. Notify user and admin (non-fatal if notification fails)
+        // 3. Notify user (In-App + Push + WhatsApp) and admin (non-fatal if notification fails)
         if (prescription.user) {
             try {
-                await NotificationService.notify({
-                    userId: prescription.user._id,
-                    type: 'ORDER_CONFIRMED',
-                    message: `Your payment of ₹${payment.amount} was successful. Order #${newOrder._id} is being processed.`,
-                    referenceId: prescription._id,
-                    onModel: 'Prescription',
-                    io
-                });
+                await NotificationService.notifyOrderPaymentConfirmed(newOrder, prescription.user, io);
 
                 // Notify Admin
                 await NotificationService.notifyOrderPaidAdmin(newOrder, prescription.user, io);

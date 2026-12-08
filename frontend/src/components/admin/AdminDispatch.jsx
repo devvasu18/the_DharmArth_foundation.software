@@ -17,9 +17,11 @@ const AdminDispatch = () => {
         routeId: '',
         busId: '',
         pickupStoppage: '',
+        pickupLocation: '',
         estimatedArrivalTime: '',
         vehicleName: '',
         deliveryBoyId: '',
+        autoStatusDelayMinutes: 15,
         notes: ''
     });
     const [selectedOrderIds, setSelectedOrderIds] = useState([]);
@@ -72,7 +74,17 @@ const AdminDispatch = () => {
 
     const openDispatchModal = async (order) => {
         setSelectedOrder(order);
-        setAssignPayload({ routeId: '', busId: '', pickupStoppage: '', estimatedArrivalTime: '', deliveryBoyId: '', notes: '' });
+        setAssignPayload({
+            routeId: '',
+            busId: '',
+            pickupStoppage: order?.shippingAddress?.stoppageName || order?.shippingAddress?.villageName || '',
+            pickupLocation: order?.shippingAddress?.stoppageName || order?.shippingAddress?.villageName || '',
+            estimatedArrivalTime: '',
+            vehicleName: '',
+            deliveryBoyId: '',
+            autoStatusDelayMinutes: 15,
+            notes: ''
+        });
         setBuses([]);
     };
 
@@ -119,8 +131,10 @@ const AdminDispatch = () => {
                     busId: assignPayload.busId,
                     deliveryBoyId: assignPayload.deliveryBoyId,
                     pickupStoppage: assignPayload.pickupStoppage,
+                    pickupLocation: assignPayload.pickupLocation || assignPayload.pickupStoppage,
                     estimatedArrivalTime: assignPayload.estimatedArrivalTime,
                     vehicleName: assignPayload.vehicleName,
+                    autoStatusDelayMinutes: Number(assignPayload.autoStatusDelayMinutes) || 15,
                     notes: assignPayload.notes
                 });
                 toast.success(`${selectedOrderIds.length} Orders Dispatched!`);
@@ -132,8 +146,10 @@ const AdminDispatch = () => {
                     busId: assignPayload.busId,
                     deliveryBoyId: assignPayload.deliveryBoyId,
                     pickupStoppage: assignPayload.pickupStoppage,
+                    pickupLocation: assignPayload.pickupLocation || assignPayload.pickupStoppage,
                     estimatedArrivalTime: assignPayload.estimatedArrivalTime,
                     vehicleName: assignPayload.vehicleName,
+                    autoStatusDelayMinutes: Number(assignPayload.autoStatusDelayMinutes) || 15,
                     notes: assignPayload.notes
                 });
                 toast.success("Order Successfully Dispatched!");
@@ -185,8 +201,11 @@ const AdminDispatch = () => {
                                 </span>
                             </div>
                             <div className="o-card-body" onClick={() => toggleOrderSelection(order._id)} style={{ cursor: 'pointer' }}>
-                                <div className="o-row" style={{ fontWeight: 600, color: '#1e293b' }}>
-                                    {order.orderType || 'General Order'} - ₹{order.totalAmount}
+                                <div className="o-row" style={{ fontWeight: 600, color: '#1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span>{order.orderType || 'General Order'} - ₹{order.totalAmount}</span>
+                                    <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '999px', background: order.busPickupType === 'Direct Bus' ? '#dbeafe' : '#dcfce7', color: order.busPickupType === 'Direct Bus' ? '#1d4ed8' : '#166534', fontWeight: 700 }}>
+                                        {order.busPickupType === 'Direct Bus' ? 'Direct Bus Pickup' : (order.partnerShop?.shopName || 'Partner Shop')}
+                                    </span>
                                 </div>
                                 <div className="o-row">
                                     <User size={16} /> {order.shippingAddress?.phone || order.user?.mobile || 'No Phone'}
@@ -304,7 +323,19 @@ const AdminDispatch = () => {
                             </div>
 
                             <div className="assign-form-group">
-                                <label>4. Assign Delivery Courier</label>
+                                <label>4. Auto-Arrival Update After Bus Departure</label>
+                                <select
+                                    value={assignPayload.autoStatusDelayMinutes}
+                                    onChange={(e) => setAssignPayload({ ...assignPayload, autoStatusDelayMinutes: Number(e.target.value) })}
+                                >
+                                    <option value={10}>10 Minutes after bus departure</option>
+                                    <option value={15}>15 Minutes after bus departure (Recommended)</option>
+                                    <option value={20}>20 Minutes after bus departure</option>
+                                </select>
+                            </div>
+
+                            <div className="assign-form-group">
+                                <label>5. Assign Delivery Courier</label>
                                 <select
                                     required
                                     value={assignPayload.deliveryBoyId}

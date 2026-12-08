@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
-import { ShieldCheck, Plus, Eye, EyeOff, KeyRound, Trash2 } from 'lucide-react';
+import { ShieldCheck, Plus, Eye, EyeOff, KeyRound, Trash2, Edit2 } from 'lucide-react';
 import './AdminLayout.css';
 
 const PORTAL_ROLES = [
@@ -59,9 +59,42 @@ const AdminCreateDeliveryBoy = () => {
     const [statusModal, setStatusModal] = useState({ show: false, staffId: null, isCurrentlySuspended: false });
     const [resetModal, setResetModal] = useState({ show: false, staffId: null, staffName: '', newPassword: '' });
     const [deleteModal, setDeleteModal] = useState({ show: false, staffId: null, staffName: '' });
+    const [editModal, setEditModal] = useState({
+        show: false,
+        staffId: null,
+        name: '',
+        mobile: '',
+        email: '',
+        portalRole: 'Doctor',
+        assignedVillage: '',
+        assignedShopName: ''
+    });
+    const [villageOptions, setVillageOptions] = useState([]);
 
     useEffect(() => {
         fetchStaff();
+        api.get('/settings/pharmacy/public')
+            .then(res => {
+                const pv = Array.isArray(res.data?.pincodeVillages) ? res.data.pincodeVillages : [];
+                const opts = [];
+                const seen = new Set();
+                pv.forEach(item => {
+                    const pin = String(item.pincode || '').trim();
+                    String(item.villages || '')
+                        .split(',')
+                        .map(v => v.trim())
+                        .filter(Boolean)
+                        .forEach(v => {
+                            const key = v.toLowerCase();
+                            if (!seen.has(key)) {
+                                seen.add(key);
+                                opts.push({ village: v, pincode: pin });
+                            }
+                        });
+                });
+                setVillageOptions(opts);
+            })
+            .catch(() => {});
     }, []);
 
     const fetchStaff = async () => {
@@ -190,6 +223,64 @@ const AdminCreateDeliveryBoy = () => {
         }
     };
 
+    const openEditModal = (staff) => {
+        const matchedRole = PORTAL_ROLES.find(pr =>
+            (staff.roles || []).some(r => String(r.name || '').toLowerCase().includes(pr.key.toLowerCase().split(' ')[0]))
+        );
+        setEditModal({
+            show: true,
+            staffId: staff._id,
+            name: staff.name || '',
+            mobile: staff.mobile || '',
+            email: staff.email || '',
+            portalRole: matchedRole ? matchedRole.key : 'Doctor',
+            assignedVillage: staff.assignedVillage || '',
+            assignedShopName: staff.assignedShopName || ''
+        });
+    };
+
+    const executeEditStaff = async (e) => {
+        e.preventDefault();
+        if (!editModal.name.trim() || !editModal.mobile.trim()) {
+            return toast.error('Name and Mobile are required');
+        }
+        if (editModal.portalRole === 'Village Partner' && !editModal.assignedVillage.trim()) {
+            return toast.error('Assigned Village is required for Village Partner accounts');
+        }
+        setLoading(true);
+        try {
+            const roleMeta = PORTAL_ROLES.find(r => r.key === editModal.portalRole) || PORTAL_ROLES[0];
+            const res = await api.get('/roles');
+            let targetRole = (res.data || []).find(r =>
+                String(r.name || '').toLowerCase() === roleMeta.key.toLowerCase()
+            );
+            if (!targetRole) {
+                const newRoleRes = await api.post('/roles', {
+                    name: roleMeta.key,
+                    permissions: roleMeta.permissions
+                });
+                targetRole = newRoleRes.data;
+            }
+
+            await api.put(`/users/staff/${editModal.staffId}`, {
+                name: editModal.name.trim(),
+                mobile: editModal.mobile.trim(),
+                email: editModal.email.trim(),
+                roleId: targetRole._id,
+                assignedVillage: editModal.portalRole === 'Village Partner' ? editModal.assignedVillage.trim() : '',
+                assignedShopName: editModal.portalRole === 'Village Partner' ? editModal.assignedShopName.trim() : ''
+            });
+
+            toast.success('Staff account updated successfully!');
+            setEditModal(prev => ({ ...prev, show: false }));
+            fetchStaff();
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to update staff account');
+        } finally {
+            setLoading(false);
+        }
+    };
+
     const visibleStaff = staffList.filter(s => {
         if (roleFilter === 'ALL') return true;
         return (s.roles || []).some(r => String(r.name || '').toLowerCase().includes(roleFilter.toLowerCase()));
@@ -295,14 +386,31 @@ const AdminCreateDeliveryBoy = () => {
                                 <>
                                     <div className="form-group">
                                         <label className="form-label">Assigned Village / Town *</label>
-                                        <input
-                                            className="form-input"
-                                            name="assignedVillage"
-                                            value={formData.assignedVillage}
-                                            onChange={handleChange}
-                                            placeholder="e.g. छापर or Chhapar"
-                                            required
-                                        />
+                                        {villageOptions.length > 0 ? (
+                                            <select
+                                                className="form-input"
+                                                name="assignedVillage"
+                                                value={formData.assignedVillage}
+                                                onChange={handleChange}
+                                                required
+                                            >
+                                                <option value="">-- Select Village / Town --</option>
+                                                {villageOptions.map((opt, idx) => (
+                                                    <option key={idx} value={opt.village}>
+                                                        {opt.village}{opt.pincode ? ` (PIN: ${opt.pincode})` : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <input
+                                                className="form-input"
+                                                name="assignedVillage"
+                                                value={formData.assignedVillage}
+                                                onChange={handleChange}
+                                                placeholder="e.g. छापर or Chhapar"
+                                                required
+                                            />
+                                        )}
                                     </div>
                                     <div className="form-group">
                                         <label className="form-label">Assigned Shop Name</label>
@@ -411,6 +519,14 @@ const AdminCreateDeliveryBoy = () => {
                                         <div style={{ display: 'flex', gap: '8px' }}>
                                             <button
                                                 type="button"
+                                                title="Edit Staff"
+                                                onClick={() => openEditModal(staff)}
+                                                style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #bfdbfe', background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: '600' }}
+                                            >
+                                                <Edit2 size={14} /> Edit
+                                            </button>
+                                            <button
+                                                type="button"
                                                 title="Reset Password"
                                                 onClick={() => setResetModal({ show: true, staffId: staff._id, staffName: staff.name, newPassword: '' })}
                                                 style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
@@ -438,6 +554,108 @@ const AdminCreateDeliveryBoy = () => {
                     </table>
                 )}
             </div>
+
+            {editModal.show && (
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
+                    <div style={{ background: '#fff', borderRadius: '14px', padding: '24px', width: '100%', maxWidth: '520px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
+                        <h3 style={{ margin: '0 0 16px', fontSize: '1.15rem', fontWeight: '800', color: '#0f172a' }}>Edit Staff Account</h3>
+                        <form onSubmit={executeEditStaff} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                            <div>
+                                <label className="form-label">Portal Role *</label>
+                                <select
+                                    className="form-input"
+                                    value={editModal.portalRole}
+                                    onChange={(e) => setEditModal({ ...editModal, portalRole: e.target.value })}
+                                >
+                                    {PORTAL_ROLES.map(r => (
+                                        <option key={r.key} value={r.key}>{r.label}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="form-label">Full Name *</label>
+                                <input
+                                    className="form-input"
+                                    value={editModal.name}
+                                    onChange={(e) => setEditModal({ ...editModal, name: e.target.value })}
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="form-label">Mobile Number *</label>
+                                <input
+                                    className="form-input"
+                                    value={editModal.mobile}
+                                    onChange={(e) => setEditModal({ ...editModal, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="form-label">Email Address (Optional)</label>
+                                <input
+                                    className="form-input"
+                                    type="email"
+                                    value={editModal.email}
+                                    onChange={(e) => setEditModal({ ...editModal, email: e.target.value })}
+                                />
+                            </div>
+                            {editModal.portalRole === 'Village Partner' && (
+                                <>
+                                    <div>
+                                        <label className="form-label">Assigned Village / Town *</label>
+                                        {villageOptions.length > 0 ? (
+                                            <select
+                                                className="form-input"
+                                                value={editModal.assignedVillage}
+                                                onChange={(e) => setEditModal({ ...editModal, assignedVillage: e.target.value })}
+                                                required
+                                            >
+                                                <option value="">-- Select Village / Town --</option>
+                                                {villageOptions.map((opt, idx) => (
+                                                    <option key={idx} value={opt.village}>
+                                                        {opt.village}{opt.pincode ? ` (PIN: ${opt.pincode})` : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <input
+                                                className="form-input"
+                                                value={editModal.assignedVillage}
+                                                onChange={(e) => setEditModal({ ...editModal, assignedVillage: e.target.value })}
+                                                required
+                                            />
+                                        )}
+                                    </div>
+                                    <div>
+                                        <label className="form-label">Assigned Shop Name</label>
+                                        <input
+                                            className="form-input"
+                                            value={editModal.assignedShopName}
+                                            onChange={(e) => setEditModal({ ...editModal, assignedShopName: e.target.value })}
+                                        />
+                                    </div>
+                                </>
+                            )}
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+                                <button
+                                    type="button"
+                                    onClick={() => setEditModal(prev => ({ ...prev, show: false }))}
+                                    style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={loading}
+                                    style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#fff', fontWeight: '700', cursor: 'pointer' }}
+                                >
+                                    {loading ? 'Saving...' : 'Save Changes'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
 
             {statusModal.show && (
                 <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>

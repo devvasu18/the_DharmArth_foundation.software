@@ -182,6 +182,25 @@ const OrderMedicine = () => {
     const [courseDays, setCourseDays] = useState('');
     const [needAllMedicines, setNeedAllMedicines] = useState(true); // true: 'पर्ची की सभी दवाई चाहिए', false: 'पर्ची की कुछ दवाई चाहिए'
     const [deliveryMode, setDeliveryMode] = useState('Bus / Partner Shop Pickup');
+    const [pickupPreference, setPickupPreference] = useState('Partner Shop');
+    const [villagePartnerInfo, setVillagePartnerInfo] = useState({ hasPartner: false, partner: null });
+
+    useEffect(() => {
+        const vil = (shippingDetails.villageName || shippingDetails.city || '').trim();
+        if (!vil) {
+            setVillagePartnerInfo({ hasPartner: false, partner: null });
+            return;
+        }
+        api.get(`/partner-shop/lookup?village=${encodeURIComponent(vil)}`)
+            .then(res => {
+                const data = res.data || { hasPartner: false, partner: null };
+                setVillagePartnerInfo(data);
+                if (!data.hasPartner) {
+                    setPickupPreference('Direct Bus');
+                }
+            })
+            .catch(() => setVillagePartnerInfo({ hasPartner: false, partner: null }));
+    }, [shippingDetails.villageName, shippingDetails.city]);
     const [showPastRxModal, setShowPastRxModal] = useState(false);
     const [selectedPastRx, setSelectedPastRx] = useState(null);
     const [showUploadPickerModal, setShowUploadPickerModal] = useState(false);
@@ -804,6 +823,7 @@ const OrderMedicine = () => {
         formData.append('courseDays', (courseDays && Number(courseDays) > 0) ? Number(courseDays) : 15);
         formData.append('needAllMedicines', needAllMedicines ? 'ALL' : 'PARTIAL');
         formData.append('deliveryMode', deliveryMode);
+        formData.append('pickupPreference', deliveryMode === 'Bus / Partner Shop Pickup' ? pickupPreference : 'Partner Shop');
         if (selectedPastRx) {
             formData.append('reusedPrescriptionId', selectedPastRx._id);
         }
@@ -2391,6 +2411,14 @@ const OrderMedicine = () => {
                                                     </button>
                                                 ))}
                                             </div>
+                                            {deliveryMode === 'Bus / Partner Shop Pickup' && (shippingDetails.villageName || shippingDetails.city) && (
+                                                <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: villagePartnerInfo.hasPartner ? '#ecfdf5' : '#eff6ff', border: villagePartnerInfo.hasPartner ? '1px solid #a7f3d0' : '1px solid #bfdbfe', fontSize: '12px', fontWeight: '700', color: villagePartnerInfo.hasPartner ? '#065f46' : '#1e40af' }}>
+                                                    {villagePartnerInfo.hasPartner
+                                                        ? `🏪 ${isHindi ? 'पिकअप स्थान (पार्टनर दुकान):' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''} (${villagePartnerInfo.partner?.village || shippingDetails.villageName})`
+                                                        : `🚌 ${isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared'}`
+                                                    }
+                                                </div>
+                                            )}
                                         </div>
 
                                         {/* Patient Notes / Specific Medicines List */}

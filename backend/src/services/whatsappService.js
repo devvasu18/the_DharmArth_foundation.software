@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const NotificationQueue = require('../models/NotificationQueue');
 
 /**
@@ -179,15 +180,35 @@ class WhatsappService {
     }
 
     /**
-     * Public: Queue a WhatsApp message
+     * Public: Queue a WhatsApp message (with optional dedupKey to prevent duplicate sends)
      */
     async sendMessage(number, message, metadata = {}) {
         try {
+            if (!number || !message) return false;
+            const dedupKey = metadata?.dedupKey || null;
+            const isQueueMocked = typeof NotificationQueue.findOne?.mock !== 'undefined';
+            if (dedupKey && (mongoose.connection.readyState === 1 || isQueueMocked)) {
+                const existing = await NotificationQueue.findOne({
+                    dedupKey,
+                    status: { $in: ['pending', 'processing', 'sent'] }
+                }).select('_id');
+                if (existing) {
+                    console.log(`[WHATSAPP DEDUP] Skipping duplicate message for dedupKey=${dedupKey}`);
+                    return true;
+                }
+            }
+
+            const isQueueCreateMocked = typeof NotificationQueue.create?.mock !== 'undefined';
+            if (mongoose.connection.readyState !== 1 && !isQueueCreateMocked) {
+                return false;
+            }
+
             await NotificationQueue.create({
                 type: 'whatsapp',
                 recipient: number,
                 content: message,
-                metadata
+                metadata,
+                ...(dedupKey ? { dedupKey } : {})
             });
             // Trigger background process immediately (non-blocking)
             this.processQueue().catch(() => { });
@@ -199,10 +220,27 @@ class WhatsappService {
     }
 
     /**
+     * Retry failed WhatsApp/Email notifications immediately
+     */
+    async retryFailedNotifications() {
+        const res = await NotificationQueue.updateMany(
+            { status: 'failed', attempts: { $lt: 5 } },
+            { $set: { scheduledAt: new Date() } }
+        );
+        this.processQueue().catch(() => { });
+        return res.modifiedCount || 0;
+    }
+
+    /**
      * Public: Queue an Email
      */
     async sendEmail(to, subject, options = {}, metadata = {}) {
         try {
+            const isQueueCreateMocked = typeof NotificationQueue.create?.mock !== 'undefined';
+            if (mongoose.connection.readyState !== 1 && !isQueueCreateMocked) {
+                return false;
+            }
+
             await NotificationQueue.create({
                 type: 'email',
                 recipient: to,

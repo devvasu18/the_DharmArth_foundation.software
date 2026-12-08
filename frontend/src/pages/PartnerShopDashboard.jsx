@@ -18,6 +18,7 @@ const PartnerShopDashboard = () => {
     const [otpInput, setOtpInput] = useState('');
     const [cashCollected, setCashCollected] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+    const [settlementSummary, setSettlementSummary] = useState({ totalCollected: 0, pendingToAdmin: 0, settledToAdmin: 0 });
 
     useEffect(() => {
         fetchOrders();
@@ -26,8 +27,12 @@ const PartnerShopDashboard = () => {
     const fetchOrders = async () => {
         setLoading(true);
         try {
-            const res = await api.get('/partner-shop/orders');
-            setOrders(res.data);
+            const [ordRes, sumRes] = await Promise.all([
+                api.get('/partner-shop/orders'),
+                api.get('/partner-shop/settlement-summary').catch(() => ({ data: { totalCollected: 0, pendingToAdmin: 0, settledToAdmin: 0 } }))
+            ]);
+            setOrders(ordRes.data);
+            if (sumRes?.data) setSettlementSummary(sumRes.data);
         } catch (error) {
             console.error(error);
             toast.error('Failed to load partner shop orders');
@@ -67,11 +72,11 @@ const PartnerShopDashboard = () => {
         }
     };
 
-    const incomingOrders = orders.filter(o => ['In Transit', 'Ready for Dispatch'].includes(o.status));
+    const incomingOrders = orders.filter(o => ['Assigned to Bus', 'In Transit', 'Reached Destination', 'Ready for Dispatch', 'Out for Delivery'].includes(o.status));
     const inShopOrders = orders.filter(o => o.status === 'Arrived at Partner Shop');
     const completedOrders = orders.filter(o => o.status === 'Delivered');
 
-    const totalCodCollected = completedOrders.reduce((sum, o) => {
+    const totalCodCollected = settlementSummary.totalCollected || completedOrders.reduce((sum, o) => {
         return sum + (o.partnerShop?.codCollected ? (o.partnerShop?.codAmount || o.totalAmount || 0) : 0);
     }, 0);
 
@@ -97,8 +102,8 @@ const PartnerShopDashboard = () => {
                     <div className="cod-summary-badge">
                         <IndianRupee className="rupee-icon" />
                         <div>
-                            <span className="label">Total COD Cash in Hand</span>
-                            <strong>₹{totalCodCollected}</strong>
+                            <span className="label">Total COD Collected / Pending to Admin</span>
+                            <strong>₹{totalCodCollected} <span style={{ fontSize: '12px', color: '#b45309' }}>(Due to Admin: ₹{settlementSummary.pendingToAdmin || 0})</span></strong>
                         </div>
                     </div>
                 </div>
@@ -141,29 +146,35 @@ const PartnerShopDashboard = () => {
                                     <p>All dispatched consignments have already arrived or none are scheduled right now.</p>
                                 </div>
                             ) : (
-                                incomingOrders.map((order) => (
+                                incomingOrders.map((order) => {
+                                    const custDue = Number(order.partnerShop?.amountToCollectFromCustomer) || Number(order.advancePaymentDetails?.balanceDue) || (order.paymentDetails?.method === 'PARTNER_COD' ? Number(order.totalAmount || 0) : 0);
+                                    return (
                                     <div key={order._id} className="partner-order-card incoming">
                                         <div className="card-top">
                                             <span className="order-num">#{order._id.slice(-6).toUpperCase()}</span>
-                                            <span className="badge-transit">In Transit</span>
+                                            <span className="badge-transit">{order.status}</span>
                                         </div>
                                         <div className="bus-details-box">
-                                            <strong><Bus size={14} /> Bus No: {order.dispatchDetails?.busNumber || 'Assigned Transit Bus'}</strong>
-                                            <p>Conductor: {order.dispatchDetails?.conductorNumber || 'Contact at stand'}</p>
-                                            <p>ETA: {order.dispatchDetails?.estimatedArrivalTime || 'On Schedule'}</p>
+                                            <strong><Bus size={14} /> {order.dispatchDetails?.busName || order.dispatchDetails?.vehicleName || 'Bus'}: {order.dispatchDetails?.busNumber || 'Pending'}</strong>
+                                            <p>Driver: {order.dispatchDetails?.driverName || 'N/A'} ({order.dispatchDetails?.conductorNumber || 'Contact at stand'})</p>
+                                            <p>Stop: {order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || order.shippingAddress?.villageName || 'Assigned Stop'}</p>
+                                            <p>ETA: {order.dispatchDetails?.estimatedArrivalTime || 'On Schedule'}{order.dispatchDetails?.delayMinutes > 0 ? ` (+${order.dispatchDetails.delayMinutes}m delay)` : ''}</p>
+                                            {order.dispatchDetails?.scheduleNote && <p style={{ color: '#b45309', fontWeight: 600 }}>Note: {order.dispatchDetails.scheduleNote}</p>}
                                         </div>
                                         <div className="patient-snippet">
                                             <p><strong>Patient:</strong> {order.recipientDetails?.patientName || order.user?.name}</p>
                                             <p><strong>Phone:</strong> {order.recipientDetails?.patientPhone || order.user?.mobile}</p>
+                                            <p><strong>Collect from Customer:</strong> {custDue > 0 ? `₹${custDue}` : 'Paid Online (₹0)'}</p>
                                         </div>
                                         <button
                                             className="btn-receive-bus"
                                             onClick={() => handleReceiveFromBus(order._id)}
                                         >
-                                            <PackageCheck size={16} /> Confirm Parcel Received from Conductor
+                                            <PackageCheck size={16} /> Confirm Parcel Received from Bus
                                         </button>
                                     </div>
-                                ))
+                                    );
+                                })
                             )
                         )}
 

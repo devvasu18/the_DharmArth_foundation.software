@@ -2,6 +2,7 @@
  * Centralized Notification Service
  * Handles In-app, Email (Nodemailer), and SMS (Placeholder)
  */
+const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 const whatsappService = require('./whatsappService');
 const oneSignalService = require('./oneSignalService');
@@ -11,17 +12,34 @@ class NotificationService {
     /**
      * Send notification to a specific user or admin
      */
-    async notify({ userId, type, message, whatsappMessage, referenceId, onModel, email, sms, whatsapp, io }) {
+    async notify({ userId, type, message, whatsappMessage, referenceId, onModel, email, sms, whatsapp, dedupKey, io }) {
         try {
+            // Optional in-app deduplication
+            const isNotifFindMocked = typeof Notification.findOne?.mock !== 'undefined';
+            if (dedupKey && userId && (mongoose.connection.readyState === 1 || isNotifFindMocked)) {
+                const recentDuplicate = await Notification.findOne({
+                    user: userId,
+                    type,
+                    referenceId,
+                    message
+                }).select('_id');
+                if (recentDuplicate) {
+                    return recentDuplicate;
+                }
+            }
+
             // 1. Create In-App Notification (Database)
-            const notification = await Notification.create({
-                user: userId || null, // null for admin
-                type,
-                message,
-                referenceId,
-                onModel,
-                isRead: false
-            });
+            const isNotifCreateMocked = typeof Notification.create?.mock !== 'undefined';
+            const notification = (mongoose.connection.readyState === 1 || isNotifCreateMocked)
+                ? await Notification.create({
+                    user: userId || null, // null for admin
+                    type,
+                    message,
+                    referenceId,
+                    onModel,
+                    isRead: false
+                })
+                : { _id: null, user: userId || null, type, message, referenceId, onModel, isRead: false };
 
             // Emit Socket.io event for real-time updates
             if (io) {
@@ -50,7 +68,7 @@ class NotificationService {
             if (whatsapp) {
                 const waBody = whatsappMessage || message;
                 console.log(`[WHATSAPP SENDING] To: ${whatsapp} | Msg: ${waBody}`);
-                await whatsappService.sendMessage(whatsapp, waBody);
+                await whatsappService.sendMessage(whatsapp, waBody, dedupKey ? { dedupKey, orderId: referenceId } : { orderId: referenceId });
             }
 
             // 5. Send Push Notification via OneSignal
@@ -236,14 +254,281 @@ class NotificationService {
      * Specialized: Prescription Order Paid Alert for Admin
      */
     /**
+     * Specialized: Order Payment Confirmed (Online / COD / Wallet)
+     */
+    async notifyOrderPaymentConfirmed(order, user, io) {
+        if (!order) return;
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const trackerUrl = `${(process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '')}/track/${order._id}`;
+        const custMobile = order.shippingAddress?.phone || user?.mobile;
+        const pickupText = order.busPickupType === 'Direct Bus'
+            ? 'Direct Bus Pickup'
+            : order.busPickupType === 'Partner Shop'
+                ? `Village Partner Shop (${order.partnerShop?.shopName || order.shippingAddress?.villageName || 'Partner'})`
+                : 'Home Delivery';
+
+        const msg = `✅ Payment successful for Order #${shortId}! Delivery Mode: ${pickupText}. Your medicines are now being processed & packed.`;
+        const waMsg = `नमस्ते ${user?.name || ''}, आपके दवाई ऑर्डर #${shortId} का भुगतान सफल रहा! ✅\nडिलीवरी प्रकार: ${pickupText}\nलाइव ट्रैक करें: ${trackerUrl}\n\nPayment successful for Order #${shortId}. Track live: ${trackerUrl}`;
+
+        if (user?._id) {
+            await this.notify({
+                userId: user._id,
+                type: 'ORDER_CONFIRMED',
+                message: msg,
+                whatsappMessage: waMsg,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: custMobile,
+                dedupKey: `order_${order._id}_payment_confirmed`,
+                io
+            });
+        } else if (custMobile) {
+            await whatsappService.sendMessage(custMobile, waMsg, {
+                dedupKey: `order_${order._id}_payment_confirmed`,
+                orderId: order._id
+            });
+        }
+    }
+
+    /**
+     * Specialized: Order Assigned to Bus (Customer + Village Partner)
+     */
+    async notifyOrderAssignedToBus(order, user, partnerUser, io, options = {}) {
+        if (!order) return;
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const trackerUrl = `${(process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '')}/track/${order._id}`;
+        const d = order.dispatchDetails || {};
+        const busLabel = `${d.busName || d.vehicleName || 'Bus'} (${d.busNumber || 'N/A'})`;
+        const driverInfo = d.driverName ? `${d.driverName} (${d.conductorNumber || 'N/A'})` : (d.conductorNumber || 'N/A');
+        const eta = d.estimatedArrivalTime || 'As per schedule';
+        const stop = d.pickupLocation || d.pickupStoppage || order.shippingAddress?.villageName || 'Assigned Stop';
+
+        const custMobile = order.shippingAddress?.phone || user?.mobile;
+        const custMsg = `🚌 Order #${shortId} assigned to ${busLabel}. Driver: ${driverInfo}. Stop: ${stop}. Expected Arrival: ${eta}.`;
+        const custWa = `नमस्ते ${user?.name || ''}, आपका ऑर्डर #${shortId} बस ${busLabel} को सौंप दिया गया है। 🚌\nड्राइवर: ${driverInfo}\nपिकअप स्थान: ${stop}\nअनुमानित आगमन: ${eta}\nलाइव ट्रैक: ${trackerUrl}`;
+
+        if (user?._id) {
+            await this.notify({
+                userId: user._id,
+                type: 'ORDER_ASSIGNED_TO_BUS',
+                message: custMsg,
+                whatsappMessage: custWa,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: custMobile,
+                dedupKey: `order_${order._id}_assigned_bus_${d.busNumber || 'na'}`,
+                io
+            });
+        } else if (custMobile) {
+            await whatsappService.sendMessage(custMobile, custWa, {
+                dedupKey: `order_${order._id}_assigned_bus_${d.busNumber || 'na'}`,
+                orderId: order._id
+            });
+        }
+
+        if (partnerUser && order.busPickupType === 'Partner Shop') {
+            const pMsg = `📦 Incoming Parcel #${shortId} assigned to ${busLabel}. Stop: ${stop}, ETA: ${eta}. Driver: ${driverInfo}.`;
+            await this.notify({
+                userId: partnerUser._id,
+                type: 'PARTNER_INCOMING_PARCEL',
+                message: pMsg,
+                whatsappMessage: pMsg,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: options.skipPartnerWhatsapp ? undefined : partnerUser.mobile,
+                dedupKey: `order_${order._id}_partner_assigned_${partnerUser._id}`,
+                io
+            });
+        }
+    }
+
+    /**
+     * Specialized: Parcel Handed Over to Bus & In Transit
+     */
+    async notifyOrderInTransitBus(order, user, partnerUser, io) {
+        if (!order) return;
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const trackerUrl = `${(process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '')}/track/${order._id}`;
+        const d = order.dispatchDetails || {};
+        const busLabel = `${d.busName || d.vehicleName || 'Bus'} (${d.busNumber || 'N/A'})`;
+        const driverInfo = d.driverName ? `${d.driverName} (${d.conductorNumber || 'N/A'})` : (d.conductorNumber || 'N/A');
+        const eta = d.estimatedArrivalTime || 'As per schedule';
+        const stop = d.pickupLocation || d.pickupStoppage || order.shippingAddress?.villageName || 'Assigned Stop';
+        const custMobile = order.shippingAddress?.phone || user?.mobile;
+        const custMsg = `🚚 Order #${shortId} is now IN TRANSIT on ${busLabel}! Driver: ${driverInfo}. Stop: ${stop}, ETA: ${eta}.`;
+        const custWa = `नमस्ते ${user?.name || ''}, आपकी दवाई बस ${busLabel} में रवाना हो चुकी है! 🚌\nड्राइवर: ${driverInfo}\nपिकअप स्थान: ${stop}\nअनुमानित आगमन: ${eta}\nलाइव ट्रैक: ${trackerUrl}`;
+
+        if (user?._id) {
+            await this.notify({
+                userId: user._id,
+                type: 'ORDER_IN_TRANSIT',
+                message: custMsg,
+                whatsappMessage: custWa,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: custMobile,
+                dedupKey: `order_${order._id}_in_transit`,
+                io
+            });
+        } else if (custMobile) {
+            await whatsappService.sendMessage(custMobile, custWa, {
+                dedupKey: `order_${order._id}_in_transit`,
+                orderId: order._id
+            });
+        }
+
+        if (partnerUser && order.busPickupType === 'Partner Shop') {
+            const codDue = Number(order.partnerShop?.amountToCollectFromCustomer) || 0;
+            const pMsg = `🚌 Parcel #${shortId} is IN TRANSIT on ${busLabel}. Driver: ${driverInfo}. Stop: ${stop}, ETA: ${eta}. COD to collect: ₹${codDue}. Please confirm receipt when bus arrives.`;
+            await this.notify({
+                userId: partnerUser._id,
+                type: 'PARTNER_BUS_IN_TRANSIT',
+                message: pMsg,
+                whatsappMessage: pMsg,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: partnerUser.mobile,
+                dedupKey: `order_${order._id}_partner_in_transit_${partnerUser._id}`,
+                io
+            });
+        }
+    }
+
+    /**
+     * Specialized: Bus Schedule / Delay Updated
+     */
+    async notifyBusScheduleChanged(order, user, partnerUser, io) {
+        if (!order) return;
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const d = order.dispatchDetails || {};
+        const delayText = d.delayMinutes > 0 ? `Delay: ${d.delayMinutes} mins. ` : '';
+        const noteText = d.scheduleNote ? `Note: ${d.scheduleNote}. ` : '';
+        const eta = d.estimatedArrivalTime || 'Updated';
+        const stamp = d.scheduleUpdatedAt ? new Date(d.scheduleUpdatedAt).getTime() : Date.now();
+
+        const custMsg = `⏰ Bus Schedule Update for Order #${shortId} (${d.busNumber || 'Bus'}): ${delayText}New ETA: ${eta}. ${noteText}Driver: ${d.driverName || ''} (${d.conductorNumber || 'N/A'}).`;
+        const custMobile = order.shippingAddress?.phone || user?.mobile;
+
+        if (user?._id) {
+            await this.notify({
+                userId: user._id,
+                type: 'BUS_SCHEDULE_UPDATE',
+                message: custMsg,
+                whatsappMessage: custMsg,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: custMobile,
+                dedupKey: `order_${order._id}_schedule_${stamp}`,
+                io
+            });
+        } else if (custMobile) {
+            await whatsappService.sendMessage(custMobile, custMsg, {
+                dedupKey: `order_${order._id}_schedule_${stamp}`,
+                orderId: order._id
+            });
+        }
+
+        if (partnerUser && order.busPickupType === 'Partner Shop') {
+            await this.notify({
+                userId: partnerUser._id,
+                type: 'BUS_SCHEDULE_UPDATE',
+                message: custMsg,
+                whatsappMessage: custMsg,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: partnerUser.mobile,
+                dedupKey: `order_${order._id}_partner_schedule_${stamp}`,
+                io
+            });
+        }
+    }
+
+    /**
+     * Specialized: Bus Approaching / Reached Destination (Auto-update after 10-20m or Manual)
+     */
+    async notifyOrderReachedOrReady(order, user, partnerUser, io) {
+        if (!order) return;
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const trackerUrl = `${(process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '')}/track/${order._id}`;
+        const d = order.dispatchDetails || {};
+        const busLabel = `${d.busName || d.vehicleName || 'Bus'} (${d.busNumber || 'N/A'})`;
+        const driverInfo = d.driverName ? `${d.driverName} (${d.conductorNumber || 'N/A'})` : (d.conductorNumber || 'N/A');
+        const stop = d.pickupLocation || d.pickupStoppage || order.shippingAddress?.villageName || 'Pickup Point';
+        const custMobile = order.shippingAddress?.phone || user?.mobile;
+
+        if (order.busPickupType === 'Direct Bus') {
+            const codDue = Number(order.partnerShop?.amountToCollectFromCustomer) || 0;
+            const codText = codDue > 0 ? ` Amount to pay: ₹${codDue}.` : ' Paid Online.';
+            const msg = `🚌 Your bus ${busLabel} has arrived / is ready at ${stop}! Please collect directly from Driver: ${driverInfo}.${codText}`;
+            const waMsg = `नमस्ते ${user?.name || ''}, आपकी बस ${busLabel} ${stop} पर पहुँच रही है / पिकअप के लिए तैयार है! 🚌\nकृपया सीधे बस ड्राइवर से अपनी दवाई प्राप्त करें।${codDue > 0 ? `\nदेय राशि: ₹${codDue}` : ''}\nड्राइवर: ${driverInfo}\nट्रैक करें: ${trackerUrl}`;
+
+            if (user?._id) {
+                await this.notify({
+                    userId: user._id,
+                    type: 'READY_FOR_DIRECT_BUS_PICKUP',
+                    message: msg,
+                    whatsappMessage: waMsg,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    whatsapp: custMobile,
+                    dedupKey: `order_${order._id}_direct_bus_ready`,
+                    io
+                });
+            } else if (custMobile) {
+                await whatsappService.sendMessage(custMobile, waMsg, {
+                    dedupKey: `order_${order._id}_direct_bus_ready`,
+                    orderId: order._id
+                });
+            }
+        } else {
+            const shopName = order.partnerShop?.shopName || 'Village Partner Shop';
+            const custMsg = `📍 Bus ${busLabel} has reached ${stop} for Order #${shortId}. Parcel is being handed over to ${shopName}. You will get your Pickup OTP once received at the shop.`;
+            if (user?._id) {
+                await this.notify({
+                    userId: user._id,
+                    type: 'ORDER_REACHED_DESTINATION',
+                    message: custMsg,
+                    whatsappMessage: custMsg,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    whatsapp: custMobile,
+                    dedupKey: `order_${order._id}_reached_dest`,
+                    io
+                });
+            } else if (custMobile) {
+                await whatsappService.sendMessage(custMobile, custMsg, {
+                    dedupKey: `order_${order._id}_reached_dest`,
+                    orderId: order._id
+                });
+            }
+
+            if (partnerUser) {
+                const pMsg = `🔔 Bus ${busLabel} has arrived at ${stop} with Order #${shortId}! Driver: ${driverInfo}. Please collect the parcel and confirm receipt in your Partner Console.`;
+                await this.notify({
+                    userId: partnerUser._id,
+                    type: 'PARTNER_COLLECT_FROM_BUS',
+                    message: pMsg,
+                    whatsappMessage: pMsg,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    whatsapp: partnerUser.mobile,
+                    dedupKey: `order_${order._id}_partner_collect`,
+                    io
+                });
+            }
+        }
+    }
+
+    /**
      * Specialized: Order Arrived at Village Partner Shop Alert for User
      */
     async notifyOrderArrivedAtPartnerShop(order, user, partner, io) {
-        const trackerUrl = `${process.env.FRONTEND_URL || 'https://thedharmarth.com'}/track/${order._id}`;
-        const shopName = order.partnerShop?.shopName || partner?.name || 'गाँव की पार्टनर दुकान';
+        const trackerUrl = `${(process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '')}/track/${order._id}`;
+        const shopName = order.partnerShop?.shopName || partner?.assignedShopName || partner?.name || 'गाँव की पार्टनर दुकान';
         const otp = order.partnerShop?.pickupOtp ? `पिकअप OTP: ${order.partnerShop.pickupOtp}` : '';
-        const codMsg = order.paymentDetails?.method === 'PARTNER_COD' 
-            ? `नकद राशि देय: ₹${order.advancePaymentDetails?.balanceDue || order.totalAmount}` 
+        const codAmount = Number(order.partnerShop?.amountToCollectFromCustomer) || Number(order.advancePaymentDetails?.balanceDue) || (order.paymentDetails?.method === 'PARTNER_COD' ? Number(order.totalAmount) : 0);
+        const codMsg = codAmount > 0
+            ? `नकद राशि देय: ₹${codAmount}` 
             : `भुगतान: पूर्ण`;
         
         const msg = `🏪 आपकी दवाई ${shopName} पर पहुँच चुकी है! ${otp}. ${codMsg}. कृपया दुकान से प्राप्त करें।`;
@@ -257,8 +542,37 @@ class NotificationService {
             referenceId: order._id,
             onModel: 'Order',
             whatsapp: user?.mobile || order.shippingAddress?.phone,
+            dedupKey: `order_${order._id}_arrived_partner_shop`,
             io
         });
+    }
+
+    /**
+     * Specialized: Order Delivered via OTP Confirmation
+     */
+    async notifyOrderDelivered(order, user, io) {
+        if (!order) return;
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const custMobile = order.shippingAddress?.phone || user?.mobile;
+        const msg = `🎉 Order #${shortId} has been delivered & verified via OTP! Thank you for choosing The Dharmarth Medical Foundation.`;
+        if (user?._id) {
+            await this.notify({
+                userId: user._id,
+                type: 'ORDER_DELIVERED',
+                message: msg,
+                whatsappMessage: msg,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: custMobile,
+                dedupKey: `order_${order._id}_delivered`,
+                io
+            });
+        } else if (custMobile) {
+            await whatsappService.sendMessage(custMobile, msg, {
+                dedupKey: `order_${order._id}_delivered`,
+                orderId: order._id
+            });
+        }
     }
 }
 

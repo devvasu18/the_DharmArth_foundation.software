@@ -24,8 +24,8 @@ const getStatusIndex = (status) => {
   if (status === 'Awaiting Approval' || status === 'Payment Pending' || status === 'Doctor Consultation Pending') return 0;
   if (status === 'Advance Paid' || status === 'Processing') return 1;
   if (status === 'Ready for Packing') return 2;
-  if (status === 'Ready for Dispatch') return 3;
-  if (status === 'In Transit' || status === 'Arrived at Partner Shop' || status === 'Out for Delivery') return 4;
+  if (status === 'Ready for Dispatch' || status === 'Dispatched' || status === 'Assigned to Bus') return 3;
+  if (['In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery'].includes(status)) return 4;
   if (status === 'Delivered') return 5;
   return 1;
 };
@@ -183,7 +183,7 @@ export default function SharedTrackerScreen() {
     { label: isHindi ? 'डिलीवर' : 'Delivered', idx: 5, icon: 'checkmark-circle-outline' }
   ];
 
-  const hasDispatchInfo = ['In Transit', 'Arrived at Partner Shop', 'Out for Delivery', 'Delivered', 'Ready for Dispatch'].includes(order.status)
+  const hasDispatchInfo = ['Assigned to Bus', 'Dispatched', 'In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered', 'Ready for Dispatch'].includes(order.status)
     || Boolean(order.dispatchDetails?.busNumber)
     || Boolean(order.partnerShop?.shopName);
   const busImage = resolveImageUrl(order.dispatchDetails?.busId?.image || order.dispatchDetails?.busImage);
@@ -245,11 +245,38 @@ export default function SharedTrackerScreen() {
             <Text style={{ fontSize: 13, color: '#065f46', marginTop: 4 }}>
               दुकान: {order.partnerShop?.shopName || 'गाँव पार्टनर शॉप'} {order.partnerShop?.location ? `(${order.partnerShop.location})` : ''}
             </Text>
-            {(order.paymentDetails?.method === 'PARTNER_COD' || bal > 0) && (
-              <Text style={{ fontSize: 12, fontWeight: '700', color: '#b45309', marginTop: 6 }}>
-                नकद भुगतान (Partner COD): ₹{bal > 0 ? bal : order.totalAmount} दुकान पर जमा करें
+            {order.partnerShop?.pickupOtp && (
+              <Text style={{ fontSize: 14, fontWeight: '900', color: '#065f46', marginTop: 6 }}>
+                पिकअप OTP: {order.partnerShop.pickupOtp}
               </Text>
             )}
+            {(Number(order.partnerShop?.amountToCollectFromCustomer) > 0 || order.paymentDetails?.method === 'PARTNER_COD' || bal > 0) && (
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#b45309', marginTop: 6 }}>
+                नकद भुगतान (Partner COD): ₹{Number(order.partnerShop?.amountToCollectFromCustomer) || (bal > 0 ? bal : order.totalAmount)} दुकान पर जमा करें
+              </Text>
+            )}
+          </View>
+        )}
+
+        {/* Direct Bus Pickup Alert */}
+        {order.busPickupType === 'Direct Bus' && ['In Transit', 'Ready for Direct Bus Pickup'].includes(order.status) && (
+          <View style={[styles.partnerAlert, { backgroundColor: '#eff6ff', borderColor: '#3b82f6' }]}>
+            <Text style={{ fontWeight: '800', color: '#1d4ed8', fontSize: 14 }}>
+              {order.status === 'Ready for Direct Bus Pickup' ? 'बस पहुँच चुकी है — सीधे बस ड्राइवर से दवाई लें!' : 'सीधे बस से पिकअप (गाँव में पार्टनर दुकान नहीं है)'}
+            </Text>
+            {Number(order.partnerShop?.amountToCollectFromCustomer) > 0 && (
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#b45309', marginTop: 4 }}>
+                देय नकद राशि: ₹{order.partnerShop.amountToCollectFromCustomer}
+              </Text>
+            )}
+          </View>
+        )}
+
+        {order.dispatchDetails?.delayMinutes > 0 && (
+          <View style={[styles.partnerAlert, { backgroundColor: '#fffbeb', borderColor: '#f59e0b' }]}>
+            <Text style={{ fontWeight: '800', color: '#92400e', fontSize: 13 }}>
+              बस शेड्यूल अपडेट: {order.dispatchDetails.delayMinutes} मिनट की देरी। {order.dispatchDetails.scheduleNote || ''}
+            </Text>
           </View>
         )}
 
@@ -260,7 +287,7 @@ export default function SharedTrackerScreen() {
             <View style={styles.gridRow}>
               <View style={styles.gridCell}>
                 <Text style={styles.cellLabel}>VEHICLE</Text>
-                <Text style={styles.cellVal}>{order.dispatchDetails?.vehicleName || 'N/A'}</Text>
+                <Text style={styles.cellVal}>{order.dispatchDetails?.vehicleName || order.dispatchDetails?.busName || 'N/A'}</Text>
               </View>
               <View style={styles.gridCell}>
                 <Text style={styles.cellLabel}>BUS NUMBER</Text>
@@ -269,12 +296,15 @@ export default function SharedTrackerScreen() {
             </View>
             <View style={[styles.gridRow, { marginTop: 10 }]}>
               <View style={styles.gridCell}>
-                <Text style={styles.cellLabel}>MEET BUS AT</Text>
-                <Text style={styles.cellVal}>{order.dispatchDetails?.pickupStoppage || 'Finalizing Station...'}</Text>
+                <Text style={styles.cellLabel}>PICKUP LOCATION</Text>
+                <Text style={styles.cellVal}>{order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || 'Finalizing Station...'}</Text>
               </View>
               <View style={styles.gridCell}>
-                <Text style={styles.cellLabel}>CONTACT</Text>
-                <Text style={styles.cellVal}>{order.dispatchDetails?.conductorNumber || order.shippingAddress?.phone || 'N/A'}</Text>
+                <Text style={styles.cellLabel}>DRIVER & MOBILE</Text>
+                <Text style={styles.cellVal}>
+                  {order.dispatchDetails?.driverName ? `${order.dispatchDetails.driverName} • ` : ''}
+                  {order.dispatchDetails?.conductorNumber || order.shippingAddress?.phone || 'N/A'}
+                </Text>
               </View>
             </View>
             <View style={{ marginTop: 10 }}>
@@ -335,6 +365,39 @@ export default function SharedTrackerScreen() {
             </View>
           ))}
           <View style={styles.divider} />
+          {(() => {
+            const itemsSum = Number((order.items || []).reduce((s, it) => s + (Number(it.price) || 0), 0).toFixed(2));
+            const sub = itemsSum > 0 ? itemsSum : (Number(order.financials?.subtotal) || 0);
+            const pFee = Number(order.financials?.platformFee) || 0;
+            const dFee = Number(order.financials?.deliveryCharge) || 0;
+            const extraDiff = Number((Number(order.totalAmount || 0) - (sub + pFee + dFee)).toFixed(2));
+            return (
+              <View style={{ gap: 4, marginBottom: 8 }}>
+                <View style={styles.feeRow}>
+                  <Text style={{ fontSize: 12, color: '#64748b' }}>{isHindi ? 'दवाई कुल' : 'Medicines Subtotal'}</Text>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>₹{sub.toFixed(2)}</Text>
+                </View>
+                {pFee > 0 && (
+                  <View style={styles.feeRow}>
+                    <Text style={{ fontSize: 12, color: '#64748b' }}>Platform Fee</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>₹{pFee.toFixed(2)}</Text>
+                  </View>
+                )}
+                {dFee > 0 && (
+                  <View style={styles.feeRow}>
+                    <Text style={{ fontSize: 12, color: '#64748b' }}>Delivery Charge</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>₹{dFee.toFixed(2)}</Text>
+                  </View>
+                )}
+                {extraDiff > 0.01 && (
+                  <View style={styles.feeRow}>
+                    <Text style={{ fontSize: 12, color: '#64748b' }}>{isHindi ? 'डिलीवरी / अन्य शुल्क' : 'Delivery / Other Charges'}</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>₹{extraDiff.toFixed(2)}</Text>
+                  </View>
+                )}
+              </View>
+            );
+          })()}
           <View style={styles.feeRow}>
             <Text style={styles.totalLabel}>{isHindi ? 'कुल राशि' : 'Total Amount'}</Text>
             <Text style={styles.totalVal}>₹{Number(order.totalAmount || 0).toFixed(2)}</Text>

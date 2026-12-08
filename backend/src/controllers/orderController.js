@@ -335,7 +335,10 @@ const recalculateRestockedPrice = async (req, res) => {
 
         order.totalAmount = newTotal;
         if (order.financials) {
-            order.financials.subtotal = newTotal;
+            const targetItems = Array.isArray(items) && items.length > 0 ? items : order.items;
+            const itemsSum = (targetItems || []).reduce((s, it) => s + (Number(it.price) || 0), 0);
+            const fees = (Number(order.financials.platformFee) || 0) + (Number(order.financials.deliveryCharge) || 0);
+            order.financials.subtotal = itemsSum > 0 ? Number(itemsSum.toFixed(2)) : Number(Math.max(0, newTotal - fees).toFixed(2));
         }
         order.advancePaymentDetails.revisedTotalOnArrival = newTotal;
         order.advancePaymentDetails.balanceDue = balanceDue;
@@ -428,7 +431,10 @@ const getPackingQueue = async (req, res) => {
 const markOrderPacked = async (req, res) => {
     try {
         const { tamperSealVerified, packerNotes } = req.body;
-        const order = await Order.findById(req.params.id);
+        const orderQuery = Order.findById(req.params.id);
+        const order = orderQuery && typeof orderQuery.populate === 'function'
+            ? await orderQuery.populate('user', 'name mobile')
+            : await orderQuery;
         if (!order) return res.status(404).json({ message: 'Order not found' });
 
         order.status = 'Ready for Dispatch';
@@ -439,6 +445,30 @@ const markOrderPacked = async (req, res) => {
         });
 
         await order.save();
+
+        try {
+            const io = req.app.get('io');
+            const shortId = order._id.toString().slice(-6).toUpperCase();
+            const notificationService = require('../services/notificationService');
+            const custMobile = order.shippingAddress?.phone || order.user?.mobile;
+            const msg = `📦 Order #${shortId} is packed & sealed! It is now Ready for Dispatch.`;
+            if (order.user?._id) {
+                await notificationService.notify({
+                    userId: order.user._id,
+                    type: 'ORDER_PACKED',
+                    message: msg,
+                    whatsappMessage: msg,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    whatsapp: custMobile,
+                    dedupKey: `order_${order._id}_packed`,
+                    io
+                });
+            }
+        } catch (notifErr) {
+            console.error('Order packed notification error:', notifErr?.message || notifErr);
+        }
+
         res.json({ message: 'Order successfully verified, packed, and queued for dispatch', order });
     } catch (error) {
         res.status(500).json({ message: error.message });

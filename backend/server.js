@@ -55,6 +55,10 @@ connectDB().then(() => {
     const { triggerWorker } = require('./src/jobs/reportQueueWorker');
     triggerWorker();
 
+    // Initialize Bus Delivery Auto-Status Job (10-20m after departure)
+    const { initBusDeliveryJob } = require('./src/jobs/busDeliveryJob');
+    initBusDeliveryJob(io);
+
     server.listen(PORT, '0.0.0.0', () => {
         console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
     });

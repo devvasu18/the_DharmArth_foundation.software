@@ -33,7 +33,11 @@ const notificationQueueSchema = new mongoose.Schema({
         index: true
     },
     metadata: {
-        type: mongoose.Schema.Types.Mixed // For tracking donationId, motivatorId etc.
+        type: mongoose.Schema.Types.Mixed // For tracking donationId, motivatorId, eventKey etc.
+    },
+    dedupKey: {
+        type: String,
+        index: true
     }
 }, {
     timestamps: true
