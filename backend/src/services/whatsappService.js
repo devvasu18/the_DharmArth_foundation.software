@@ -8,7 +8,7 @@ const NotificationQueue = require('../models/NotificationQueue');
  */
 class WhatsappService {
     constructor() {
-        this.baseUrl = (process.env.WHATSAPP_SERVICE_URL || 'http://98.82.26.22:10000')
+        this.baseUrl = (process.env.WHATSAPP_SERVICE_URL || 'https://whatsapp-otp-wrgo.onrender.com')
             .replace('http://http://', 'http://')
             .replace('/:10000', ':10000');
         this.isProcessing = false;

@@ -124,6 +124,12 @@ const AdminPharmacyOrders = () => {
             case 'Processing': return { bg: '#ebf8ff', text: '#3182ce', icon: <Package size={14}/> };
             case 'Ready for Packing': return { bg: '#fef3c7', text: '#d97706', icon: <Package size={14}/> };
             case 'Ready for Dispatch': return { bg: '#ecfdf5', text: '#059669', icon: <Truck size={14}/> };
+            case 'Dispatched':
+            case 'Assigned to Bus': return { bg: '#eff6ff', text: '#1d4ed8', icon: <Truck size={14}/> };
+            case 'In Transit': return { bg: '#e0f2fe', text: '#0369a1', icon: <Truck size={14}/> };
+            case 'Reached Destination':
+            case 'Ready for Direct Bus Pickup': return { bg: '#f0fdfa', text: '#0f766e', icon: <CheckCircle size={14}/> };
+            case 'Arrived at Partner Shop': return { bg: '#ecfdf5', text: '#047857', icon: <Package size={14}/> };
             case 'Out for Delivery': return { bg: '#faf5ff', text: '#805ad5', icon: <Truck size={14}/> };
             case 'Delivered': return { bg: '#f0fff4', text: '#38a169', icon: <CheckCircle size={14}/> };
             case 'Cancelled': return { bg: '#fff5f5', text: '#e53e3e', icon: <XCircle size={14}/> };
@@ -493,7 +499,9 @@ const AdminPharmacyOrders = () => {
                                                                 onClick={async () => {
                                                                     try {
                                                                         const res = await api.post(`/partner-shop/orders/${selectedOrder._id}/settle-admin`, { settlementNote: 'Settled from Admin Panel' });
-                                                                        setSelectedOrder(res.data.order);
+                                                                        const updated = res.data.order;
+                                                                        setSelectedOrder(updated);
+                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
                                                                         toast.success('Partner COD settled with Admin!');
                                                                     } catch (e) {
                                                                         toast.error(e.response?.data?.message || 'Settlement failed');
@@ -517,7 +525,9 @@ const AdminPharmacyOrders = () => {
                                                             onClick={async () => {
                                                                 try {
                                                                     const res = await api.patch(`/delivery/orders/${selectedOrder._id}/schedule`, scheduleForm);
-                                                                    setSelectedOrder(res.data.order);
+                                                                    const updated = res.data.order;
+                                                                    setSelectedOrder(updated);
+                                                                    setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
                                                                     toast.success('Bus schedule updated & customer notified!');
                                                                 } catch (e) {
                                                                     toast.error(e.response?.data?.message || 'Failed to update schedule');
@@ -535,7 +545,9 @@ const AdminPharmacyOrders = () => {
                                                                 onClick={async () => {
                                                                     try {
                                                                         const res = await api.post(`/delivery/orders/${selectedOrder._id}/reached-destination`);
-                                                                        setSelectedOrder(res.data.order);
+                                                                        const updated = res.data.order;
+                                                                        setSelectedOrder(updated);
+                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
                                                                         toast.success('Marked reached & notified!');
                                                                     } catch (e) {
                                                                         toast.error(e.response?.data?.message || 'Failed');
@@ -552,7 +564,9 @@ const AdminPharmacyOrders = () => {
                                                                 onClick={async () => {
                                                                     try {
                                                                         const res = await api.post(`/delivery/orders/${selectedOrder._id}/direct-handover-otp`, { cashCollected: true });
-                                                                        setSelectedOrder(res.data.order);
+                                                                        const updated = res.data.order;
+                                                                        setSelectedOrder(updated);
+                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
                                                                         toast.success('Direct Bus Pickup marked Delivered!');
                                                                     } catch (e) {
                                                                         toast.error(e.response?.data?.message || 'Failed');
