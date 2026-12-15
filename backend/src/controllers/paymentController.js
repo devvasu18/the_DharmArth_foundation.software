@@ -17,7 +17,7 @@ const generateTransactionId = () => {
  */
 exports.createOrder = async (req, res) => {
     try {
-        const { amount: frontendAmount, currency = 'INR', userId, email, contact, prescriptionId, orderId: balanceOrderId, type = 'donation', shippingAddress } = req.body;
+        const { amount: frontendAmount, currency = 'INR', userId, email, contact, prescriptionId, orderId: balanceOrderId, type = 'donation', shippingAddress, deliveryMode } = req.body;
 
         if (!frontendAmount && type === 'donation') {
             return res.status(400).json({ success: false, message: 'Amount and userId are required' });
@@ -54,8 +54,24 @@ exports.createOrder = async (req, res) => {
             const gst = 0; // GST is already inclusive in medicine MRP
             const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
 
+            const effectiveDeliveryMode = deliveryMode || prescription.deliveryMode || 'Bus / Partner Shop Pickup';
+            if (deliveryMode && ['Home Delivery', 'Bus / Partner Shop Pickup'].includes(deliveryMode)) {
+                prescription.deliveryMode = deliveryMode;
+            }
+
             let deliveryCharge = 0;
-            if (payableSubtotal > 0) {
+            if (effectiveDeliveryMode === 'Home Delivery') {
+                const delhiveryService = require('../services/delhiveryService');
+                const destPin = String((shippingAddress || prescription.pendingShippingAddress)?.zip || '').replace(/\D/g, '').slice(0, 6);
+                if (destPin.length !== 6) {
+                    return res.status(400).json({ success: false, message: 'A valid 6-digit pincode is required for Door-to-Door (Delhivery) delivery.' });
+                }
+                const rate = await delhiveryService.calculateShippingRate({
+                    destinationPin: destPin,
+                    paymentMode: 'Pre-paid'
+                });
+                deliveryCharge = Number(rate.charge) || 0;
+            } else if (payableSubtotal > 0) {
                 if (config.deliveryChargeType === 'flat') {
                     deliveryCharge = config.flatDeliveryCharge || 0;
                 } else if (payableSubtotal < config.percentDeliveryThreshold) {

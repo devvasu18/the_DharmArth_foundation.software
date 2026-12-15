@@ -280,8 +280,47 @@ export default function SharedTrackerScreen() {
           </View>
         )}
 
+        {/* Delhivery Door-to-Door Tracking */}
+        {order.deliveryMode === 'Home Delivery' && (
+          <View style={[styles.card, { borderColor: '#bae6fd', borderWidth: 1, backgroundColor: '#f0f9ff' }]}>
+            <Text style={[styles.sectionTitle, { color: '#0369a1' }]}>
+              {isHindi ? 'Delhivery डोर-टू-डोर ट्रैकिंग' : 'Delhivery Courier Tracking'}
+            </Text>
+            <View style={styles.gridRow}>
+              <View style={styles.gridCell}>
+                <Text style={styles.cellLabel}>COURIER</Text>
+                <Text style={styles.cellVal}>Delhivery</Text>
+              </View>
+              <View style={styles.gridCell}>
+                <Text style={styles.cellLabel}>WAYBILL (AWB)</Text>
+                <Text style={styles.cellVal}>{order.delhiveryDetails?.waybill || 'Pending Manifest'}</Text>
+              </View>
+            </View>
+            <View style={[styles.gridRow, { marginTop: 10 }]}>
+              <View style={styles.gridCell}>
+                <Text style={styles.cellLabel}>COURIER STATUS</Text>
+                <Text style={[styles.cellVal, { color: '#0369a1' }]}>{order.delhiveryDetails?.courierStatus || order.status}</Text>
+              </View>
+              <View style={styles.gridCell}>
+                <Text style={styles.cellLabel}>LOCATION</Text>
+                <Text style={styles.cellVal}>{order.delhiveryDetails?.courierStatusLocation || order.shippingAddress?.city || 'In Transit'}</Text>
+              </View>
+            </View>
+            {order.delhiveryDetails?.waybill && (
+              <TouchableOpacity
+                style={{ marginTop: 12, backgroundColor: '#0f172a', paddingVertical: 10, borderRadius: 10, alignItems: 'center' }}
+                onPress={() => Linking.openURL(`https://www.delhivery.com/track/package/${order.delhiveryDetails.waybill}`)}
+              >
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+                  {isHindi ? 'Delhivery वेबसाइट पर ट्रैक करें' : 'Track on Delhivery Website'}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
         {/* Dispatch & Logistics */}
-        {hasDispatchInfo && (
+        {hasDispatchInfo && order.deliveryMode !== 'Home Delivery' && (
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>{isHindi ? 'डिस्पैच विवरण' : 'Dispatch & Logistics'}</Text>
             <View style={styles.gridRow}>

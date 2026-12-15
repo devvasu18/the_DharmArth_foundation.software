@@ -5,6 +5,7 @@ const {
     getOrderById, 
     getAllOrders, 
     updateOrderStatus,
+    updateOrderDeliveryMode,
     downloadInvoice,
     getGuestOrders,
     getAdvanceOrders,
@@ -37,6 +38,7 @@ router.get('/:id/invoice', protect, downloadInvoice);
 router.get('/:id', protect, getOrderById);
 router.get('/', protect, checkPermission('Order Management', 'view'), getAllOrders);
 router.patch('/:id/status', protect, checkPermission('Order Management', 'edit'), updateOrderStatus);
+router.patch('/:id/delivery-mode', protect, checkPermission('Order Management', 'edit'), updateOrderDeliveryMode);
 
 module.exports = router;
 

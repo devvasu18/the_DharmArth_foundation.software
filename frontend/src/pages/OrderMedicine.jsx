@@ -184,6 +184,13 @@ const OrderMedicine = () => {
     const [deliveryMode, setDeliveryMode] = useState('Bus / Partner Shop Pickup');
     const [pickupPreference, setPickupPreference] = useState('Partner Shop');
     const [villagePartnerInfo, setVillagePartnerInfo] = useState({ hasPartner: false, partner: null });
+    const [delhiveryQuote, setDelhiveryQuote] = useState({
+        loading: false,
+        checkedPin: '',
+        serviceable: null,
+        estimatedCharge: null,
+        error: null
+    });
 
     useEffect(() => {
         const vil = (shippingDetails.villageName || shippingDetails.city || '').trim();
@@ -201,6 +208,44 @@ const OrderMedicine = () => {
             })
             .catch(() => setVillagePartnerInfo({ hasPartner: false, partner: null }));
     }, [shippingDetails.villageName, shippingDetails.city]);
+
+    useEffect(() => {
+        const activeMode = (checkoutModalOpen && selectedPrescription?.deliveryMode)
+            ? selectedPrescription.deliveryMode
+            : deliveryMode;
+        const cleanPin = String(shippingDetails.zip || '').replace(/\D/g, '').slice(0, 6);
+        if (activeMode !== 'Home Delivery' || cleanPin.length !== 6) {
+            setDelhiveryQuote({ loading: false, checkedPin: '', serviceable: null, estimatedCharge: null, error: null });
+            return;
+        }
+        let cancelled = false;
+        setDelhiveryQuote(prev => ({ ...prev, loading: true, checkedPin: cleanPin, error: null }));
+        api.get(`/delivery/delhivery/serviceability?pincode=${cleanPin}`)
+            .then(res => {
+                if (cancelled) return;
+                const d = res.data || {};
+                setDelhiveryQuote({
+                    loading: false,
+                    checkedPin: cleanPin,
+                    serviceable: Boolean(d.serviceable),
+                    estimatedCharge: d.estimatedCharge !== null && d.estimatedCharge !== undefined ? Number(d.estimatedCharge) : null,
+                    error: !d.serviceable
+                        ? (d.remarks || 'Delhivery does not service this pincode.')
+                        : (d.rateError || null)
+                });
+            })
+            .catch(err => {
+                if (cancelled) return;
+                setDelhiveryQuote({
+                    loading: false,
+                    checkedPin: cleanPin,
+                    serviceable: false,
+                    estimatedCharge: null,
+                    error: err.response?.data?.message || 'Unable to verify Delhivery serviceability.'
+                });
+            });
+        return () => { cancelled = true; };
+    }, [deliveryMode, shippingDetails.zip, checkoutModalOpen, selectedPrescription]);
     const [showPastRxModal, setShowPastRxModal] = useState(false);
     const [selectedPastRx, setSelectedPastRx] = useState(null);
     const [showUploadPickerModal, setShowUploadPickerModal] = useState(false);
@@ -1162,6 +1207,18 @@ const OrderMedicine = () => {
 
     const handleApproveProvision = async () => {
         if (!selectedPrescription) return;
+        if (activeCheckoutDeliveryMode === 'Home Delivery') {
+            const cleanPin = userPincode.replace(/\D/g, '');
+            if (cleanPin.length !== 6) {
+                setCheckoutError('Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+                return;
+            }
+            if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
+                setCheckoutError(delhiveryQuote.error || 'Selected pincode is not serviceable by Delhivery.');
+                return;
+            }
+        }
+
         setCheckoutLoading(true);
         setCheckoutError(null);
         try {
@@ -1201,8 +1258,14 @@ const OrderMedicine = () => {
         return subtotal * ((pharmacyConfig.platformFeePercent || 0) / 100);
     };
 
+    const activeCheckoutDeliveryMode = selectedPrescription?.deliveryMode || deliveryMode;
+
     const calculateDeliveryCharge = (subtotal) => {
-        if (!pharmacyConfig || subtotal <= 0) return 0;
+        if (subtotal <= 0) return 0;
+        if (activeCheckoutDeliveryMode === 'Home Delivery') {
+            return delhiveryQuote.estimatedCharge !== null ? Number(delhiveryQuote.estimatedCharge) : 0;
+        }
+        if (!pharmacyConfig) return 0;
         if (pharmacyConfig.deliveryChargeType === 'flat') {
             return Number(pharmacyConfig.flatDeliveryCharge) || 0;
         }
@@ -1213,6 +1276,7 @@ const OrderMedicine = () => {
     };
 
     const isPartnerCodAvailable = (() => {
+        if (activeCheckoutDeliveryMode === 'Home Delivery') return false;
         if (pharmacyConfig?.allowPartnerCod !== true) return false;
         const allowedLocs = String(pharmacyConfig?.partnerCodLocations || '')
             .split(',')
@@ -1261,6 +1325,18 @@ const OrderMedicine = () => {
             }
         }
 
+        if (activeCheckoutDeliveryMode === 'Home Delivery') {
+            const cleanPin = userPincode.replace(/\D/g, '');
+            if (cleanPin.length !== 6) {
+                setCheckoutError('Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+                return;
+            }
+            if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
+                setCheckoutError(delhiveryQuote.error || 'Selected pincode is not serviceable by Delhivery.');
+                return;
+            }
+        }
+
         setCheckoutLoading(true);
         setCheckoutError(null);
         try {
@@ -1275,7 +1351,8 @@ const OrderMedicine = () => {
                     userId: user?._id || selectedPrescription.user?._id || selectedPrescription.user,
                     email: user?.email || 'guest@dharmarth.org',
                     contact: shippingDetails.phone || user?.mobile,
-                    shippingAddress: shippingDetails
+                    shippingAddress: shippingDetails,
+                    deliveryMode: activeCheckoutDeliveryMode
                 });
 
                 const isLoaded = await loadRazorpay();
@@ -1294,7 +1371,19 @@ const OrderMedicine = () => {
                     order_id: rzpOrder.order_id,
                     handler: async (response) => {
                         try {
-                            setCheckoutLoading(true);
+                            if (activeCheckoutDeliveryMode === 'Home Delivery') {
+            const cleanPin = userPincode.replace(/\D/g, '');
+            if (cleanPin.length !== 6) {
+                setCheckoutError('Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+                return;
+            }
+            if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
+                setCheckoutError(delhiveryQuote.error || 'Selected pincode is not serviceable by Delhivery.');
+                return;
+            }
+        }
+
+        setCheckoutLoading(true);
                             const { data: verifyData } = await api.post('/payment/verify-payment', {
                                 razorpay_order_id: response.razorpay_order_id,
                                 razorpay_payment_id: response.razorpay_payment_id,
@@ -1338,7 +1427,8 @@ const OrderMedicine = () => {
 
             await api.post(`/prescriptions/${selectedPrescription._id}/approve`, {
                 shippingAddress: shippingDetails,
-                paymentMethod: activePaymentMethod
+                paymentMethod: activePaymentMethod,
+                deliveryMode: activeCheckoutDeliveryMode
             });
             setCheckoutSuccess(true);
             fetchOrders(); // Refresh orders list
@@ -2389,8 +2479,16 @@ const OrderMedicine = () => {
                                             </label>
                                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                                                 {[
-                                                    { value: 'Bus / Partner Shop Pickup', labelEn: 'Bus / Partner Shop Pickup', labelHi: 'बस / पार्टनर दुकान पिकअप' },
-                                                    { value: 'Home Delivery', labelEn: 'Home Delivery', labelHi: 'होम डिलीवरी' }
+                                                    {
+                                                        value: 'Bus / Partner Shop Pickup',
+                                                        labelEn: villagePartnerInfo.hasPartner ? 'Village Partner Shop Pickup' : 'Bus Station Pickup (Direct Bus)',
+                                                        labelHi: villagePartnerInfo.hasPartner ? 'पार्टनर दुकान पिकअप' : 'सीधे बस स्टेशन पिकअप'
+                                                    },
+                                                    {
+                                                        value: 'Home Delivery',
+                                                        labelEn: 'Door-to-Door (Delhivery)',
+                                                        labelHi: 'डोर-टू-डोर (Delhivery)'
+                                                    }
                                                 ].map(opt => (
                                                     <button
                                                         key={opt.value}
@@ -2415,7 +2513,19 @@ const OrderMedicine = () => {
                                                 <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: villagePartnerInfo.hasPartner ? '#ecfdf5' : '#eff6ff', border: villagePartnerInfo.hasPartner ? '1px solid #a7f3d0' : '1px solid #bfdbfe', fontSize: '12px', fontWeight: '700', color: villagePartnerInfo.hasPartner ? '#065f46' : '#1e40af' }}>
                                                     {villagePartnerInfo.hasPartner
                                                         ? `🏪 ${isHindi ? 'पिकअप स्थान (पार्टनर दुकान):' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''} (${villagePartnerInfo.partner?.village || shippingDetails.villageName})`
-                                                        : `🚌 ${isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared'}`
+                                                        : `🚌 ${isHindi ? 'सीधे बस से पिकअप: कोई पार्टनर उपलब्ध नहीं है, बस नंबर व समय भेजा जाएगा' : 'Direct Bus Pickup (No Village Partner here): Bus number, driver mobile & arrival time will be shared'}`
+                                                    }
+                                                </div>
+                                            )}
+                                            {deliveryMode === 'Home Delivery' && (
+                                                <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: delhiveryQuote.error ? '#fef2f2' : '#f0fdf4', border: delhiveryQuote.error ? '1px solid #fecaca' : '1px solid #bbf7d0', fontSize: '12px', fontWeight: '600', color: delhiveryQuote.error ? '#b91c1c' : '#166534' }}>
+                                                    {delhiveryQuote.loading
+                                                        ? 'Checking Delhivery serviceability & shipping charge...'
+                                                        : delhiveryQuote.error
+                                                            ? `⚠️ ${delhiveryQuote.error}`
+                                                            : delhiveryQuote.serviceable
+                                                                ? `📦 Delhivery Door-to-Door available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
+                                                                : '📦 Enter your 6-digit pincode in Shipping Address to check Delhivery serviceability & exact delivery charge.'
                                                     }
                                                 </div>
                                             )}
@@ -3046,18 +3156,78 @@ const OrderMedicine = () => {
 
                             <div className="premium-grid" style={{
                                 display: 'grid',
-                                gridTemplateColumns: (selectedTrackOrder.status === 'Out for Delivery' || selectedTrackOrder.status === 'Delivered') ? '1.1fr 0.9fr' : '1fr',
+                                gridTemplateColumns: (selectedTrackOrder.status === 'In Transit' || selectedTrackOrder.status === 'Out for Delivery' || selectedTrackOrder.status === 'Delivered') ? '1.1fr 0.9fr' : '1fr',
                                 gap: '30px',
-                                maxWidth: (selectedTrackOrder.status === 'Out for Delivery' || selectedTrackOrder.status === 'Delivered') ? '100%' : '600px',
+                                maxWidth: (selectedTrackOrder.status === 'In Transit' || selectedTrackOrder.status === 'Out for Delivery' || selectedTrackOrder.status === 'Delivered') ? '100%' : '600px',
                                 margin: '0 auto'
                             }}>
                                 {/* Box 1: Dispatch & Logistics (Conditionally Shown) */}
-                                {(selectedTrackOrder.status === 'Out for Delivery' || selectedTrackOrder.status === 'Delivered') && (
+                                {(selectedTrackOrder.status === 'In Transit' || selectedTrackOrder.status === 'Out for Delivery' || selectedTrackOrder.status === 'Delivered') && (
                                     <section className="customer-info-pane" style={{ display: 'flex', flexDirection: 'column', minHeight: '550px', background: 'white', borderRadius: '20px', border: '2px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)' }}>
-                                        <div className="pane-header" style={{ background: '#f8fafc', padding: '12px 20px', borderBottom: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                            <div className="icon-circle" style={{ width: '32px', height: '32px', background: 'white', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#3b82f6' }}><Truck size={18} /></div>
-                                            <h3 style={{ fontSize: '13px', fontWeight: '700', textTransform: 'uppercase', margin: 0 }}>{t('pharmacy.dispatchLogistics')}</h3>
+                                        <div className="pane-header" style={{ background: '#f8fafc', padding: '12px 20px', borderBottom: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                <div className="icon-circle" style={{ width: '32px', height: '32px', background: 'white', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#3b82f6' }}><Truck size={18} /></div>
+                                                <h3 style={{ fontSize: '13px', fontWeight: '700', textTransform: 'uppercase', margin: 0 }}>
+                                                    {selectedTrackOrder.deliveryMode === 'Home Delivery' ? 'Delhivery Courier Tracking' : t('pharmacy.dispatchLogistics')}
+                                                </h3>
+                                            </div>
+                                            {selectedTrackOrder.deliveryMode === 'Home Delivery' && selectedTrackOrder.delhiveryDetails?.waybill && (
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        try {
+                                                            const res = await api.get(`/delivery/orders/${selectedTrackOrder._id}/delhivery/track`);
+                                                            if (res.data?.order) {
+                                                                setSelectedTrackOrder(res.data.order);
+                                                                setMyOrders(prev => prev.map(o => o._id === res.data.order._id ? res.data.order : o));
+                                                                toast.success('Tracking updated');
+                                                            }
+                                                        } catch (err) {
+                                                            toast.error(err.response?.data?.message || 'Unable to refresh tracking');
+                                                        }
+                                                    }}
+                                                    style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                                                >
+                                                    Refresh Live Status
+                                                </button>
+                                            )}
                                         </div>
+                                        {selectedTrackOrder.deliveryMode === 'Home Delivery' ? (
+                                            <div className="pane-content" style={{ padding: '24px', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                                <div className="pill-info" style={{ background: '#f8fafc', padding: '15px', borderRadius: '12px' }}>
+                                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
+                                                        <div className="data-row">
+                                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Courier Partner</span>
+                                                            <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>Delhivery Door-to-Door</span>
+                                                        </div>
+                                                        <div className="data-row">
+                                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Waybill (AWB)</span>
+                                                            <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{selectedTrackOrder.delhiveryDetails?.waybill || 'Pending Manifest'}</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Courier Status</span>
+                                                        <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '700', color: '#0369a1' }}>{selectedTrackOrder.delhiveryDetails?.courierStatus || selectedTrackOrder.status}</span>
+                                                    </div>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Current Location</span>
+                                                        <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: '#1e293b' }}>{selectedTrackOrder.delhiveryDetails?.courierStatusLocation || selectedTrackOrder.shippingAddress?.city || 'In Transit'}</span>
+                                                    </div>
+                                                </div>
+                                                {selectedTrackOrder.delhiveryDetails?.waybill && (
+                                                    <a
+                                                        href={`https://www.delhivery.com/track/package/${selectedTrackOrder.delhiveryDetails.waybill}`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', background: '#0f172a', color: '#fff', padding: '10px 14px', borderRadius: '10px', textDecoration: 'none', fontWeight: '700', fontSize: '13px' }}
+                                                    >
+                                                        Track on Delhivery Website
+                                                    </a>
+                                                )}
+                                            </div>
+                                        ) : (
                                         <div className="pane-content" style={{ padding: '24px', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
                                             <div className="pill-info" style={{ background: '#f8fafc', padding: '15px', borderRadius: '12px' }}>
                                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
@@ -3102,6 +3272,7 @@ const OrderMedicine = () => {
                                                 })()}
                                             </div>
                                         </div>
+                                        )}
                                     </section>
                                 )}
 

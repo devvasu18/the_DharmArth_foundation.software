@@ -192,11 +192,19 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
         : await orderQuery;
     if (!order) throw new Error(`Order ${orderId} not found`);
 
+    if (order.deliveryMode === 'Home Delivery') {
+        throw new Error(`Order ${orderId} is a Door-to-Door (Home Delivery) order and must be dispatched via Delhivery.`);
+    }
+
     const isPaid = order.paymentDetails && ['Completed', 'Partially Paid'].includes(order.paymentDetails.status);
     const isCOD = order.paymentDetails && ['COD', 'PARTNER_COD'].includes(order.paymentDetails.method);
 
     if (!isPaid && !isCOD) {
         throw new Error(`Order ${orderId} is unpaid`);
+    }
+    const advBalanceDue = Number(order.advancePaymentDetails?.balanceDue || 0);
+    if (order.advancePaymentDetails?.isAdvanceOrder && advBalanceDue > 0 && order.paymentDetails?.method !== 'PARTNER_COD') {
+        throw new Error(`Order ${orderId} has pending advance balance (₹${advBalanceDue.toFixed(2)}) and cannot be dispatched until full payment.`);
     }
 
     // 2. Check if already assigned to an active delivery
@@ -235,10 +243,14 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
     if (order.busPickupType !== 'Direct Bus' && order.deliveryMode !== 'Home Delivery') {
         if (order.partnerShop?.partnerId) {
             const pQuery = User.findById(order.partnerShop.partnerId);
-            partnerUser = pQuery && typeof pQuery.select === 'function'
-                ? await pQuery.select('_id name mobile assignedShopName assignedVillage')
+            const foundPartner = pQuery && typeof pQuery.select === 'function'
+                ? await pQuery.select('_id name mobile assignedShopName assignedVillage isDeleted isSuspended')
                 : await pQuery;
-        } else {
+            if (foundPartner && !foundPartner.isDeleted && !foundPartner.isSuspended) {
+                partnerUser = foundPartner;
+            }
+        }
+        if (!partnerUser) {
             const village = order.shippingAddress?.villageName || order.shippingAddress?.city;
             partnerUser = await findPartnerForVillage(village);
             if (partnerUser) {
@@ -249,6 +261,8 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
                     location: resolvedPickupLoc || village,
                     partnerMobile: partnerUser.mobile || ''
                 };
+            } else if (order.busPickupType === 'Partner Shop') {
+                order.busPickupType = 'Direct Bus';
             }
         }
     }
@@ -339,8 +353,10 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
 exports.getUnassignedOrders = async (req, res) => {
     try {
         // Fetch orders that are not delivered/cancelled, and are in 'Ready for Dispatch' status, and are either PAID or COD
+        // Exclude Home Delivery (Delhivery) orders from bus/runner assignment queue
         const orders = await Order.find({
             status: 'Ready for Dispatch',
+            deliveryMode: { $ne: 'Home Delivery' },
             $or: [
                 { 'paymentDetails.status': { $in: ['Completed', 'Partially Paid'] } },
                 { 'paymentDetails.method': { $in: ['COD', 'PARTNER_COD'] } }
@@ -701,5 +717,168 @@ exports.suggestRoutes = async (req, res) => {
         res.json(scoredRoutes);
     } catch (error) {
         res.status(500).json({ message: error.message });
+    }
+};
+
+// --- Delhivery Door-to-Door Courier Integration ---
+
+exports.checkDelhiveryServiceability = async (req, res) => {
+    try {
+        const delhiveryService = require('../services/delhiveryService');
+        const { pincode, paymentMode, weightGrams } = req.query;
+        const serviceability = await delhiveryService.checkServiceability(pincode);
+
+        let estimatedCharge = null;
+        let fallbackUsed = false;
+        let rateError = null;
+
+        if (serviceability.serviceable) {
+            try {
+                const rate = await delhiveryService.calculateShippingRate({
+                    destinationPin: serviceability.pincode,
+                    weightGrams,
+                    paymentMode: paymentMode || 'Pre-paid'
+                });
+                estimatedCharge = rate.charge;
+                fallbackUsed = Boolean(rate.fallbackUsed);
+            } catch (rErr) {
+                rateError = rErr.message;
+            }
+        }
+
+        res.json({
+            ...serviceability,
+            estimatedCharge,
+            fallbackUsed,
+            rateError
+        });
+    } catch (error) {
+        res.status(error.statusCode || 500).json({ message: error.message });
+    }
+};
+
+exports.createDelhiveryShipment = async (req, res) => {
+    try {
+        const delhiveryService = require('../services/delhiveryService');
+        const notificationService = require('../services/notificationService');
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile email');
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        if (order.deliveryMode !== 'Home Delivery') {
+            return res.status(400).json({ message: 'Delhivery shipment is only for Home Delivery (Door-to-Door) orders.' });
+        }
+
+        if (order.delhiveryDetails?.waybill) {
+            return res.status(400).json({ message: `Delhivery shipment already created (AWB: ${order.delhiveryDetails.waybill})` });
+        }
+
+        const isPaid = order.paymentDetails && ['Completed', 'Partially Paid'].includes(order.paymentDetails.status);
+        const isCOD = order.paymentDetails && ['COD', 'PARTNER_COD'].includes(order.paymentDetails.method);
+        if (!isPaid && !isCOD) {
+            return res.status(400).json({ message: 'Order is unpaid and cannot be manifested.' });
+        }
+        const balanceDue = Number(order.advancePaymentDetails?.balanceDue || 0);
+        if (balanceDue > 0 && order.paymentDetails?.method !== 'PARTNER_COD') {
+            return res.status(400).json({
+                message: `Full payment required before Delhivery dispatch. Remaining balance due: ₹${balanceDue.toFixed(2)}`
+            });
+        }
+
+        const shipment = await delhiveryService.createShipment(order, req.body || {});
+
+        order.delhiveryDetails = {
+            ...(order.delhiveryDetails || {}),
+            waybill: shipment.waybill,
+            uploadWbn: shipment.uploadWbn,
+            pickupLocation: shipment.pickupLocation,
+            environment: shipment.environment,
+            shippingCharge: Number(order.financials?.deliveryCharge || 0),
+            courierStatus: shipment.courierStatus || 'Manifested',
+            courierStatusUpdatedAt: new Date(),
+            manifestedAt: new Date()
+        };
+        order.status = 'In Transit';
+        order.statusHistory.push({
+            status: 'In Transit',
+            note: `Dispatched via Delhivery (AWB: ${shipment.waybill})`
+        });
+
+        await order.save();
+
+        if (order.user?._id) {
+            const shortId = order._id.toString().slice(-6).toUpperCase();
+            await notificationService.notify({
+                userId: order.user._id,
+                type: 'SYSTEM',
+                message: `Your medicine order #${shortId} has been dispatched via Delhivery (AWB: ${shipment.waybill}).`,
+                whatsappMessage: `नमस्ते ${order.user.name || ''}, आपका ऑर्डर #${shortId} Delhivery के माध्यम से डिस्पैच हो गया है। AWB: ${shipment.waybill}\nTrack: https://www.delhivery.com/track/package/${shipment.waybill}`,
+                referenceId: order._id,
+                onModel: 'Order',
+                whatsapp: order.shippingAddress?.phone || order.user.mobile,
+                io: req.app.get('io')
+            }).catch(() => {});
+        }
+
+        res.status(201).json({
+            message: 'Delhivery shipment created successfully',
+            waybill: shipment.waybill,
+            order
+        });
+    } catch (error) {
+        res.status(error.statusCode || 500).json({ message: error.message });
+    }
+};
+
+exports.syncDelhiveryTracking = async (req, res) => {
+    try {
+        const delhiveryService = require('../services/delhiveryService');
+        const notificationService = require('../services/notificationService');
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile email');
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        // Allow order owner or staff with Delivery Management / Order Management
+        const isOwner = order.user && order.user._id && order.user._id.toString() === req.user._id.toString();
+        const isStaff = req.user.isAdmin || req.user.isSuperAdmin || (req.user.roles || []).some(r =>
+            (r.permissions || []).some(p => ['Delivery Management', 'Order Management'].includes(p.module))
+        );
+        if (!isOwner && !isStaff) {
+            return res.status(403).json({ message: 'Not authorized to track this order.' });
+        }
+
+        const waybill = order.delhiveryDetails?.waybill;
+        if (!waybill) {
+            return res.status(400).json({ message: 'No Delhivery waybill (AWB) assigned to this order yet.' });
+        }
+
+        const result = await delhiveryService.syncOrderDelhiveryStatus(order, {
+            io: req.app.get('io'),
+            minIntervalMs: 0
+        });
+
+        res.json({
+            waybill,
+            tracking: result.tracking,
+            order
+        });
+    } catch (error) {
+        res.status(error.statusCode || 500).json({ message: error.message });
+    }
+};
+
+exports.getDelhiveryPackingSlip = async (req, res) => {
+    try {
+        const delhiveryService = require('../services/delhiveryService');
+        const order = await Order.findById(req.params.id);
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        const waybill = order.delhiveryDetails?.waybill;
+        if (!waybill) {
+            return res.status(400).json({ message: 'No Delhivery waybill (AWB) found for this order.' });
+        }
+
+        const slip = await delhiveryService.getPackingSlip(waybill);
+        res.json(slip);
+    } catch (error) {
+        res.status(error.statusCode || 500).json({ message: error.message });
     }
 };

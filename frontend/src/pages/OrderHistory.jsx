@@ -92,6 +92,7 @@ const OrderHistory = () => {
             case 'Processing': return <span className="status-badge verified" style={{ background: '#eff6ff', color: '#2563eb' }}>{label}</span>;
             case 'Ready for Packing': return <span className="status-badge verified" style={{ background: '#fef3c7', color: '#d97706' }}>{label}</span>;
             case 'Ready for Dispatch': return <span className="status-badge verified" style={{ background: '#ecfdf5', color: '#059669' }}>{label}</span>;
+            case 'In Transit': return <span className="status-badge verified" style={{ background: '#eff6ff', color: '#0369a1' }}>{label}</span>;
             case 'Out for Delivery': return <span className="status-badge verified" style={{ background: '#fdf2f8', color: '#db2777' }}>{label}</span>;
             case 'Delivered': return <span className="status-badge verified" style={{ background: '#f0fdf4', color: '#16a34a' }}>{label}</span>;
             case 'Cancelled': return <span className="status-badge rejected">{label}</span>;
@@ -102,10 +103,10 @@ const OrderHistory = () => {
     const getTrackingSteps = (order) => {
         const steps = [
             { id: 'placed', label: t('orderHistory.orderStatuses.Order Placed'), icon: <Clipboard size={20} />, active: true, done: true },
-            { id: 'processing', label: t('orderHistory.orderStatuses.Processing'), icon: <Package size={20} />, active: order.status === 'Processing', done: ['Processing', 'Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
-            { id: 'packing', label: t('orderHistory.orderStatuses.Ready for Packing'), icon: <Package size={20} />, active: order.status === 'Ready for Packing', done: ['Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
-            { id: 'dispatch', label: t('orderHistory.orderStatuses.Ready for Dispatch'), icon: <Truck size={20} />, active: order.status === 'Ready for Dispatch', done: ['Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(order.status) },
-            { id: 'out', label: t('orderHistory.orderStatuses.Out for Delivery'), icon: <Truck size={20} />, active: order.status === 'Out for Delivery', done: ['Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'processing', label: t('orderHistory.orderStatuses.Processing'), icon: <Package size={20} />, active: order.status === 'Processing', done: ['Processing', 'Ready for Packing', 'Ready for Dispatch', 'In Transit', 'Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'packing', label: t('orderHistory.orderStatuses.Ready for Packing'), icon: <Package size={20} />, active: order.status === 'Ready for Packing', done: ['Ready for Packing', 'Ready for Dispatch', 'In Transit', 'Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'dispatch', label: t('orderHistory.orderStatuses.Ready for Dispatch'), icon: <Truck size={20} />, active: order.status === 'Ready for Dispatch', done: ['Ready for Dispatch', 'In Transit', 'Out for Delivery', 'Delivered'].includes(order.status) },
+            { id: 'out', label: t('orderHistory.orderStatuses.Out for Delivery'), icon: <Truck size={20} />, active: order.status === 'In Transit' || order.status === 'Out for Delivery', done: ['In Transit', 'Out for Delivery', 'Delivered'].includes(order.status) },
             { id: 'delivered', label: t('orderHistory.orderStatuses.Delivered'), icon: <CheckCircle size={20} />, active: order.status === 'Delivered', done: order.status === 'Delivered' }
         ];
         return steps;

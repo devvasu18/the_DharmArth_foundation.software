@@ -50,6 +50,52 @@ export default function SharedCheckoutScreen() {
     zip: '',
     phone: ''
   });
+  const [delhiveryQuote, setDelhiveryQuote] = useState({
+    loading: false,
+    checkedPin: '',
+    serviceable: null,
+    estimatedCharge: null,
+    error: null
+  });
+
+  useEffect(() => {
+    if (prescription?.deliveryMode !== 'Home Delivery') {
+      setDelhiveryQuote({ loading: false, checkedPin: '', serviceable: null, estimatedCharge: null, error: null });
+      return;
+    }
+    const cleanPin = String(shippingDetails?.zip || '').replace(/\D/g, '').slice(0, 6);
+    if (cleanPin.length !== 6) {
+      setDelhiveryQuote({ loading: false, checkedPin: '', serviceable: null, estimatedCharge: null, error: null });
+      return;
+    }
+    let cancelled = false;
+    setDelhiveryQuote(prev => ({ ...prev, loading: true, checkedPin: cleanPin, error: null }));
+    api.get(`/delivery/delhivery/serviceability?pincode=${cleanPin}`)
+      .then(res => {
+        if (cancelled) return;
+        const d = res.data || {};
+        setDelhiveryQuote({
+          loading: false,
+          checkedPin: cleanPin,
+          serviceable: Boolean(d.serviceable),
+          estimatedCharge: d.estimatedCharge !== null && d.estimatedCharge !== undefined ? Number(d.estimatedCharge) : null,
+          error: !d.serviceable
+            ? (d.remarks || 'Delhivery does not service this pincode.')
+            : (d.rateError || null)
+        });
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setDelhiveryQuote({
+          loading: false,
+          checkedPin: cleanPin,
+          serviceable: false,
+          estimatedCharge: null,
+          error: err.response?.data?.message || 'Unable to verify Delhivery serviceability.'
+        });
+      });
+    return () => { cancelled = true; };
+  }, [prescription?.deliveryMode, shippingDetails?.zip]);
 
   const fetchLinkedOrder = useCallback(async (orderId) => {
     if (!orderId) return;
@@ -138,7 +184,19 @@ export default function SharedCheckoutScreen() {
       return;
     }
 
-    const totals = calcRxTotals(prescription, pharmacyConfig);
+    if (prescription?.deliveryMode === 'Home Delivery') {
+      const cleanPin = String(shippingDetails?.zip || '').replace(/\D/g, '');
+      if (cleanPin.length !== 6) {
+        Alert.alert('Invalid Pincode', 'Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+        return;
+      }
+      if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
+        Alert.alert('Unserviceable Pincode', delhiveryQuote.error || 'Delhivery does not service this pincode.');
+        return;
+      }
+    }
+
+    const totals = calcRxTotals(prescription, pharmacyConfig, delhiveryQuote.estimatedCharge);
     setCheckoutLoading(true);
     try {
       if (paymentMethod === 'PARTNER_COD') {
@@ -162,7 +220,8 @@ export default function SharedCheckoutScreen() {
         userId: prescription.user?._id || authUser?._id,
         email: prescription.user?.email || authUser?.email || 'guest@dharmarth.org',
         contact: shippingDetails.phone || prescription.user?.mobile,
-        shippingAddress: shippingDetails
+        shippingAddress: shippingDetails,
+        deliveryMode: prescription?.deliveryMode || 'Bus / Partner Shop Pickup'
       });
 
       const options = {
@@ -317,8 +376,8 @@ export default function SharedCheckoutScreen() {
     );
   }
 
-  const totals = calcRxTotals(prescription, pharmacyConfig);
-  const codOk = isPartnerCodEligible(shippingDetails, pharmacyConfig);
+  const totals = calcRxTotals(prescription, pharmacyConfig, delhiveryQuote.estimatedCharge);
+  const codOk = isPartnerCodEligible(shippingDetails, pharmacyConfig, prescription?.deliveryMode);
   const isOrdered = prescription.status === 'Ordered';
   const bal = Number(linkedOrder?.advancePaymentDetails?.balanceDue) || 0;
   const isAdv = Boolean(linkedOrder?.advancePaymentDetails?.isAdvanceOrder);

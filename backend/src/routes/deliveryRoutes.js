@@ -18,7 +18,11 @@ const {
     deleteBus,
     updateBusSchedule,
     markOrderReachedDestination,
-    verifyDirectBusHandoverOtp
+    verifyDirectBusHandoverOtp,
+    checkDelhiveryServiceability,
+    createDelhiveryShipment,
+    syncDelhiveryTracking,
+    getDelhiveryPackingSlip
 } = require('../controllers/deliveryController');
 const { protect, checkPermission } = require('../middlewares/authMiddleware');
 
@@ -93,5 +97,11 @@ router.patch('/assignments/:id/status', protect, updateAssignmentStatus);
 router.patch('/orders/:id/schedule', protect, checkPermission('Delivery Management', 'edit'), updateBusSchedule);
 router.post('/orders/:id/reached-destination', protect, checkPermission('Delivery Management', 'edit'), markOrderReachedDestination);
 router.post('/orders/:id/direct-handover-otp', protect, checkPermission('Delivery Management', 'edit'), verifyDirectBusHandoverOtp);
+
+// Delhivery Door-to-Door Courier Routes
+router.get('/delhivery/serviceability', checkDelhiveryServiceability);
+router.post('/orders/:id/delhivery/create', protect, checkPermission('Delivery Management', 'edit'), createDelhiveryShipment);
+router.get('/orders/:id/delhivery/track', protect, syncDelhiveryTracking);
+router.get('/orders/:id/delhivery/label', protect, checkPermission('Delivery Management', 'view'), getDelhiveryPackingSlip);
 
 module.exports = router;

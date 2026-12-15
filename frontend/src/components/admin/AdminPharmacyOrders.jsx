@@ -289,13 +289,7 @@ const AdminPharmacyOrders = () => {
                                         <td>
                                             <div className="actions-cell">
                                                 {order.status === 'Payment Pending' && (
-                                                    <button 
-                                                        className="btn-verify" 
-                                                        title="Confirm Payment"
-                                                        onClick={() => handleUpdateStatus(order._id, 'Processing', 'Payment verified manually by admin')}
-                                                    >
-                                                        <CheckCircle size={16} />
-                                                    </button>
+                                                    <span className="ready-tag" style={{ background: '#fef3c7', color: '#b45309', fontSize: '11px' }}>Awaiting Payment</span>
                                                 )}
                                                 {order.status === 'Processing' && (
                                                     <button 
@@ -307,7 +301,7 @@ const AdminPharmacyOrders = () => {
                                                         <Package size={16} />
                                                     </button>
                                                 )}
-                                                {order.status === 'Ready for Packing' && (
+                                                {order.status === 'Ready for Packing' && !(Number(order.advancePaymentDetails?.balanceDue || 0) > 0 && order.paymentDetails?.method !== 'PARTNER_COD') && (
                                                     <button 
                                                         className="btn-verify" 
                                                         title="Mark Ready for Dispatch"
@@ -316,6 +310,9 @@ const AdminPharmacyOrders = () => {
                                                     >
                                                         <Truck size={16} />
                                                     </button>
+                                                )}
+                                                {order.status === 'Ready for Packing' && Number(order.advancePaymentDetails?.balanceDue || 0) > 0 && order.paymentDetails?.method !== 'PARTNER_COD' && (
+                                                    <span className="ready-tag" style={{ background: '#fef2f2', color: '#b91c1c', fontSize: '11px' }}>Balance Due</span>
                                                 )}
                                                 {order.status === 'Ready for Dispatch' && (
                                                     <span className="ready-tag" style={{ background: '#eff6ff', color: '#1d4ed8' }}>Awaiting Dispatch</span>
@@ -434,7 +431,168 @@ const AdminPharmacyOrders = () => {
                                         </div>
                                     </section>
 
-                                    {selectedOrder.dispatchDetails && (
+                                    {!selectedOrder.delhiveryDetails?.waybill && !['In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered', 'Cancelled'].includes(selectedOrder.status) && (
+                                        <section className="customer-info-pane" style={{borderColor: '#cbd5e1', background: '#f8fafc', marginBottom: '12px'}}>
+                                            <div className="pane-header" style={{background: '#f1f5f9', borderBottomColor: '#e2e8f0'}}>
+                                                <div className="icon-circle" style={{background: '#475569', color: 'white'}}><Truck size={18}/></div>
+                                                <h3>Delivery Method (Pre-Dispatch Switch)</h3>
+                                            </div>
+                                            <div className="pane-content" style={{fontSize: '12px'}}>
+                                                <div style={{marginBottom: '8px'}}>
+                                                    <strong>Current Mode:</strong> {selectedOrder.deliveryMode === 'Home Delivery' ? 'Door-to-Door (Delhivery)' : `${selectedOrder.deliveryMode || 'Bus / Partner Shop Pickup'} (${selectedOrder.busPickupType || 'Partner Shop'})`}
+                                                </div>
+                                                <div style={{display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center'}}>
+                                                    {selectedOrder.deliveryMode !== 'Home Delivery' ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={async () => {
+                                                                const pinPrompt = window.prompt('Enter/Confirm 6-digit Pincode for Door-to-Door (Delhivery):', selectedOrder.shippingAddress?.zip || '');
+                                                                if (pinPrompt === null) return;
+                                                                try {
+                                                                    const res = await api.patch(`/orders/${selectedOrder._id}/delivery-mode`, {
+                                                                        deliveryMode: 'Home Delivery',
+                                                                        shippingAddress: { zip: pinPrompt.trim() }
+                                                                    });
+                                                                    const updated = res.data.order;
+                                                                    setSelectedOrder(updated);
+                                                                    setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
+                                                                    toast.success(res.data.message || 'Switched to Door-to-Door (Delhivery)');
+                                                                } catch (e) {
+                                                                    toast.error(e.response?.data?.message || 'Failed to switch delivery mode');
+                                                                }
+                                                            }}
+                                                            style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
+                                                        >
+                                                            Switch to Door-to-Door (Delhivery)
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={async () => {
+                                                                const vilPrompt = window.prompt('Confirm Village / City for Bus / Partner Pickup:', selectedOrder.shippingAddress?.villageName || selectedOrder.shippingAddress?.city || '');
+                                                                if (vilPrompt === null) return;
+                                                                try {
+                                                                    const res = await api.patch(`/orders/${selectedOrder._id}/delivery-mode`, {
+                                                                        deliveryMode: 'Bus / Partner Shop Pickup',
+                                                                        shippingAddress: { villageName: vilPrompt.trim() }
+                                                                    });
+                                                                    const updated = res.data.order;
+                                                                    setSelectedOrder(updated);
+                                                                    setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
+                                                                    toast.success(res.data.message || 'Switched to Bus / Partner Shop Pickup');
+                                                                } catch (e) {
+                                                                    toast.error(e.response?.data?.message || 'Failed to switch delivery mode');
+                                                                }
+                                                            }}
+                                                            style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
+                                                        >
+                                                            Switch to Bus / Partner Shop Pickup
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    {selectedOrder.deliveryMode === 'Home Delivery' && (
+                                        <section className="customer-info-pane" style={{borderColor: '#0ea5e9', background: '#f0f9ff', marginBottom: '12px'}}>
+                                            <div className="pane-header" style={{background: '#e0f2fe', borderBottomColor: '#bae6fd'}}>
+                                                <div className="icon-circle" style={{background: '#0284c7', color: 'white'}}><Truck size={18}/></div>
+                                                <h3>Delhivery Door-to-Door Dispatch</h3>
+                                            </div>
+                                            <div className="pane-content">
+                                                <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '10px'}}>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{color: '#0369a1'}}>Waybill (AWB)</span>
+                                                        <span className="data-value" style={{color: '#0c4a6e', fontWeight: '800'}}>{selectedOrder.delhiveryDetails?.waybill || 'Not Manifested Yet'}</span>
+                                                    </div>
+                                                    <div className="data-row">
+                                                        <span className="data-label" style={{color: '#0369a1'}}>Courier Status</span>
+                                                        <span className="data-value" style={{color: '#0c4a6e', fontWeight: '700'}}>{selectedOrder.delhiveryDetails?.courierStatus || selectedOrder.status}</span>
+                                                    </div>
+                                                </div>
+                                                {selectedOrder.delhiveryDetails?.courierStatusLocation && (
+                                                    <div className="data-row" style={{marginBottom: '10px'}}>
+                                                        <span className="data-label" style={{color: '#0369a1'}}>Last Scan Location</span>
+                                                        <span className="data-value" style={{color: '#0c4a6e'}}>{selectedOrder.delhiveryDetails.courierStatusLocation}</span>
+                                                    </div>
+                                                )}
+                                                <div style={{display: 'flex', gap: '8px', flexWrap: 'wrap'}}>
+                                                    {!selectedOrder.delhiveryDetails?.waybill && (
+                                                        (Number(selectedOrder.advancePaymentDetails?.balanceDue || 0) > 0 && selectedOrder.paymentDetails?.method !== 'PARTNER_COD') ? (
+                                                            <div style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}>
+                                                                ⚠️ Full Payment Required before Delhivery dispatch (Balance Due: ₹{Number(selectedOrder.advancePaymentDetails.balanceDue).toFixed(2)})
+                                                            </div>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.post(`/delivery/orders/${selectedOrder._id}/delhivery/create`);
+                                                                        const updated = res.data.order;
+                                                                        setSelectedOrder(updated);
+                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
+                                                                        toast.success(`Delhivery AWB generated: ${res.data.waybill}`);
+                                                                    } catch (e) {
+                                                                        toast.error(e.response?.data?.message || 'Failed to create Delhivery shipment');
+                                                                    }
+                                                                }}
+                                                                style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
+                                                            >
+                                                                Create Delhivery Shipment (Generate AWB)
+                                                            </button>
+                                                        )
+                                                    )}
+                                                    {selectedOrder.delhiveryDetails?.waybill && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.get(`/delivery/orders/${selectedOrder._id}/delhivery/track`);
+                                                                        const updated = res.data.order;
+                                                                        setSelectedOrder(updated);
+                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
+                                                                        toast.success(`Synced: ${res.data.tracking?.courierStatus || updated.status}`);
+                                                                    } catch (e) {
+                                                                        toast.error(e.response?.data?.message || 'Tracking sync failed');
+                                                                    }
+                                                                }}
+                                                                style={{ background: '#0d9488', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
+                                                            >
+                                                                Sync Delhivery Tracking
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.get(`/delivery/orders/${selectedOrder._id}/delhivery/label`);
+                                                                        const pkg = res.data?.packages?.[0];
+                                                                        if (pkg?.pdf_download_link) {
+                                                                            window.open(pkg.pdf_download_link, '_blank', 'noopener,noreferrer');
+                                                                        } else {
+                                                                            const win = window.open('', '_blank', 'width=500,height=650');
+                                                                            if (win) {
+                                                                                win.document.write(`<pre style="font-family:monospace;padding:16px;">${JSON.stringify(res.data, null, 2)}</pre>`);
+                                                                                win.print();
+                                                                            }
+                                                                        }
+                                                                    } catch (e) {
+                                                                        toast.error(e.response?.data?.message || 'Failed to fetch packing slip');
+                                                                    }
+                                                                }}
+                                                                style={{ background: '#334155', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
+                                                            >
+                                                                Print Shipping Label
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    {selectedOrder.dispatchDetails && selectedOrder.deliveryMode !== 'Home Delivery' && (
                                         <section className="customer-info-pane" style={{borderColor: '#3b82f6', background: '#eff6ff'}}>
                                             <div className="pane-header" style={{background: '#dbeafe', borderBottomColor: '#bfdbfe'}}>
                                                 <div className="icon-circle" style={{background: '#3b82f6', color: 'white'}}><Truck size={18}/></div>

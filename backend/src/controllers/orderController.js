@@ -12,7 +12,12 @@ const getMyOrders = async (req, res) => {
             .sort({ createdAt: -1 });
 
         const Bus = require('../models/Bus');
+        const { syncOrderDelhiveryStatus } = require('../services/delhiveryService');
+        const io = req.app ? req.app.get('io') : null;
         const ordersWithBackfill = await Promise.all(orders.map(async (order) => {
+            if (order.deliveryMode === 'Home Delivery' && order.delhiveryDetails?.waybill && !['Delivered', 'Cancelled'].includes(order.status)) {
+                await syncOrderDelhiveryStatus(order, { io, minIntervalMs: 5 * 60 * 1000 }).catch(() => {});
+            }
             const orderObj = order.toObject();
             if (orderObj.dispatchDetails && !orderObj.dispatchDetails.busId && orderObj.dispatchDetails.busNumber) {
                 const liveBus = await Bus.findOne({ busNumber: orderObj.dispatchDetails.busNumber });
@@ -42,6 +47,12 @@ const getOrderById = async (req, res) => {
         
         if (!order) {
             return res.status(404).json({ message: 'Order not found' });
+        }
+
+        if (order.deliveryMode === 'Home Delivery' && order.delhiveryDetails?.waybill && !['Delivered', 'Cancelled'].includes(order.status)) {
+            const { syncOrderDelhiveryStatus } = require('../services/delhiveryService');
+            const io = req.app ? req.app.get('io') : null;
+            await syncOrderDelhiveryStatus(order, { io, minIntervalMs: 5 * 60 * 1000 }).catch(() => {});
         }
 
         const orderObj = order.toObject();
@@ -166,11 +177,65 @@ const updateOrderStatus = async (req, res) => {
         const order = await Order.findById(req.params.id).populate('user', 'name mobile');
         if (!order) return res.status(404).json({ message: 'Order not found' });
 
-        const { status, note } = req.body;
+        const { status, note, confirmManualPayment } = req.body;
+
+        const packingOrLaterStatuses = [
+            'Processing',
+            'Ready for Packing',
+            'Ready for Dispatch',
+            'Dispatched',
+            'Assigned to Bus',
+            'In Transit',
+            'Out for Delivery',
+            'Delivered'
+        ];
+        const dispatchOrLaterStatuses = [
+            'Ready for Dispatch',
+            'Dispatched',
+            'Assigned to Bus',
+            'In Transit',
+            'Out for Delivery',
+            'Delivered'
+        ];
+
+        const isCodMethod = ['COD', 'PARTNER_COD'].includes(order.paymentDetails?.method);
+        const payStatus = order.paymentDetails?.status || 'Pending';
+
+        // 1. Double-check payment before advancing past Payment Pending
+        if (packingOrLaterStatuses.includes(status) && !isCodMethod && ['Pending', 'Failed'].includes(payStatus)) {
+            const Payment = require('../models/Payment');
+            const verifiedPayment = order.paymentDetails?.transactionId
+                ? await Payment.findOne({
+                    $or: [
+                        { razorpayPaymentId: order.paymentDetails.transactionId },
+                        { orderId: order._id }
+                    ],
+                    status: { $in: ['captured', 'paid', 'Completed'] }
+                })
+                : null;
+
+            if (verifiedPayment) {
+                if (!order.paymentDetails) order.paymentDetails = {};
+                order.paymentDetails.status = 'Completed';
+                order.paymentDetails.verifiedAt = Date.now();
+            } else if (!confirmManualPayment) {
+                return res.status(400).json({
+                    message: 'Payment is not verified for this order. Cannot move forward until payment is completed.'
+                });
+            }
+        }
+
+        // 2. Half-payment / Advance balance guard: block dispatch until full payment is received
+        const balanceDue = Number(order.advancePaymentDetails?.balanceDue || 0);
+        if (dispatchOrLaterStatuses.includes(status) && balanceDue > 0 && order.paymentDetails?.method !== 'PARTNER_COD') {
+            return res.status(400).json({
+                message: `Full payment required before dispatch. Remaining balance due: ₹${balanceDue.toFixed(2)}`
+            });
+        }
+
         order.status = status;
 
-        // Auto-complete payment details if order moves to Processing
-        if (status === 'Processing') {
+        if (confirmManualPayment && balanceDue <= 0) {
             if (!order.paymentDetails) order.paymentDetails = {};
             order.paymentDetails.status = 'Completed';
             order.paymentDetails.verifiedAt = Date.now();
@@ -269,7 +334,12 @@ const getGuestOrders = async (req, res) => {
             .sort({ createdAt: -1 });
 
         const Bus = require('../models/Bus');
+        const { syncOrderDelhiveryStatus } = require('../services/delhiveryService');
+        const io = req.app ? req.app.get('io') : null;
         const ordersWithBackfill = await Promise.all(orders.map(async (order) => {
+            if (order.deliveryMode === 'Home Delivery' && order.delhiveryDetails?.waybill && !['Delivered', 'Cancelled'].includes(order.status)) {
+                await syncOrderDelhiveryStatus(order, { io, minIntervalMs: 5 * 60 * 1000 }).catch(() => {});
+            }
             const orderObj = order.toObject();
             if (orderObj.dispatchDetails && !orderObj.dispatchDetails.busId && orderObj.dispatchDetails.busNumber) {
                 const liveBus = await Bus.findOne({ busNumber: orderObj.dispatchDetails.busNumber });
@@ -436,6 +506,13 @@ const markOrderPacked = async (req, res) => {
             ? await orderQuery.populate('user', 'name mobile')
             : await orderQuery;
         if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        const balanceDue = Number(order.advancePaymentDetails?.balanceDue || 0);
+        if (balanceDue > 0 && order.paymentDetails?.method !== 'PARTNER_COD') {
+            return res.status(400).json({
+                message: `Full payment required before marking Ready for Dispatch. Remaining balance due: ₹${balanceDue.toFixed(2)}`
+            });
+        }
 
         order.status = 'Ready for Dispatch';
         order.statusHistory.push({
@@ -669,11 +746,145 @@ const checkAdvanceRestockNow = async (req, res) => {
     }
 };
 
+// @desc    Switch order delivery mode before dispatch (e.g., Bus/Partner <-> Door-to-Door Delhivery)
+// @route   PATCH /api/orders/:id/delivery-mode
+// @access  Private (Admin / Order Management)
+const updateOrderDeliveryMode = async (req, res) => {
+    try {
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile email');
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        const blockedStatuses = [
+            'In Transit',
+            'Reached Destination',
+            'Arrived at Partner Shop',
+            'Ready for Direct Bus Pickup',
+            'Out for Delivery',
+            'Delivered',
+            'Cancelled'
+        ];
+        if (blockedStatuses.includes(order.status) || order.delhiveryDetails?.waybill) {
+            return res.status(400).json({
+                message: `Cannot change delivery method after dispatch/manifestation (current status: ${order.status}).`
+            });
+        }
+
+        const DeliveryAssignment = require('../models/DeliveryAssignment');
+        const activeAssignment = await DeliveryAssignment.findOne({
+            orderId: order._id,
+            status: { $in: ['Assigned', 'In Transit'] }
+        });
+        if (activeAssignment) {
+            return res.status(400).json({
+                message: 'Cannot change delivery method while an active bus/runner assignment exists.'
+            });
+        }
+
+        const { deliveryMode, shippingAddress: updatedAddr } = req.body;
+        if (!['Home Delivery', 'Bus / Partner Shop Pickup'].includes(deliveryMode)) {
+            return res.status(400).json({ message: 'Invalid deliveryMode. Must be Home Delivery or Bus / Partner Shop Pickup.' });
+        }
+
+        if (updatedAddr && typeof updatedAddr === 'object') {
+            order.shippingAddress = {
+                ...(order.shippingAddress?.toObject ? order.shippingAddress.toObject() : (order.shippingAddress || {})),
+                ...updatedAddr
+            };
+        }
+
+        const oldDeliveryCharge = Number(order.financials?.deliveryCharge || 0);
+        let newDeliveryCharge = 0;
+
+        if (deliveryMode === 'Home Delivery') {
+            const delhiveryService = require('../services/delhiveryService');
+            const destPin = String(order.shippingAddress?.zip || '').replace(/\D/g, '').slice(0, 6);
+            if (destPin.length !== 6) {
+                return res.status(400).json({ message: 'A valid 6-digit pincode is required to switch to Door-to-Door (Delhivery) delivery.' });
+            }
+            const serv = await delhiveryService.checkServiceability(destPin);
+            if (!serv.serviceable) {
+                return res.status(400).json({ message: serv.remarks || `Pincode ${destPin} is not serviceable by Delhivery.` });
+            }
+            const rate = await delhiveryService.calculateShippingRate({
+                destinationPin: destPin,
+                paymentMode: ['COD', 'PARTNER_COD'].includes(order.paymentDetails?.method) ? 'COD' : 'Pre-paid'
+            });
+            newDeliveryCharge = Number(rate.charge) || 0;
+        } else {
+            const { getPharmacyConfig } = require('./settingsController');
+            const config = await getPharmacyConfig();
+            const subtotal = Number(order.financials?.subtotal || 0);
+            if (subtotal > 0) {
+                if (config.deliveryChargeType === 'flat') {
+                    newDeliveryCharge = Number(config.flatDeliveryCharge) || 0;
+                } else if (subtotal < (config.percentDeliveryThreshold || 0)) {
+                    newDeliveryCharge = subtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
+                } else {
+                    newDeliveryCharge = subtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
+                }
+            }
+            newDeliveryCharge = Number(newDeliveryCharge.toFixed(2));
+        }
+
+        const chargeDiff = Number((newDeliveryCharge - oldDeliveryCharge).toFixed(2));
+        if (!order.financials) order.financials = {};
+        order.financials.deliveryCharge = newDeliveryCharge;
+        order.totalAmount = Number(Math.max(0, (Number(order.totalAmount || 0) + chargeDiff)).toFixed(2));
+
+        const { resolveOrderPartnerAndFinancials } = require('../utils/busDeliveryHelper');
+        if (!order.advancePaymentDetails) order.advancePaymentDetails = {};
+        const currentBalance = Number(order.advancePaymentDetails.balanceDue || 0);
+        const newBalance = Number(Math.max(0, currentBalance + chargeDiff).toFixed(2));
+        order.advancePaymentDetails.balanceDue = newBalance;
+
+        if (chargeDiff > 0 && order.paymentDetails?.status === 'Completed' && !['COD', 'PARTNER_COD'].includes(order.paymentDetails?.method)) {
+            order.paymentDetails.status = 'Partially Paid';
+        }
+        if (newBalance > 0 && order.status === 'Ready for Dispatch' && order.paymentDetails?.method !== 'PARTNER_COD') {
+            order.status = 'Ready for Packing';
+        }
+
+        const { busPickupType, partnerShop } = await resolveOrderPartnerAndFinancials({
+            deliveryMode,
+            shippingAddress: order.shippingAddress,
+            totalAmount: order.totalAmount,
+            paymentMethod: order.paymentDetails?.method || 'Online',
+            balanceDue: newBalance
+        });
+
+        order.deliveryMode = deliveryMode;
+        order.busPickupType = busPickupType;
+        order.partnerShop = partnerShop;
+
+        const diffText = chargeDiff > 0
+            ? ` Extra delivery fee ₹${chargeDiff.toFixed(2)} added to balance due.`
+            : chargeDiff < 0
+                ? ` Delivery fee reduced by ₹${Math.abs(chargeDiff).toFixed(2)}.`
+                : '';
+
+        order.statusHistory.push({
+            status: order.status,
+            note: `Delivery method switched to ${deliveryMode} (${busPickupType}) by ${req.user?.name || 'Admin'}.${diffText}`
+        });
+
+        await order.save();
+
+        res.json({
+            message: `Delivery method updated to ${deliveryMode} (${busPickupType})`,
+            chargeDiff,
+            order
+        });
+    } catch (error) {
+        res.status(error.statusCode || 500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     getMyOrders,
     getOrderById,
     getAllOrders,
     updateOrderStatus,
+    updateOrderDeliveryMode,
     downloadInvoice,
     getGuestOrders,
     getAdvanceOrders,

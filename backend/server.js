@@ -59,6 +59,9 @@ connectDB().then(() => {
     const { initBusDeliveryJob } = require('./src/jobs/busDeliveryJob');
     initBusDeliveryJob(io);
 
+    const { initDelhiverySyncJob } = require('./src/jobs/delhiverySyncJob');
+    initDelhiverySyncJob(io);
+
     server.listen(PORT, '0.0.0.0', () => {
         console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
     });

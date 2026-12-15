@@ -21,7 +21,7 @@ export const resolveImageUrl = (path) => {
   return `${API_BASE_URL}${path.startsWith('/') ? '' : '/'}${path}`;
 };
 
-export const calcRxTotals = (rx, pharmacyConfig) => {
+export const calcRxTotals = (rx, pharmacyConfig, delhiveryChargeOverride = null) => {
   const items = rx?.verifiedItems || [];
   const inStockSub = items
     .filter(i => i.fulfillmentStatus !== 'Shortlisted' && (i.isAvailable !== false || Number(i.price) > 0))
@@ -35,13 +35,17 @@ export const calcRxTotals = (rx, pharmacyConfig) => {
   const pFee = sub > 0 ? sub * ((pharmacyConfig?.platformFeePercent || 0) / 100) : 0;
 
   let dFee = 0;
-  if (sub > 0 && pharmacyConfig) {
-    if (pharmacyConfig.deliveryChargeType === 'flat') {
-      dFee = Number(pharmacyConfig.flatDeliveryCharge) || 0;
-    } else if (sub < (pharmacyConfig.percentDeliveryThreshold || 0)) {
-      dFee = sub * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
-    } else {
-      dFee = sub * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
+  if (sub > 0) {
+    if (rx?.deliveryMode === 'Home Delivery') {
+      dFee = delhiveryChargeOverride !== null && delhiveryChargeOverride !== undefined ? Number(delhiveryChargeOverride) : 0;
+    } else if (pharmacyConfig) {
+      if (pharmacyConfig.deliveryChargeType === 'flat') {
+        dFee = Number(pharmacyConfig.flatDeliveryCharge) || 0;
+      } else if (sub < (pharmacyConfig.percentDeliveryThreshold || 0)) {
+        dFee = sub * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
+      } else {
+        dFee = sub * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
+      }
     }
   }
 
@@ -51,7 +55,8 @@ export const calcRxTotals = (rx, pharmacyConfig) => {
   return { inStockSub, shortlistedTotal, shortlistedAdv, hasShortlisted, sub, pFee, dFee, payableNow, remainingOnArrival };
 };
 
-export const isPartnerCodEligible = (addr, pharmacyConfig) => {
+export const isPartnerCodEligible = (addr, pharmacyConfig, deliveryMode) => {
+  if (deliveryMode === 'Home Delivery') return false;
   if (pharmacyConfig?.allowPartnerCod !== true) return false;
   const locs = String(pharmacyConfig?.partnerCodLocations || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
   if (!locs.length) return false;
@@ -155,28 +160,28 @@ export default function OrderHistoryView({
         label: isHindi ? 'प्रोसेसिंग' : 'Processing',
         icon: 'cube-outline',
         active: status === 'Processing',
-        done: ['Processing', 'Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(status)
+        done: ['Processing', 'Ready for Packing', 'Ready for Dispatch', 'In Transit', 'Out for Delivery', 'Delivered'].includes(status)
       },
       {
         id: 'packing',
         label: isHindi ? 'पैकिंग के लिए तैयार' : 'Ready for Packing',
         icon: 'archive-outline',
         active: status === 'Ready for Packing',
-        done: ['Ready for Packing', 'Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(status)
+        done: ['Ready for Packing', 'Ready for Dispatch', 'In Transit', 'Out for Delivery', 'Delivered'].includes(status)
       },
       {
         id: 'dispatch',
         label: isHindi ? 'डिस्पैच के लिए तैयार' : 'Ready for Dispatch',
         icon: 'car-outline',
         active: status === 'Ready for Dispatch',
-        done: ['Ready for Dispatch', 'Out for Delivery', 'Delivered'].includes(status)
+        done: ['Ready for Dispatch', 'In Transit', 'Out for Delivery', 'Delivered'].includes(status)
       },
       {
         id: 'out',
         label: isHindi ? 'डिलीवरी के लिए निकला' : 'Out for Delivery',
         icon: 'bicycle-outline',
-        active: status === 'Out for Delivery',
-        done: ['Out for Delivery', 'Delivered'].includes(status)
+        active: status === 'In Transit' || status === 'Out for Delivery',
+        done: ['In Transit', 'Out for Delivery', 'Delivered'].includes(status)
       },
       {
         id: 'delivered',
@@ -477,6 +482,31 @@ export default function OrderHistoryView({
                     </View>
                   ))}
                 </View>
+
+                {selectedOrder.deliveryMode === 'Home Delivery' && (
+                  <View style={[styles.addressBox, { backgroundColor: '#f0f9ff', borderColor: '#bae6fd', borderWidth: 1, marginBottom: 12 }]}>
+                    <Text style={{ fontWeight: '800', color: '#0369a1', fontSize: 13, marginBottom: 6 }}>
+                      {isHindi ? 'Delhivery डोर-टू-डोर ट्रैकिंग' : 'Delhivery Door-to-Door Tracking'}
+                    </Text>
+                    <Text style={{ color: '#0c4a6e', fontSize: 13, fontWeight: '700' }}>
+                      AWB: {selectedOrder.delhiveryDetails?.waybill || (isHindi ? 'प्रतीक्षारत' : 'Pending Manifest')}
+                    </Text>
+                    <Text style={{ color: '#0369a1', fontSize: 12, marginTop: 4 }}>
+                      {isHindi ? 'स्थिति:' : 'Status:'} {selectedOrder.delhiveryDetails?.courierStatus || selectedOrder.status}
+                      {selectedOrder.delhiveryDetails?.courierStatusLocation ? ` (${selectedOrder.delhiveryDetails.courierStatusLocation})` : ''}
+                    </Text>
+                    {selectedOrder.delhiveryDetails?.waybill && (
+                      <TouchableOpacity
+                        style={{ marginTop: 8, backgroundColor: '#0f172a', paddingVertical: 8, borderRadius: 8, alignItems: 'center' }}
+                        onPress={() => Linking.openURL(`https://www.delhivery.com/track/package/${selectedOrder.delhiveryDetails.waybill}`)}
+                      >
+                        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 12 }}>
+                          {isHindi ? 'Delhivery पर ट्रैक करें' : 'Track on Delhivery'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
 
                 {selectedOrder.shippingAddress && (
                   <View style={styles.addressBox}>

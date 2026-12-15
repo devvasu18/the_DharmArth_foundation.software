@@ -193,6 +193,25 @@ const orderSchema = new mongoose.Schema({
         lastSyncedAt: Date,
         stockDeducted: { type: Boolean, default: false },
         error: String
+    },
+    delhiveryDetails: {
+        waybill: String,
+        uploadWbn: String,
+        pickupLocation: String,
+        environment: { type: String, enum: ['staging', 'production'], default: 'staging' },
+        shippingCharge: Number,
+        courierStatus: String,
+        courierStatusLocation: String,
+        courierStatusInstructions: String,
+        courierStatusUpdatedAt: Date,
+        manifestedAt: Date,
+        trackingHistory: [{
+            status: String,
+            statusType: String,
+            location: String,
+            instructions: String,
+            scanDateTime: Date
+        }]
     }
 }, {
     timestamps: true
@@ -203,6 +222,7 @@ orderSchema.index({ user: 1 });
 orderSchema.index({ status: 1 });
 orderSchema.index({ prescription: 1 });
 orderSchema.index({ 'margOrderDetails.margOrderNo': 1 });
+orderSchema.index({ 'delhiveryDetails.waybill': 1 });
 orderSchema.index({ createdAt: -1 });
 
 const Order = mongoose.model('Order', orderSchema);

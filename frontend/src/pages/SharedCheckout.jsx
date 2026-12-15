@@ -49,6 +49,13 @@ const SharedCheckout = () => {
     const [paymentMethod, setPaymentMethod] = useState('Online');
     const [showDosageMap, setShowDosageMap] = useState({});
     const [pharmacyConfig, setPharmacyConfig] = useState(null);
+    const [delhiveryQuote, setDelhiveryQuote] = useState({
+        loading: false,
+        checkedPin: '',
+        serviceable: null,
+        estimatedCharge: null,
+        error: null
+    });
 
     const { user: authUser } = useAuth();
 
@@ -59,6 +66,45 @@ const SharedCheckout = () => {
             fetchSavedAddresses();
         }
     }, [id, authUser]);
+
+    useEffect(() => {
+        if (prescription?.deliveryMode !== 'Home Delivery') {
+            setDelhiveryQuote({ loading: false, checkedPin: '', serviceable: null, estimatedCharge: null, error: null });
+            return;
+        }
+        const cleanPin = String(shippingDetails?.zip || '').replace(/\D/g, '').slice(0, 6);
+        if (cleanPin.length !== 6) {
+            setDelhiveryQuote({ loading: false, checkedPin: '', serviceable: null, estimatedCharge: null, error: null });
+            return;
+        }
+        let cancelled = false;
+        setDelhiveryQuote(prev => ({ ...prev, loading: true, checkedPin: cleanPin, error: null }));
+        api.get(`/delivery/delhivery/serviceability?pincode=${cleanPin}`)
+            .then(res => {
+                if (cancelled) return;
+                const d = res.data || {};
+                setDelhiveryQuote({
+                    loading: false,
+                    checkedPin: cleanPin,
+                    serviceable: Boolean(d.serviceable),
+                    estimatedCharge: d.estimatedCharge !== null && d.estimatedCharge !== undefined ? Number(d.estimatedCharge) : null,
+                    error: !d.serviceable
+                        ? (d.remarks || 'Delhivery does not service this pincode.')
+                        : (d.rateError || null)
+                });
+            })
+            .catch(err => {
+                if (cancelled) return;
+                setDelhiveryQuote({
+                    loading: false,
+                    checkedPin: cleanPin,
+                    serviceable: false,
+                    estimatedCharge: null,
+                    error: err.response?.data?.message || 'Unable to verify Delhivery serviceability.'
+                });
+            });
+        return () => { cancelled = true; };
+    }, [prescription?.deliveryMode, shippingDetails?.zip]);
 
     const fetchPharmacyConfig = async () => {
         try {
@@ -359,7 +405,11 @@ const SharedCheckout = () => {
     };
 
     const calculateDeliveryCharge = (subtotal) => {
-        if (!pharmacyConfig || subtotal <= 0) return 0;
+        if (subtotal <= 0) return 0;
+        if (prescription?.deliveryMode === 'Home Delivery') {
+            return delhiveryQuote.estimatedCharge !== null ? Number(delhiveryQuote.estimatedCharge) : 0;
+        }
+        if (!pharmacyConfig) return 0;
         if (pharmacyConfig.deliveryChargeType === 'flat') {
             return pharmacyConfig.flatDeliveryCharge;
         } else {
@@ -372,6 +422,7 @@ const SharedCheckout = () => {
     };
 
     const isPartnerCodAvailable = (() => {
+        if (prescription?.deliveryMode === 'Home Delivery') return false;
         if (pharmacyConfig?.allowPartnerCod !== true) return false;
         const allowedLocs = String(pharmacyConfig?.partnerCodLocations || '')
             .split(',')
@@ -754,6 +805,7 @@ const SharedCheckout = () => {
                                         <div className="summary-row">
                                             <span>
                                                 {t('sharedCheckout.deliveryFee')}
+                                                {prescription?.deliveryMode === 'Home Delivery' ? ' (Delhivery)' : ''}
                                                 {calculateShortlistedTotal() > 0 ? ' (2nd Payment)' : ''}
                                             </span>
                                             {calculateDeliveryCharge(calculateSubtotal()) === 0 ? (
@@ -764,6 +816,11 @@ const SharedCheckout = () => {
                                                 </span>
                                             )}
                                         </div>
+                                        {prescription?.deliveryMode === 'Home Delivery' && delhiveryQuote.error && (
+                                            <div style={{ fontSize: '12px', color: '#b91c1c', background: '#fef2f2', padding: '6px 10px', borderRadius: '6px', marginTop: '4px' }}>
+                                                ⚠️ {delhiveryQuote.error}
+                                            </div>
+                                        )}
                                         <div className="total-row-shared">
                                             <span>{t('sharedCheckout.total')}</span>
                                             <span>₹{calculateTotal().toFixed(2)}</span>

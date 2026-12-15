@@ -302,6 +302,41 @@ const SharedTracker = () => {
                                                     ⏰ बस शेड्यूल अपडेट: {order.dispatchDetails.delayMinutes} मिनट की देरी। {order.dispatchDetails.scheduleNote || ''}
                                                 </div>
                                             )}
+                                    {order.deliveryMode === 'Home Delivery' ? (
+                                        <div className="pill-info" style={{ background: '#f0f9ff', padding: '15px', borderRadius: '12px', border: '1px solid #bae6fd' }}>
+                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '12px' }}>
+                                                <div className="data-row">
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Courier Partner</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0c4a6e' }}>Delhivery Door-to-Door</span>
+                                                </div>
+                                                <div className="data-row">
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Waybill (AWB)</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0c4a6e' }}>{order.delhiveryDetails?.waybill || 'Pending Manifest'}</span>
+                                                </div>
+                                            </div>
+                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '12px' }}>
+                                                <div className="data-row">
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Courier Status</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0369a1' }}>{order.delhiveryDetails?.courierStatus || order.status}</span>
+                                                </div>
+                                                <div className="data-row">
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Location</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: '#0c4a6e' }}>{order.delhiveryDetails?.courierStatusLocation || order.shippingAddress?.city || 'In Transit'}</span>
+                                                </div>
+                                            </div>
+                                            {order.delhiveryDetails?.waybill && (
+                                                <a
+                                                    href={`https://www.delhivery.com/track/package/${order.delhiveryDetails.waybill}`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    style={{ display: 'inline-block', background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: '8px', textDecoration: 'none', fontWeight: '700', fontSize: '12px' }}
+                                                >
+                                                    Track on Delhivery Website
+                                                </a>
+                                            )}
+                                        </div>
+                                    ) : (
+                                    <>
                                     <div className="pill-info" style={{ background: '#f8fafc', padding: '15px', borderRadius: '12px' }}>
                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                                             <div className="data-row">
@@ -347,6 +382,8 @@ const SharedTracker = () => {
                                             return <img src={resolvedUrl} alt="Bus" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />;
                                         })()}
                                     </div>
+                                    </>
+                                    )}
                                 </div>
                             </section>
                         )}

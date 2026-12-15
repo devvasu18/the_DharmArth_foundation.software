@@ -68,8 +68,21 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         const gst = 0; // GST is already inclusive in medicine MRP
         const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
 
+        const shippingAddress = prescription.pendingShippingAddress || {};
+        const effectiveDeliveryMode = prescription.deliveryMode || 'Bus / Partner Shop Pickup';
+
         let deliveryCharge = 0;
-        if (payableSubtotal > 0) {
+        if (effectiveDeliveryMode === 'Home Delivery') {
+            const delhiveryService = require('./delhiveryService');
+            const destPin = String(shippingAddress?.zip || '').replace(/\D/g, '').slice(0, 6);
+            if (destPin.length === 6) {
+                const rate = await delhiveryService.calculateShippingRate({
+                    destinationPin: destPin,
+                    paymentMode: 'Pre-paid'
+                });
+                deliveryCharge = Number(rate.charge) || 0;
+            }
+        } else if (payableSubtotal > 0) {
             if (config.deliveryChargeType === 'flat') {
                 deliveryCharge = config.flatDeliveryCharge || 0;
             } else if (payableSubtotal < config.percentDeliveryThreshold) {
@@ -82,7 +95,6 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         // For advance orders, delivery charge is deferred to the 2nd (pending) payment after restock
         const balanceDue = Number(Math.max(0, (shortlistedTotal - shortlistedAdvance) + (hasShortlistedItems ? deliveryCharge : 0)).toFixed(2));
         const totalAmount = Number((fullSubtotal + platformFee + deliveryCharge).toFixed(2));
-        const shippingAddress = prescription.pendingShippingAddress || {};
 
         const { resolveOrderPartnerAndFinancials } = require('../utils/busDeliveryHelper');
         const { busPickupType, partnerShop } = await resolveOrderPartnerAndFinancials({

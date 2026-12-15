@@ -364,8 +364,28 @@ exports.approveAndCreateOrder = async (req, res) => {
         const gst = 0; // GST is already inclusive in medicine MRP
         const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
         
+        const effectiveDeliveryMode = req.body.deliveryMode || prescription.deliveryMode || 'Bus / Partner Shop Pickup';
+        const effectivePickupPref = req.body.pickupPreference || prescription.pickupPreference || 'Partner Shop';
+
         let deliveryCharge = 0;
-        if (payableSubtotal > 0) {
+        if (effectiveDeliveryMode === 'Home Delivery') {
+            const delhiveryService = require('../services/delhiveryService');
+            const destPin = String(shippingAddress?.zip || '').replace(/\D/g, '').slice(0, 6);
+            if (destPin.length !== 6) {
+                return res.status(400).json({ message: 'A valid 6-digit pincode is required for Door-to-Door (Delhivery) delivery.' });
+            }
+            try {
+                const rate = await delhiveryService.calculateShippingRate({
+                    destinationPin: destPin,
+                    paymentMode: paymentMethod === 'COD' || paymentMethod === 'PARTNER_COD' ? 'COD' : 'Pre-paid'
+                });
+                deliveryCharge = Number(rate.charge) || 0;
+            } catch (rateErr) {
+                return res.status(rateErr.statusCode || 400).json({
+                    message: rateErr.message || 'Unable to calculate Delhivery shipping charge for this pincode.'
+                });
+            }
+        } else if (payableSubtotal > 0) {
             if (config.deliveryChargeType === 'flat') {
                 deliveryCharge = config.flatDeliveryCharge || 0;
             } else if (payableSubtotal < config.percentDeliveryThreshold) {
@@ -383,6 +403,10 @@ exports.approveAndCreateOrder = async (req, res) => {
 
         const isPartnerCod = paymentMethod === 'PARTNER_COD';
         const isWallet = paymentMethod === 'Wallet';
+
+        if (isPartnerCod && effectiveDeliveryMode === 'Home Delivery') {
+            return res.status(400).json({ message: 'Partner Cash-on-Delivery is only available for Village Partner Shop Pickup, not Door-to-Door (Delhivery) delivery.' });
+        }
 
         if (isPartnerCod) {
             if (config.allowPartnerCod !== true) {
@@ -427,9 +451,6 @@ exports.approveAndCreateOrder = async (req, res) => {
                 return res.status(400).json({ message: 'Insufficient wallet balance' });
             }
         }
-
-        const effectiveDeliveryMode = req.body.deliveryMode || prescription.deliveryMode || 'Bus / Partner Shop Pickup';
-        const effectivePickupPref = req.body.pickupPreference || prescription.pickupPreference || 'Partner Shop';
 
         if (req.body.pickupPreference && req.body.pickupPreference !== prescription.pickupPreference) {
             prescription.pickupPreference = req.body.pickupPreference;
