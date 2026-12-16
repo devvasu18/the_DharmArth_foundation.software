@@ -234,6 +234,16 @@ const updateOrderStatus = async (req, res) => {
         }
 
         order.status = status;
+        if (!order.packingDetails) order.packingDetails = {};
+        if (status === 'Ready for Packing') {
+            order.packingDetails.startedBy = req.user?._id;
+            order.packingDetails.startedByName = req.user?.name || 'Staff';
+            order.packingDetails.startedAt = new Date();
+        } else if (status === 'Ready for Dispatch') {
+            order.packingDetails.packedBy = req.user?._id;
+            order.packingDetails.packedByName = req.user?.name || 'Staff';
+            order.packingDetails.packedAt = new Date();
+        }
 
         if (confirmManualPayment && balanceDue <= 0) {
             if (!order.paymentDetails) order.paymentDetails = {};
@@ -241,7 +251,12 @@ const updateOrderStatus = async (req, res) => {
             order.paymentDetails.verifiedAt = Date.now();
         }
 
-        order.statusHistory.push({ status, note });
+        order.statusHistory.push({
+            status,
+            note,
+            updatedBy: req.user?._id,
+            updatedByName: req.user?.name || 'Staff'
+        });
         await order.save();
 
         // Notify customer via in-app notification, socket, and WhatsApp (non-blocking)
@@ -474,15 +489,21 @@ const recalculateRestockedPrice = async (req, res) => {
 // @access  Private (Packer / Pharmacist / Admin)
 const getPackingQueue = async (req, res) => {
     try {
-        const orders = await Order.find({ 
-            status: { $in: ['Ready for Packing', 'Processing'] }
+        const orders = await Order.find({
+            $or: [
+                { status: { $in: ['Processing', 'Ready for Packing', 'Ready for Dispatch'] } },
+                { status: 'In Transit', deliveryMode: 'Home Delivery' }
+            ]
         })
             .populate('user', 'name mobile')
             .populate('prescription', 'image')
-            .sort({ createdAt: 1 });
+            .sort({ createdAt: -1 });
 
         const sanitizedOrders = (orders || []).map(o => {
             const obj = typeof o.toObject === 'function' ? o.toObject() : { ...o };
+            const balanceDue = Number(obj.advancePaymentDetails?.balanceDue || 0);
+            obj.hasPendingBalance = balanceDue > 0 && obj.paymentDetails?.method !== 'PARTNER_COD';
+            obj.balanceDue = balanceDue;
             delete obj.financials;
             delete obj.paymentDetails;
             delete obj.margOrderDetails;
@@ -490,6 +511,42 @@ const getPackingQueue = async (req, res) => {
         });
 
         res.json(sanitizedOrders);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// @desc    Start packing an order (Processing -> Ready for Packing)
+// @route   POST /api/orders/:id/start-packing
+// @access  Private (Packer / Pharmacist / Admin)
+const startOrderPacking = async (req, res) => {
+    try {
+        const orderQuery = Order.findById(req.params.id);
+        const order = orderQuery && typeof orderQuery.populate === 'function'
+            ? await orderQuery.populate('user', 'name mobile')
+            : await orderQuery;
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        if (order.status !== 'Processing') {
+            return res.status(400).json({ message: `Order is already in "${order.status}" status.` });
+        }
+
+        order.status = 'Ready for Packing';
+        if (!order.packingDetails) order.packingDetails = {};
+        order.packingDetails.startedBy = req.user?._id;
+        order.packingDetails.startedByName = req.user?.name || 'Packer';
+        order.packingDetails.startedAt = new Date();
+
+        order.statusHistory.push({
+            status: 'Ready for Packing',
+            note: `Packing started by ${req.user?.name || 'Packer'}`,
+            updatedBy: req.user?._id,
+            updatedByName: req.user?.name || 'Packer',
+            updatedAt: new Date()
+        });
+
+        await order.save();
+        res.json({ message: 'Order moved to Ready for Packing', order });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -515,9 +572,15 @@ const markOrderPacked = async (req, res) => {
         }
 
         order.status = 'Ready for Dispatch';
+        if (!order.packingDetails) order.packingDetails = {};
+        order.packingDetails.packedBy = req.user?._id;
+        order.packingDetails.packedByName = req.user?.name || 'Packer';
+        order.packingDetails.packedAt = new Date();
         order.statusHistory.push({
             status: 'Ready for Dispatch',
             note: `Packed and sealed securely by ${req.user?.name || 'Packer'}. Seal Verified: ${tamperSealVerified ? 'Yes' : 'No'}. ${packerNotes || ''}`,
+            updatedBy: req.user?._id,
+            updatedByName: req.user?.name || 'Packer',
             updatedAt: new Date()
         });
 
@@ -864,10 +927,38 @@ const updateOrderDeliveryMode = async (req, res) => {
 
         order.statusHistory.push({
             status: order.status,
-            note: `Delivery method switched to ${deliveryMode} (${busPickupType}) by ${req.user?.name || 'Admin'}.${diffText}`
+            note: `Delivery method switched to ${deliveryMode} (${busPickupType}) by ${req.user?.name || 'Admin'}.${diffText}`,
+            updatedBy: req.user?._id,
+            updatedByName: req.user?.name || 'Admin'
         });
 
         await order.save();
+
+        if (chargeDiff > 0 && newBalance > 0 && order.user?._id) {
+            try {
+                const io = req.app ? req.app.get('io') : null;
+                const notificationService = require('../services/notificationService');
+                const shortId = order._id.toString().slice(-6).toUpperCase();
+                const frontendUrl = (process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '');
+                const payLink = order.prescription
+                    ? `${frontendUrl}/checkout/${order.prescription}`
+                    : `${frontendUrl}/track/${order._id}`;
+                const msg = `Delivery method for order #${shortId} updated to ${deliveryMode}. Please pay the additional delivery fee of ₹${chargeDiff.toFixed(2)} (Total pending: ₹${newBalance.toFixed(2)}) before dispatch: ${payLink}`;
+                const waMsg = `नमस्ते ${order.user.name || ''}, आपके ऑर्डर #${shortId} की डिलीवरी विधि "${deliveryMode}" कर दी गई है। कृपया अतिरिक्त डिलीवरी शुल्क ₹${chargeDiff.toFixed(2)} (कुल शेष: ₹${newBalance.toFixed(2)}) यहाँ जमा करें: ${payLink}`;
+                await notificationService.notify({
+                    userId: order.user._id,
+                    type: 'SYSTEM',
+                    message: msg,
+                    whatsappMessage: waMsg,
+                    whatsapp: order.shippingAddress?.phone || order.user.mobile,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    io
+                }).catch(() => {});
+            } catch (notifErr) {
+                console.error('Delivery mode switch notification error:', notifErr?.message || notifErr);
+            }
+        }
 
         res.json({
             message: `Delivery method updated to ${deliveryMode} (${busPickupType})`,
@@ -891,6 +982,7 @@ module.exports = {
     getRestockedAdvanceOrders,
     recalculateRestockedPrice,
     getPackingQueue,
+    startOrderPacking,
     markOrderPacked,
     refundAdvanceOrder,
     pushOrderToMarg,

@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 
 const SharedCheckout = () => {
     const { t, i18n } = useTranslation();
+    const isHindi = i18n.language === 'hi' || i18n.language?.startsWith('hi');
     const { id } = useParams();
     const navigate = useNavigate();
     const [prescription, setPrescription] = useState(null);
@@ -487,11 +488,11 @@ const SharedCheckout = () => {
                     </div>
                 </div>
 
-                {linkedOrder?.advancePaymentDetails?.isAdvanceOrder && (linkedOrder.advancePaymentDetails.balanceDue || 0) > 0 && (
-                    linkedOrder.advancePaymentDetails?.restockedNotifiedAt ? (
+                {(linkedOrder?.advancePaymentDetails?.balanceDue || 0) > 0 && (
+                    (!linkedOrder?.advancePaymentDetails?.isAdvanceOrder || linkedOrder.advancePaymentDetails?.restockedNotifiedAt) ? (
                         <div style={{ margin: '16px auto', maxWidth: '460px', padding: '16px', borderRadius: '14px', background: '#fffbeb', border: '1px solid #fcd34d', textAlign: 'left' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                                <span style={{ fontSize: '14px', color: '#92400e', fontWeight: '800' }}>Pending Balance Due</span>
+                                <span style={{ fontSize: '14px', color: '#92400e', fontWeight: '800' }}>{isHindi ? 'शेष राशि देय' : 'Pending Balance Due'}</span>
                                 <span style={{ fontSize: '20px', color: '#b45309', fontWeight: '900' }}>₹{linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)}</span>
                             </div>
                             <button
@@ -510,7 +511,9 @@ const SharedCheckout = () => {
                                     cursor: payingBalance ? 'not-allowed' : 'pointer'
                                 }}
                             >
-                                {payingBalance ? 'Opening Payment...' : `Pay Pending ₹${linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)} Online`}
+                                {payingBalance
+                                    ? (isHindi ? 'भुगतान खुल रहा है...' : 'Opening Payment...')
+                                    : (isHindi ? `शेष ₹${linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)} ऑनलाइन जमा करें` : `Pay Pending ₹${linkedOrder.advancePaymentDetails.balanceDue.toFixed(2)} Online`)}
                             </button>
                             {isPartnerCodAvailable && linkedOrder.paymentDetails?.method !== 'PARTNER_COD' && (
                                 <button
@@ -805,8 +808,8 @@ const SharedCheckout = () => {
                                         <div className="summary-row">
                                             <span>
                                                 {t('sharedCheckout.deliveryFee')}
-                                                {prescription?.deliveryMode === 'Home Delivery' ? ' (Delhivery)' : ''}
-                                                {calculateShortlistedTotal() > 0 ? ' (2nd Payment)' : ''}
+                                                {prescription?.deliveryMode === 'Home Delivery' ? (isHindi ? ' (Delhivery होम डिलीवरी)' : ' (Delhivery)') : ''}
+                                                {calculateShortlistedTotal() > 0 ? (isHindi ? ' (दूसरा भुगतान)' : ' (2nd Payment)') : ''}
                                             </span>
                                             {calculateDeliveryCharge(calculateSubtotal()) === 0 ? (
                                                 <span className="free">{t('sharedCheckout.free')}</span>

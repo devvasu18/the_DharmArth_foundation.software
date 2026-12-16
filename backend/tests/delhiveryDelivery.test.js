@@ -5,7 +5,7 @@ const delhiveryService = require('../src/services/delhiveryService');
 const { resolveOrderPartnerAndFinancials } = require('../src/utils/busDeliveryHelper');
 const Order = require('../src/models/Order');
 const { assignDelivery } = require('../src/controllers/deliveryController');
-const { updateOrderStatus, updateOrderDeliveryMode } = require('../src/controllers/orderController');
+const { updateOrderStatus, updateOrderDeliveryMode, startOrderPacking, markOrderPacked } = require('../src/controllers/orderController');
 
 describe('Delhivery Door-to-Door & 3-Option Delivery', () => {
     const originalEnv = process.env;
@@ -245,5 +245,28 @@ describe('Delhivery Door-to-Door & 3-Option Delivery', () => {
             user: { name: 'Ramesh', mobile: '123' },
             shippingAddress: { zip: '302015', phone: '123' }
         })).rejects.toThrow('10-digit customer mobile number');
+    });
+
+    test('startOrderPacking records packer attribution and moves Processing to Ready for Packing', async () => {
+        const fakeOrder = {
+            _id: '507f1f77bcf86cd799439011',
+            status: 'Processing',
+            statusHistory: [],
+            save: jest.fn().mockResolvedValue(true)
+        };
+        jest.spyOn(Order, 'findById').mockReturnValueOnce({
+            populate: jest.fn().mockResolvedValue(fakeOrder)
+        });
+
+        const req = {
+            params: { id: '507f1f77bcf86cd799439011' },
+            user: { _id: '507f1f77bcf86cd799439099', name: 'Suresh Packer' }
+        };
+        const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+
+        await startOrderPacking(req, res);
+        expect(fakeOrder.status).toBe('Ready for Packing');
+        expect(fakeOrder.packingDetails.startedByName).toBe('Suresh Packer');
+        expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'Order moved to Ready for Packing' }));
     });
 });

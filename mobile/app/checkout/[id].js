@@ -187,11 +187,17 @@ export default function SharedCheckoutScreen() {
     if (prescription?.deliveryMode === 'Home Delivery') {
       const cleanPin = String(shippingDetails?.zip || '').replace(/\D/g, '');
       if (cleanPin.length !== 6) {
-        Alert.alert('Invalid Pincode', 'Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+        Alert.alert(
+          isHindi ? 'गलत पिनकोड' : 'Invalid Pincode',
+          isHindi ? 'होम डिलीवरी के लिए कृपया 6 अंकों का सही पिनकोड दर्ज करें।' : 'Please enter a valid 6-digit pincode for Home Delivery.'
+        );
         return;
       }
       if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
-        Alert.alert('Unserviceable Pincode', delhiveryQuote.error || 'Delhivery does not service this pincode.');
+        Alert.alert(
+          isHindi ? 'पिनकोड उपलब्ध नहीं' : 'Unserviceable Pincode',
+          delhiveryQuote.error || (isHindi ? 'इस पिनकोड पर Delhivery सेवा उपलब्ध नहीं है।' : 'Delhivery does not service this pincode.')
+        );
         return;
       }
     }
@@ -381,7 +387,7 @@ export default function SharedCheckoutScreen() {
   const isOrdered = prescription.status === 'Ordered';
   const bal = Number(linkedOrder?.advancePaymentDetails?.balanceDue) || 0;
   const isAdv = Boolean(linkedOrder?.advancePaymentDetails?.isAdvanceOrder);
-  const canPayPending = isAdv && bal > 0 && Boolean(linkedOrder?.advancePaymentDetails?.restockedNotifiedAt);
+  const canPayPending = bal > 0 && (!isAdv || Boolean(linkedOrder?.advancePaymentDetails?.restockedNotifiedAt));
   const rxThumb = resolveImageUrl(prescription.image || (Array.isArray(prescription.images) ? prescription.images[0] : null));
 
   return (

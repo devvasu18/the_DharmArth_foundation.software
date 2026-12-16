@@ -24,7 +24,9 @@ const {
     syncDelhiveryTracking,
     getDelhiveryPackingSlip
 } = require('../controllers/deliveryController');
-const { protect, checkPermission } = require('../middlewares/authMiddleware');
+const { protect, checkPermission, requirePortalRoleOrPermission } = require('../middlewares/authMiddleware');
+const requirePackerOrDeliveryEdit = requirePortalRoleOrPermission(['packer', 'packing'], 'Delivery Management', 'edit');
+const requirePackerOrDeliveryView = requirePortalRoleOrPermission(['packer', 'packing'], 'Delivery Management', 'view');
 
 const { body, validationResult } = require('express-validator');
 
@@ -100,8 +102,8 @@ router.post('/orders/:id/direct-handover-otp', protect, checkPermission('Deliver
 
 // Delhivery Door-to-Door Courier Routes
 router.get('/delhivery/serviceability', checkDelhiveryServiceability);
-router.post('/orders/:id/delhivery/create', protect, checkPermission('Delivery Management', 'edit'), createDelhiveryShipment);
+router.post('/orders/:id/delhivery/create', protect, requirePackerOrDeliveryEdit, createDelhiveryShipment);
 router.get('/orders/:id/delhivery/track', protect, syncDelhiveryTracking);
-router.get('/orders/:id/delhivery/label', protect, checkPermission('Delivery Management', 'view'), getDelhiveryPackingSlip);
+router.get('/orders/:id/delhivery/label', protect, requirePackerOrDeliveryView, getDelhiveryPackingSlip);
 
 module.exports = router;

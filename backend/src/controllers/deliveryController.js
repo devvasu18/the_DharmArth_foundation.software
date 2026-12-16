@@ -798,9 +798,15 @@ exports.createDelhiveryShipment = async (req, res) => {
             manifestedAt: new Date()
         };
         order.status = 'In Transit';
+        if (!order.packingDetails) order.packingDetails = {};
+        order.packingDetails.dispatchedBy = req.user?._id;
+        order.packingDetails.dispatchedByName = req.user?.name || 'Staff';
+        order.packingDetails.dispatchedAt = new Date();
         order.statusHistory.push({
             status: 'In Transit',
-            note: `Dispatched via Delhivery (AWB: ${shipment.waybill})`
+            note: `Dispatched via Delhivery (AWB: ${shipment.waybill}) by ${req.user?.name || 'Staff'}`,
+            updatedBy: req.user?._id,
+            updatedByName: req.user?.name || 'Staff'
         });
 
         await order.save();
@@ -838,9 +844,11 @@ exports.syncDelhiveryTracking = async (req, res) => {
 
         // Allow order owner or staff with Delivery Management / Order Management
         const isOwner = order.user && order.user._id && order.user._id.toString() === req.user._id.toString();
-        const isStaff = req.user.isAdmin || req.user.isSuperAdmin || (req.user.roles || []).some(r =>
-            (r.permissions || []).some(p => ['Delivery Management', 'Order Management'].includes(p.module))
-        );
+        const isStaff = req.user.isAdmin || req.user.isSuperAdmin || (req.user.roles || []).some(r => {
+            const rName = String(r?.name || r || '').toLowerCase();
+            if (rName.includes('pack') || rName.includes('delivery') || rName.includes('dispatch')) return true;
+            return (r.permissions || []).some(p => ['Delivery Management', 'Order Management', 'Packing Station'].includes(p.module));
+        });
         if (!isOwner && !isStaff) {
             return res.status(403).json({ message: 'Not authorized to track this order.' });
         }

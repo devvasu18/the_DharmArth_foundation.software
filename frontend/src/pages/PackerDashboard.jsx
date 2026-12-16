@@ -64,6 +64,91 @@ const PackerDashboard = () => {
         }));
     };
 
+    const handleStartPacking = async (order) => {
+        setSubmittingOrderId(order._id);
+        try {
+            await api.post(`/orders/${order._id}/start-packing`);
+            toast.success(`Order #${order._id.slice(-6).toUpperCase()} moved to Ready for Packing`);
+            fetchPackingQueue();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to start packing');
+        } finally {
+            setSubmittingOrderId(null);
+        }
+    };
+
+    const handleBookDelhivery = async (order) => {
+        setSubmittingOrderId(order._id);
+        try {
+            const res = await api.post(`/delivery/orders/${order._id}/delhivery/create`);
+            toast.success(`Delhivery AWB generated: ${res.data.waybill}`);
+            fetchPackingQueue();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to book Delhivery shipment');
+        } finally {
+            setSubmittingOrderId(null);
+        }
+    };
+
+    const handleSyncDelhivery = async (order) => {
+        setSubmittingOrderId(order._id);
+        try {
+            const res = await api.get(`/delivery/orders/${order._id}/delhivery/track`);
+            toast.success(`Synced: ${res.data.tracking?.courierStatus || res.data.order?.status}`);
+            fetchPackingQueue();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to sync tracking');
+        } finally {
+            setSubmittingOrderId(null);
+        }
+    };
+
+    const handlePrintDelhiveryLabel = async (order) => {
+        try {
+            const res = await api.get(`/delivery/orders/${order._id}/delhivery/label`);
+            const pkg = res.data?.packages?.[0];
+            if (pkg?.pdf_download_link) {
+                window.open(pkg.pdf_download_link, '_blank', 'noopener,noreferrer');
+            } else {
+                const win = window.open('', '_blank', 'width=500,height=650');
+                if (win) {
+                    win.document.write(`<pre style="font-family:monospace;padding:16px;">${JSON.stringify(res.data, null, 2)}</pre>`);
+                    win.print();
+                }
+            }
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to fetch Delhivery label');
+        }
+    };
+
+    const handleSwitchDeliveryMode = async (order) => {
+        const nextMode = order.deliveryMode === 'Home Delivery' ? 'Bus / Partner Shop Pickup' : 'Home Delivery';
+        const promptLabel = nextMode === 'Home Delivery'
+            ? 'Confirm 6-digit Pincode for Home Delivery (Delhivery):'
+            : 'Confirm Village / City for Bus / Partner Pickup:';
+        const defaultVal = nextMode === 'Home Delivery'
+            ? (order.shippingAddress?.zip || '')
+            : (order.shippingAddress?.villageName || order.shippingAddress?.city || '');
+        const inputVal = window.prompt(promptLabel, defaultVal);
+        if (inputVal === null) return;
+
+        setSubmittingOrderId(order._id);
+        try {
+            const res = await api.patch(`/orders/${order._id}/delivery-mode`, {
+                deliveryMode: nextMode,
+                shippingAddress: nextMode === 'Home Delivery'
+                    ? { zip: inputVal.trim() }
+                    : { villageName: inputVal.trim() }
+            });
+            toast.success(res.data.message || `Switched to ${nextMode}`);
+            fetchPackingQueue();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to switch delivery mode');
+        } finally {
+            setSubmittingOrderId(null);
+        }
+    };
+
     const handleMarkPacked = async (order) => {
         // Verify all items are checked
         const verifiedItems = verifiedItemsMap[order._id] || {};
@@ -105,8 +190,10 @@ const PackerDashboard = () => {
 
         if (activeTab === 'pending') {
             return order.status === 'Ready for Packing' || order.status === 'Processing';
+        } else if (activeTab === 'ready') {
+            return order.status === 'Ready for Dispatch';
         } else {
-            return order.status === 'Ready for Dispatch' || order.status === 'In Transit' || order.status === 'Delivered';
+            return order.status === 'In Transit' || order.status === 'Delivered';
         }
     });
 
@@ -145,13 +232,19 @@ const PackerDashboard = () => {
                             className={`packer-tab ${activeTab === 'pending' ? 'active' : ''}`}
                             onClick={() => setActiveTab('pending')}
                         >
-                            📦 Orders to Pack ({orders.filter(o => o.status === 'Ready for Packing' || o.status === 'Processing').length})
+                            Orders to Pack ({orders.filter(o => o.status === 'Ready for Packing' || o.status === 'Processing').length})
+                        </button>
+                        <button 
+                            className={`packer-tab ${activeTab === 'ready' ? 'active' : ''}`}
+                            onClick={() => setActiveTab('ready')}
+                        >
+                            Ready for Dispatch ({orders.filter(o => o.status === 'Ready for Dispatch').length})
                         </button>
                         <button 
                             className={`packer-tab ${activeTab === 'packed' ? 'active' : ''}`}
                             onClick={() => setActiveTab('packed')}
                         >
-                            ✅ Dispatched / Ready for Runner
+                            Dispatched / Delhivery ({orders.filter(o => o.status === 'In Transit' || o.status === 'Delivered').length})
                         </button>
                     </div>
 
@@ -312,7 +405,7 @@ const PackerDashboard = () => {
                                     {/* Action Row */}
                                     <div className="packer-actions-row">
                                         <div>
-                                            {order.status !== 'Ready for Dispatch' && (
+                                            {order.status === 'Ready for Packing' && !order.hasPendingBalance && (
                                                 <label className="seal-confirm-label">
                                                     <input
                                                         type="checkbox"
@@ -322,18 +415,53 @@ const PackerDashboard = () => {
                                                     <span>Tamper-evident sealing tape affixed & packet barcode attached</span>
                                                 </label>
                                             )}
+                                            {order.hasPendingBalance && (
+                                                <div style={{ fontSize: '12px', fontWeight: '700', color: '#b91c1c', background: '#fef2f2', padding: '6px 10px', borderRadius: '8px', border: '1px solid #fecaca' }}>
+                                                    Full Payment Pending (Balance Due: ₹{Number(order.balanceDue || 0).toFixed(2)}) — Dispatch blocked
+                                                </div>
+                                            )}
+                                            {(order.packingDetails?.packedByName || order.packingDetails?.dispatchedByName) && (
+                                                <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px', fontWeight: '600' }}>
+                                                    {order.packingDetails?.packedByName ? `Packed by: ${order.packingDetails.packedByName}` : ''}
+                                                    {order.packingDetails?.dispatchedByName ? ` • Dispatched by: ${order.packingDetails.dispatchedByName}` : ''}
+                                                </div>
+                                            )}
                                         </div>
 
-                                        <div className="packer-btn-group">
+                                        <div className="packer-btn-group" style={{ flexWrap: 'wrap' }}>
                                             <button
                                                 type="button"
                                                 className="btn-print-slip"
                                                 onClick={() => setSelectedOrderForSlip(order)}
                                             >
-                                                <Printer size={15} /> Print Packing Barcode Slip
+                                                <Printer size={15} /> Packing Slip
                                             </button>
 
-                                            {order.status !== 'Ready for Dispatch' && (
+                                            {!order.delhiveryDetails?.waybill && order.status !== 'In Transit' && order.status !== 'Delivered' && (
+                                                <button
+                                                    type="button"
+                                                    className="btn-print-slip"
+                                                    disabled={submittingOrderId === order._id}
+                                                    onClick={() => handleSwitchDeliveryMode(order)}
+                                                    style={{ borderColor: '#cbd5e1', color: '#334155' }}
+                                                >
+                                                    Switch to {order.deliveryMode === 'Home Delivery' ? 'Bus / Partner' : 'Home Delivery'}
+                                                </button>
+                                            )}
+
+                                            {order.status === 'Processing' && (
+                                                <button
+                                                    type="button"
+                                                    className="btn-pack-done"
+                                                    disabled={submittingOrderId === order._id}
+                                                    onClick={() => handleStartPacking(order)}
+                                                    style={{ background: '#2563eb' }}
+                                                >
+                                                    <Package size={16} /> Start Packing
+                                                </button>
+                                            )}
+
+                                            {order.status === 'Ready for Packing' && !order.hasPendingBalance && (
                                                 <button
                                                     type="button"
                                                     className="btn-pack-done"
@@ -341,8 +469,41 @@ const PackerDashboard = () => {
                                                     onClick={() => handleMarkPacked(order)}
                                                 >
                                                     <CheckCircle2 size={16} /> 
-                                                    {submittingOrderId === order._id ? 'Marking Packed...' : 'Mark Packed & Ready for Dispatch'}
+                                                    {submittingOrderId === order._id ? 'Saving...' : 'Mark Ready for Dispatch'}
                                                 </button>
+                                            )}
+
+                                            {order.status === 'Ready for Dispatch' && order.deliveryMode === 'Home Delivery' && !order.delhiveryDetails?.waybill && !order.hasPendingBalance && (
+                                                <button
+                                                    type="button"
+                                                    className="btn-pack-done"
+                                                    disabled={submittingOrderId === order._id}
+                                                    onClick={() => handleBookDelhivery(order)}
+                                                    style={{ background: '#0284c7' }}
+                                                >
+                                                    <Truck size={16} /> Book Delhivery (Generate AWB)
+                                                </button>
+                                            )}
+
+                                            {order.delhiveryDetails?.waybill && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-print-slip"
+                                                        onClick={() => handlePrintDelhiveryLabel(order)}
+                                                    >
+                                                        <Printer size={15} /> Print Delhivery Label
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="btn-pack-done"
+                                                        disabled={submittingOrderId === order._id}
+                                                        onClick={() => handleSyncDelhivery(order)}
+                                                        style={{ background: '#0d9488' }}
+                                                    >
+                                                        Sync Tracking ({order.delhiveryDetails.waybill})
+                                                    </button>
+                                                </>
                                             )}
                                         </div>
                                     </div>

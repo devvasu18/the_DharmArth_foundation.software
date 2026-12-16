@@ -16,6 +16,7 @@ import { useTranslation } from '../../src/context/LanguageContext';
 import api from '../../src/services/api';
 import { Link, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import OtpStatusModal from '../../src/components/OtpStatusModal';
 
 export default function Login() {
   const [identifier, setIdentifier] = useState('');
@@ -28,6 +29,7 @@ export default function Login() {
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpLoading, setOtpLoading] = useState(false);
+  const [otpModal, setOtpModal] = useState({ visible: false, type: 'success', title: '', message: '' });
 
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [resetStep, setResetStep] = useState(1); // 1: Identifier/OTP, 2: New Password
@@ -76,10 +78,22 @@ export default function Login() {
     try {
       const { data } = await api.post('/auth/send-otp', { identifier });
       setOtpSent(true);
-      Alert.alert('Success', data.message || `OTP sent successfully!`);
+      setOtpModal({
+        visible: true,
+        type: 'success',
+        title: locale === 'hi' ? 'OTP भेजा गया' : 'OTP Sent to WhatsApp',
+        message: locale === 'hi'
+          ? 'आपके WhatsApp नंबर पर OTP सफलतापूर्वक भेज दिया गया है।'
+          : (data.message || 'OTP sent successfully to WhatsApp!')
+      });
     } catch (err) {
       console.error(err);
-      Alert.alert('Failed to send OTP', err.response?.data?.message || 'Failed to send OTP');
+      setOtpModal({
+        visible: true,
+        type: 'error',
+        title: locale === 'hi' ? 'OTP भेजने में विफल' : 'Failed to Send OTP',
+        message: err.response?.data?.message || (locale === 'hi' ? 'OTP भेजने में विफल रहा।' : 'Failed to send OTP')
+      });
     } finally {
       setOtpLoading(false);
     }
@@ -429,6 +443,14 @@ export default function Login() {
           </View>
         )}
       </ScrollView>
+      <OtpStatusModal
+        visible={otpModal.visible}
+        type={otpModal.type}
+        title={otpModal.title}
+        message={otpModal.message}
+        buttonText={locale === 'hi' ? 'ठीक है' : 'OK'}
+        onClose={() => setOtpModal(prev => ({ ...prev, visible: false }))}
+      />
     </KeyboardAvoidingView>
   );
 }

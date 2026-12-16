@@ -18,10 +18,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import api from '../src/services/api';
 import { useAuth } from '../src/context/AuthContext';
-import { isPartnerRole } from '../src/utils/roleHelper';
+import { isPartnerRole, getExclusiveStaffPortalRoute } from '../src/utils/roleHelper';
 
 export default function PartnerShopScreen() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
+  const isExclusiveStaff = Boolean(getExclusiveStaffPortalRoute(user));
   const router = useRouter();
   const authorized = isPartnerRole(user);
 
@@ -132,16 +133,23 @@ export default function PartnerShopScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
-        </TouchableOpacity>
-        <View style={{ flex: 1, marginLeft: 10 }}>
+        {!isExclusiveStaff && (
+          <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+            <Ionicons name="arrow-back" size={24} color="#0f172a" />
+          </TouchableOpacity>
+        )}
+        <View style={{ flex: 1, marginLeft: isExclusiveStaff ? 0 : 10 }}>
           <Text style={styles.headerTitle}>Village Partner Console</Text>
           <Text style={styles.headerSub}>{user?.assignedShopName || user?.assignedVillage || 'Partner Shop'}</Text>
         </View>
         <TouchableOpacity onPress={() => { setRefreshing(true); fetchOrders(); }} style={styles.iconBtn}>
           <Ionicons name="refresh" size={22} color="#059669" />
         </TouchableOpacity>
+        {isExclusiveStaff && (
+          <TouchableOpacity onPress={() => logout()} style={[styles.iconBtn, { marginLeft: 4 }]}>
+            <Ionicons name="log-out-outline" size={22} color="#dc2626" />
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* COD & Admin Settlement Banner */}

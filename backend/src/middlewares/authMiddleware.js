@@ -142,4 +142,32 @@ const requirePortalRole = (allowedKeywords = []) => {
     };
 };
 
-module.exports = { protect, optionalProtect, checkPermission, adminOnly, requirePortalRole };
+// Allow if user is SuperAdmin, has a matching portal role keyword, OR has the module permission
+const requirePortalRoleOrPermission = (allowedKeywords = [], moduleName, action) => {
+    return (req, res, next) => {
+        if (!req.user) {
+            return res.status(401).json({ message: 'Not authorized' });
+        }
+        if (req.user.isSuperAdmin) {
+            return next();
+        }
+        const userRoles = Array.isArray(req.user.roles) ? req.user.roles : [];
+        const hasPortalMatch = userRoles.some(r => {
+            const name = String(r?.name || '').toLowerCase();
+            return allowedKeywords.some(kw => name.includes(kw.toLowerCase()));
+        });
+        if (hasPortalMatch) {
+            return next();
+        }
+        const hasModulePerm = userRoles.some(r =>
+            Array.isArray(r?.permissions) &&
+            r.permissions.some(p => p.module === moduleName && Array.isArray(p.actions) && p.actions.includes(action))
+        );
+        if (hasModulePerm) {
+            return next();
+        }
+        return res.status(403).json({ message: `Access denied: Missing ${action} on ${moduleName} or portal role` });
+    };
+};
+
+module.exports = { protect, optionalProtect, checkPermission, adminOnly, requirePortalRole, requirePortalRoleOrPermission };

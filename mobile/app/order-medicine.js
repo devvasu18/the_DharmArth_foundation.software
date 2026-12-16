@@ -591,11 +591,17 @@ export default function OrderMedicineScreen() {
     if ((rx?.deliveryMode || shipping.deliveryMode) === 'Home Delivery') {
       const cleanPin = String(addr?.zip || '').replace(/\D/g, '');
       if (cleanPin.length !== 6) {
-        Alert.alert('Invalid Pincode', 'Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+        Alert.alert(
+          isHindi ? 'गलत पिनकोड' : 'Invalid Pincode',
+          isHindi ? 'होम डिलीवरी के लिए कृपया 6 अंकों का सही पिनकोड दर्ज करें।' : 'Please enter a valid 6-digit pincode for Home Delivery.'
+        );
         return;
       }
       if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
-        Alert.alert('Unserviceable Pincode', delhiveryQuote.error || 'Delhivery does not service this pincode.');
+        Alert.alert(
+          isHindi ? 'पिनकोड उपलब्ध नहीं' : 'Unserviceable Pincode',
+          delhiveryQuote.error || (isHindi ? 'इस पिनकोड पर Delhivery सेवा उपलब्ध नहीं है।' : 'Delhivery does not service this pincode.')
+        );
         return;
       }
     }
@@ -1017,7 +1023,7 @@ export default function OrderMedicineScreen() {
                         },
                         {
                           value: 'Home Delivery',
-                          label: isHindi ? 'डोर-टू-डोर (Delhivery)' : 'Door-to-Door (Delhivery)'
+                          label: isHindi ? 'होम डिलीवरी' : 'Home Delivery'
                         }
                       ].map(opt => {
                         const active = shipping.deliveryMode === opt.value;
@@ -1047,12 +1053,14 @@ export default function OrderMedicineScreen() {
                       <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: delhiveryQuote.error ? '#fef2f2' : '#f0fdf4', borderWidth: 1, borderColor: delhiveryQuote.error ? '#fecaca' : '#bbf7d0' }}>
                         <Text style={{ fontSize: 12, fontWeight: '600', color: delhiveryQuote.error ? '#b91c1c' : '#166534' }}>
                           {delhiveryQuote.loading
-                            ? 'Checking Delhivery serviceability & shipping charge...'
+                            ? (isHindi ? 'Delhivery सेवा और डिलीवरी शुल्क की जाँच हो रही है...' : 'Checking Delhivery serviceability & shipping charge...')
                             : delhiveryQuote.error
                               ? `⚠️ ${delhiveryQuote.error}`
                               : delhiveryQuote.serviceable
-                                ? `📦 Delhivery available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
-                                : '📦 Enter 6-digit pincode in Address step to check Delhivery charge.'}
+                                ? (isHindi
+                                    ? `📦 ${delhiveryQuote.checkedPin} पर Delhivery उपलब्ध है${delhiveryQuote.estimatedCharge !== null ? ` • डिलीवरी शुल्क: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
+                                    : `📦 Delhivery available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`)
+                                : (isHindi ? '📦 Delhivery शुल्क देखने के लिए पते में 6 अंकों का पिनकोड भरें।' : '📦 Enter 6-digit pincode in Address step to check Delhivery charge.')}
                         </Text>
                       </View>
                     )}
@@ -1149,7 +1157,7 @@ export default function OrderMedicineScreen() {
                         },
                         {
                           value: 'Home Delivery',
-                          label: isHindi ? 'डोर-टू-डोर (Delhivery)' : 'Door-to-Door (Delhivery)'
+                          label: isHindi ? 'होम डिलीवरी' : 'Home Delivery'
                         }
                       ].map(opt => {
                         const active = shipping.deliveryMode === opt.value;
@@ -1179,12 +1187,14 @@ export default function OrderMedicineScreen() {
                       <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: delhiveryQuote.error ? '#fef2f2' : '#f0fdf4', borderWidth: 1, borderColor: delhiveryQuote.error ? '#fecaca' : '#bbf7d0' }}>
                         <Text style={{ fontSize: 12, fontWeight: '600', color: delhiveryQuote.error ? '#b91c1c' : '#166534' }}>
                           {delhiveryQuote.loading
-                            ? 'Checking Delhivery serviceability & shipping charge...'
+                            ? (isHindi ? 'Delhivery सेवा और डिलीवरी शुल्क की जाँच हो रही है...' : 'Checking Delhivery serviceability & shipping charge...')
                             : delhiveryQuote.error
                               ? `⚠️ ${delhiveryQuote.error}`
                               : delhiveryQuote.serviceable
-                                ? `📦 Delhivery available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
-                                : '📦 Enter 6-digit pincode in Address step to check Delhivery charge.'}
+                                ? (isHindi
+                                    ? `📦 ${delhiveryQuote.checkedPin} पर Delhivery उपलब्ध है${delhiveryQuote.estimatedCharge !== null ? ` • डिलीवरी शुल्क: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
+                                    : `📦 Delhivery available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`)
+                                : (isHindi ? '📦 Delhivery शुल्क देखने के लिए पते में 6 अंकों का पिनकोड भरें।' : '📦 Enter 6-digit pincode in Address step to check Delhivery charge.')}
                         </Text>
                       </View>
                     )}
@@ -1210,11 +1220,17 @@ export default function OrderMedicineScreen() {
                         if (shipping.deliveryMode === 'Home Delivery') {
                           const cleanPin = String(shipping.zip || '').replace(/\D/g, '');
                           if (cleanPin.length !== 6) {
-                            Alert.alert('Invalid Pincode', 'Please enter a valid 6-digit pincode in Address for Door-to-Door (Delhivery) delivery.');
+                            Alert.alert(
+                              isHindi ? 'गलत पिनकोड' : 'Invalid Pincode',
+                              isHindi ? 'होम डिलीवरी के लिए कृपया पते में 6 अंकों का सही पिनकोड भरें।' : 'Please enter a valid 6-digit pincode in Address for Home Delivery.'
+                            );
                             return;
                           }
                           if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
-                            Alert.alert('Unserviceable Pincode', delhiveryQuote.error || 'Delhivery does not service this pincode.');
+                            Alert.alert(
+                              isHindi ? 'पिनकोड उपलब्ध नहीं' : 'Unserviceable Pincode',
+                              delhiveryQuote.error || (isHindi ? 'इस पिनकोड पर Delhivery सेवा उपलब्ध नहीं है।' : 'Delhivery does not service this pincode.')
+                            );
                             return;
                           }
                         }
@@ -1288,7 +1304,7 @@ export default function OrderMedicineScreen() {
                         },
                         {
                           value: 'Home Delivery',
-                          label: isHindi ? 'डोर-टू-डोर (Delhivery)' : 'Door-to-Door (Delhivery)'
+                          label: isHindi ? 'होम डिलीवरी' : 'Home Delivery'
                         }
                       ].map(opt => {
                         const active = shipping.deliveryMode === opt.value;
@@ -1318,12 +1334,14 @@ export default function OrderMedicineScreen() {
                       <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: delhiveryQuote.error ? '#fef2f2' : '#f0fdf4', borderWidth: 1, borderColor: delhiveryQuote.error ? '#fecaca' : '#bbf7d0' }}>
                         <Text style={{ fontSize: 12, fontWeight: '600', color: delhiveryQuote.error ? '#b91c1c' : '#166534' }}>
                           {delhiveryQuote.loading
-                            ? 'Checking Delhivery serviceability & shipping charge...'
+                            ? (isHindi ? 'Delhivery सेवा और डिलीवरी शुल्क की जाँच हो रही है...' : 'Checking Delhivery serviceability & shipping charge...')
                             : delhiveryQuote.error
                               ? `⚠️ ${delhiveryQuote.error}`
                               : delhiveryQuote.serviceable
-                                ? `📦 Delhivery available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
-                                : '📦 Enter 6-digit pincode in Address step to check Delhivery charge.'}
+                                ? (isHindi
+                                    ? `📦 ${delhiveryQuote.checkedPin} पर Delhivery उपलब्ध है${delhiveryQuote.estimatedCharge !== null ? ` • डिलीवरी शुल्क: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
+                                    : `📦 Delhivery available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`)
+                                : (isHindi ? '📦 Delhivery शुल्क देखने के लिए पते में 6 अंकों का पिनकोड भरें।' : '📦 Enter 6-digit pincode in Address step to check Delhivery charge.')}
                         </Text>
                       </View>
                     )}

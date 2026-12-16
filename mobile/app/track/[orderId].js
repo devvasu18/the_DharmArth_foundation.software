@@ -189,7 +189,7 @@ export default function SharedTrackerScreen() {
   const busImage = resolveImageUrl(order.dispatchDetails?.busId?.image || order.dispatchDetails?.busImage);
   const bal = Number(order.advancePaymentDetails?.balanceDue) || 0;
   const isAdv = Boolean(order.advancePaymentDetails?.isAdvanceOrder);
-  const canPayPending = isAdv && bal > 0 && Boolean(order.advancePaymentDetails?.restockedNotifiedAt);
+  const canPayPending = bal > 0 && (!isAdv || Boolean(order.advancePaymentDetails?.restockedNotifiedAt));
   const codOk = isPartnerCodEligible(order.shippingAddress, pharmacyConfig);
 
   return (
@@ -280,30 +280,30 @@ export default function SharedTrackerScreen() {
           </View>
         )}
 
-        {/* Delhivery Door-to-Door Tracking */}
+        {/* Delhivery Home Delivery Tracking */}
         {order.deliveryMode === 'Home Delivery' && (
           <View style={[styles.card, { borderColor: '#bae6fd', borderWidth: 1, backgroundColor: '#f0f9ff' }]}>
             <Text style={[styles.sectionTitle, { color: '#0369a1' }]}>
-              {isHindi ? 'Delhivery डोर-टू-डोर ट्रैकिंग' : 'Delhivery Courier Tracking'}
+              {isHindi ? 'Delhivery होम डिलीवरी ट्रैकिंग' : 'Delhivery Courier Tracking'}
             </Text>
             <View style={styles.gridRow}>
               <View style={styles.gridCell}>
-                <Text style={styles.cellLabel}>COURIER</Text>
-                <Text style={styles.cellVal}>Delhivery</Text>
+                <Text style={styles.cellLabel}>{isHindi ? 'कूरियर' : 'COURIER'}</Text>
+                <Text style={styles.cellVal}>{isHindi ? 'Delhivery होम डिलीवरी' : 'Delhivery'}</Text>
               </View>
               <View style={styles.gridCell}>
-                <Text style={styles.cellLabel}>WAYBILL (AWB)</Text>
-                <Text style={styles.cellVal}>{order.delhiveryDetails?.waybill || 'Pending Manifest'}</Text>
+                <Text style={styles.cellLabel}>{isHindi ? 'वेबिल (AWB)' : 'WAYBILL (AWB)'}</Text>
+                <Text style={styles.cellVal}>{order.delhiveryDetails?.waybill || (isHindi ? 'बुकिंग प्रतीक्षारत' : 'Pending Manifest')}</Text>
               </View>
             </View>
             <View style={[styles.gridRow, { marginTop: 10 }]}>
               <View style={styles.gridCell}>
-                <Text style={styles.cellLabel}>COURIER STATUS</Text>
+                <Text style={styles.cellLabel}>{isHindi ? 'कूरियर स्थिति' : 'COURIER STATUS'}</Text>
                 <Text style={[styles.cellVal, { color: '#0369a1' }]}>{order.delhiveryDetails?.courierStatus || order.status}</Text>
               </View>
               <View style={styles.gridCell}>
-                <Text style={styles.cellLabel}>LOCATION</Text>
-                <Text style={styles.cellVal}>{order.delhiveryDetails?.courierStatusLocation || order.shippingAddress?.city || 'In Transit'}</Text>
+                <Text style={styles.cellLabel}>{isHindi ? 'वर्तमान स्थान' : 'LOCATION'}</Text>
+                <Text style={styles.cellVal}>{order.delhiveryDetails?.courierStatusLocation || order.shippingAddress?.city || (isHindi ? 'रास्ते में' : 'In Transit')}</Text>
               </View>
             </View>
             {order.delhiveryDetails?.waybill && (

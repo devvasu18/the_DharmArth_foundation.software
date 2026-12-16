@@ -157,8 +157,21 @@ const orderSchema = new mongoose.Schema({
     statusHistory: [{
         status: String,
         updatedAt: { type: Date, default: Date.now },
-        note: String
+        note: String,
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        updatedByName: String
     }],
+    packingDetails: {
+        startedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        startedByName: String,
+        startedAt: Date,
+        packedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        packedByName: String,
+        packedAt: Date,
+        dispatchedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        dispatchedByName: String,
+        dispatchedAt: Date
+    },
     dispatchDetails: {
         busId: { type: mongoose.Schema.Types.ObjectId, ref: 'Bus' },
         busNumber: String,

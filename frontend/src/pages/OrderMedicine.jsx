@@ -1210,11 +1210,11 @@ const OrderMedicine = () => {
         if (activeCheckoutDeliveryMode === 'Home Delivery') {
             const cleanPin = userPincode.replace(/\D/g, '');
             if (cleanPin.length !== 6) {
-                setCheckoutError('Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+                setCheckoutError(isHindi ? 'होम डिलीवरी के लिए कृपया 6 अंकों का सही पिनकोड दर्ज करें।' : 'Please enter a valid 6-digit pincode for Home Delivery.');
                 return;
             }
             if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
-                setCheckoutError(delhiveryQuote.error || 'Selected pincode is not serviceable by Delhivery.');
+                setCheckoutError(delhiveryQuote.error || (isHindi ? 'चयनित पिनकोड पर Delhivery सेवा उपलब्ध नहीं है।' : 'Selected pincode is not serviceable by Delhivery.'));
                 return;
             }
         }
@@ -1328,11 +1328,11 @@ const OrderMedicine = () => {
         if (activeCheckoutDeliveryMode === 'Home Delivery') {
             const cleanPin = userPincode.replace(/\D/g, '');
             if (cleanPin.length !== 6) {
-                setCheckoutError('Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+                setCheckoutError(isHindi ? 'होम डिलीवरी के लिए कृपया 6 अंकों का सही पिनकोड दर्ज करें।' : 'Please enter a valid 6-digit pincode for Home Delivery.');
                 return;
             }
             if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
-                setCheckoutError(delhiveryQuote.error || 'Selected pincode is not serviceable by Delhivery.');
+                setCheckoutError(delhiveryQuote.error || (isHindi ? 'चयनित पिनकोड पर Delhivery सेवा उपलब्ध नहीं है।' : 'Selected pincode is not serviceable by Delhivery.'));
                 return;
             }
         }
@@ -1374,11 +1374,11 @@ const OrderMedicine = () => {
                             if (activeCheckoutDeliveryMode === 'Home Delivery') {
             const cleanPin = userPincode.replace(/\D/g, '');
             if (cleanPin.length !== 6) {
-                setCheckoutError('Please enter a valid 6-digit pincode for Door-to-Door (Delhivery) delivery.');
+                setCheckoutError(isHindi ? 'होम डिलीवरी के लिए कृपया 6 अंकों का सही पिनकोड दर्ज करें।' : 'Please enter a valid 6-digit pincode for Home Delivery.');
                 return;
             }
             if (delhiveryQuote.serviceable === false || delhiveryQuote.error) {
-                setCheckoutError(delhiveryQuote.error || 'Selected pincode is not serviceable by Delhivery.');
+                setCheckoutError(delhiveryQuote.error || (isHindi ? 'चयनित पिनकोड पर Delhivery सेवा उपलब्ध नहीं है।' : 'Selected pincode is not serviceable by Delhivery.'));
                 return;
             }
         }
@@ -2486,8 +2486,8 @@ const OrderMedicine = () => {
                                                     },
                                                     {
                                                         value: 'Home Delivery',
-                                                        labelEn: 'Door-to-Door (Delhivery)',
-                                                        labelHi: 'डोर-टू-डोर (Delhivery)'
+                                                        labelEn: 'Home Delivery',
+                                                        labelHi: 'होम डिलीवरी'
                                                     }
                                                 ].map(opt => (
                                                     <button
@@ -2520,12 +2520,16 @@ const OrderMedicine = () => {
                                             {deliveryMode === 'Home Delivery' && (
                                                 <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: delhiveryQuote.error ? '#fef2f2' : '#f0fdf4', border: delhiveryQuote.error ? '1px solid #fecaca' : '1px solid #bbf7d0', fontSize: '12px', fontWeight: '600', color: delhiveryQuote.error ? '#b91c1c' : '#166534' }}>
                                                     {delhiveryQuote.loading
-                                                        ? 'Checking Delhivery serviceability & shipping charge...'
+                                                        ? (isHindi ? 'Delhivery सेवा और डिलीवरी शुल्क की जाँच हो रही है...' : 'Checking Delhivery serviceability & shipping charge...')
                                                         : delhiveryQuote.error
                                                             ? `⚠️ ${delhiveryQuote.error}`
                                                             : delhiveryQuote.serviceable
-                                                                ? `📦 Delhivery Door-to-Door available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
-                                                                : '📦 Enter your 6-digit pincode in Shipping Address to check Delhivery serviceability & exact delivery charge.'
+                                                                ? (isHindi
+                                                                    ? `📦 ${delhiveryQuote.checkedPin} पर होम डिलीवरी (Delhivery) उपलब्ध है${delhiveryQuote.estimatedCharge !== null ? ` • डिलीवरी शुल्क: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`
+                                                                    : `📦 Home Delivery (Delhivery) available for ${delhiveryQuote.checkedPin}${delhiveryQuote.estimatedCharge !== null ? ` • Delivery Charge: ₹${delhiveryQuote.estimatedCharge.toFixed(2)}` : ''}`)
+                                                                : (isHindi
+                                                                    ? '📦 होम डिलीवरी शुल्क देखने के लिए पते में 6 अंकों का पिनकोड दर्ज करें।'
+                                                                    : '📦 Enter your 6-digit pincode in Shipping Address to check Home Delivery charge.')
                                                     }
                                                 </div>
                                             )}
@@ -3168,7 +3172,9 @@ const OrderMedicine = () => {
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                 <div className="icon-circle" style={{ width: '32px', height: '32px', background: 'white', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#3b82f6' }}><Truck size={18} /></div>
                                                 <h3 style={{ fontSize: '13px', fontWeight: '700', textTransform: 'uppercase', margin: 0 }}>
-                                                    {selectedTrackOrder.deliveryMode === 'Home Delivery' ? 'Delhivery Courier Tracking' : t('pharmacy.dispatchLogistics')}
+                                                    {selectedTrackOrder.deliveryMode === 'Home Delivery'
+                                                        ? (isHindi ? 'Delhivery होम डिलीवरी ट्रैकिंग' : 'Delhivery Courier Tracking')
+                                                        : t('pharmacy.dispatchLogistics')}
                                                 </h3>
                                             </div>
                                             {selectedTrackOrder.deliveryMode === 'Home Delivery' && selectedTrackOrder.delhiveryDetails?.waybill && (
@@ -3180,15 +3186,15 @@ const OrderMedicine = () => {
                                                             if (res.data?.order) {
                                                                 setSelectedTrackOrder(res.data.order);
                                                                 setMyOrders(prev => prev.map(o => o._id === res.data.order._id ? res.data.order : o));
-                                                                toast.success('Tracking updated');
+                                                                toast.success(isHindi ? 'ट्रैकिंग अपडेट हो गई' : 'Tracking updated');
                                                             }
                                                         } catch (err) {
-                                                            toast.error(err.response?.data?.message || 'Unable to refresh tracking');
+                                                            toast.error(err.response?.data?.message || (isHindi ? 'ट्रैकिंग अपडेट नहीं हो सकी' : 'Unable to refresh tracking'));
                                                         }
                                                     }}
                                                     style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
                                                 >
-                                                    Refresh Live Status
+                                                    {isHindi ? 'लाइव स्थिति देखें' : 'Refresh Live Status'}
                                                 </button>
                                             )}
                                         </div>
@@ -3197,23 +3203,23 @@ const OrderMedicine = () => {
                                                 <div className="pill-info" style={{ background: '#f8fafc', padding: '15px', borderRadius: '12px' }}>
                                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                                                         <div className="data-row">
-                                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Courier Partner</span>
-                                                            <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>Delhivery Door-to-Door</span>
+                                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'कूरियर पार्टनर' : 'Courier Partner'}</span>
+                                                            <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{isHindi ? 'Delhivery होम डिलीवरी' : 'Delhivery Home Delivery'}</span>
                                                         </div>
                                                         <div className="data-row">
-                                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Waybill (AWB)</span>
-                                                            <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{selectedTrackOrder.delhiveryDetails?.waybill || 'Pending Manifest'}</span>
+                                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'वेबिल (AWB)' : 'Waybill (AWB)'}</span>
+                                                            <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{selectedTrackOrder.delhiveryDetails?.waybill || (isHindi ? 'बुकिंग प्रतीक्षारत' : 'Pending Manifest')}</span>
                                                         </div>
                                                     </div>
                                                 </div>
                                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                                                     <div className="data-row">
-                                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Courier Status</span>
+                                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'कूरियर स्थिति' : 'Courier Status'}</span>
                                                         <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '700', color: '#0369a1' }}>{selectedTrackOrder.delhiveryDetails?.courierStatus || selectedTrackOrder.status}</span>
                                                     </div>
                                                     <div className="data-row">
-                                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Current Location</span>
-                                                        <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: '#1e293b' }}>{selectedTrackOrder.delhiveryDetails?.courierStatusLocation || selectedTrackOrder.shippingAddress?.city || 'In Transit'}</span>
+                                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'वर्तमान स्थान' : 'Current Location'}</span>
+                                                        <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: '#1e293b' }}>{selectedTrackOrder.delhiveryDetails?.courierStatusLocation || selectedTrackOrder.shippingAddress?.city || (isHindi ? 'रास्ते में' : 'In Transit')}</span>
                                                     </div>
                                                 </div>
                                                 {selectedTrackOrder.delhiveryDetails?.waybill && (
@@ -3223,7 +3229,7 @@ const OrderMedicine = () => {
                                                         rel="noopener noreferrer"
                                                         style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', background: '#0f172a', color: '#fff', padding: '10px 14px', borderRadius: '10px', textDecoration: 'none', fontWeight: '700', fontSize: '13px' }}
                                                     >
-                                                        Track on Delhivery Website
+                                                        {isHindi ? 'Delhivery वेबसाइट पर ट्रैक करें' : 'Track on Delhivery Website'}
                                                     </a>
                                                 )}
                                             </div>

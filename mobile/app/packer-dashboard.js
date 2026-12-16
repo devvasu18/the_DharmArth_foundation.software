@@ -15,10 +15,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import api from '../src/services/api';
 import { useAuth } from '../src/context/AuthContext';
-import { isPackerRole } from '../src/utils/roleHelper';
+import { isPackerRole, getExclusiveStaffPortalRoute } from '../src/utils/roleHelper';
 
 export default function PackerDashboardScreen() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
+  const isExclusiveStaff = Boolean(getExclusiveStaffPortalRoute(user));
   const router = useRouter();
   const authorized = isPackerRole(user);
 
@@ -28,6 +29,7 @@ export default function PackerDashboardScreen() {
   const [verifiedMap, setVerifiedMap] = useState({});
   const [sealMap, setSealMap] = useState({});
   const [submittingId, setSubmittingId] = useState(null);
+  const [activeTab, setActiveTab] = useState('to_pack'); // 'to_pack' | 'ready' | 'dispatched'
 
   const fetchQueue = useCallback(async () => {
     if (!authorized) {
@@ -88,6 +90,45 @@ export default function PackerDashboardScreen() {
     }));
   };
 
+  const handleStartPacking = async (order) => {
+    setSubmittingId(order._id);
+    try {
+      await api.post(`/orders/${order._id}/start-packing`);
+      Alert.alert('Updated', `Order #${String(order._id).slice(-6).toUpperCase()} moved to Ready for Packing.`);
+      fetchQueue();
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to start packing');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleBookDelhivery = async (order) => {
+    setSubmittingId(order._id);
+    try {
+      const res = await api.post(`/delivery/orders/${order._id}/delhivery/create`);
+      Alert.alert('Delhivery Booked', `AWB Generated: ${res.data?.waybill}`);
+      fetchQueue();
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to book Delhivery shipment');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleSyncDelhivery = async (order) => {
+    setSubmittingId(order._id);
+    try {
+      const res = await api.get(`/delivery/orders/${order._id}/delhivery/track`);
+      Alert.alert('Tracking Synced', `Status: ${res.data?.tracking?.courierStatus || res.data?.order?.status}`);
+      fetchQueue();
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to sync Delhivery tracking');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
   const handleMarkPacked = async (order) => {
     const checks = verifiedMap[order._id] || {};
     const allChecked = (order.items || []).every((_, idx) => Boolean(checks[idx]));
@@ -117,16 +158,45 @@ export default function PackerDashboardScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
-        </TouchableOpacity>
-        <View style={{ flex: 1, marginLeft: 10 }}>
+        {!isExclusiveStaff && (
+          <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+            <Ionicons name="arrow-back" size={24} color="#0f172a" />
+          </TouchableOpacity>
+        )}
+        <View style={{ flex: 1, marginLeft: isExclusiveStaff ? 0 : 10 }}>
           <Text style={styles.headerTitle}>Medicine Packing Station</Text>
           <Text style={styles.headerSub}>Pending: {orders.length}</Text>
         </View>
         <TouchableOpacity onPress={() => { setRefreshing(true); fetchQueue(); }} style={styles.iconBtn}>
           <Ionicons name="refresh" size={22} color="#0284c7" />
         </TouchableOpacity>
+        {isExclusiveStaff && (
+          <TouchableOpacity onPress={() => logout()} style={[styles.iconBtn, { marginLeft: 4 }]}>
+            <Ionicons name="log-out-outline" size={22} color="#dc2626" />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <View style={{ flexDirection: 'row', backgroundColor: '#fff', padding: 10, gap: 8, borderBottomWidth: 1, borderBottomColor: '#e2e8f0' }}>
+        {[
+          { key: 'to_pack', label: `To Pack (${orders.filter(o => o.status === 'Processing' || o.status === 'Ready for Packing').length})` },
+          { key: 'ready', label: `Dispatch (${orders.filter(o => o.status === 'Ready for Dispatch').length})` },
+          { key: 'dispatched', label: `Sent (${orders.filter(o => o.status === 'In Transit' || o.status === 'Delivered').length})` }
+        ].map((t) => (
+          <TouchableOpacity
+            key={t.key}
+            onPress={() => setActiveTab(t.key)}
+            style={{
+              flex: 1,
+              paddingVertical: 8,
+              borderRadius: 8,
+              alignItems: 'center',
+              backgroundColor: activeTab === t.key ? '#0284c7' : '#f1f5f9'
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: activeTab === t.key ? '#fff' : '#475569' }}>{t.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {loading ? (
@@ -138,13 +208,21 @@ export default function PackerDashboardScreen() {
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchQueue(); }} colors={['#0284c7']} />}
         >
-          {orders.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Ionicons name="cube-outline" size={44} color="#94a3b8" />
-              <Text style={styles.emptyText}>No orders waiting for packing.</Text>
-            </View>
-          ) : (
-            orders.map((order) => {
+          {(() => {
+            const visibleOrders = orders.filter((o) => {
+              if (activeTab === 'to_pack') return o.status === 'Processing' || o.status === 'Ready for Packing';
+              if (activeTab === 'ready') return o.status === 'Ready for Dispatch';
+              return o.status === 'In Transit' || o.status === 'Delivered';
+            });
+            if (visibleOrders.length === 0) {
+              return (
+                <View style={styles.emptyCard}>
+                  <Ionicons name="cube-outline" size={44} color="#94a3b8" />
+                  <Text style={styles.emptyText}>No orders in this tab.</Text>
+                </View>
+              );
+            }
+            return visibleOrders.map((order) => {
               const checks = verifiedMap[order._id] || {};
               const sealed = Boolean(sealMap[order._id]);
 
@@ -159,8 +237,14 @@ export default function PackerDashboardScreen() {
 
                   <Text style={styles.patientName}>{order.recipientDetails?.patientName || order.user?.name || 'Patient'}</Text>
                   <Text style={styles.addrText}>
-                    {order.shippingAddress?.villageName || order.shippingAddress?.city || ''} • {order.courseDays || 15} Days
+                    {order.shippingAddress?.villageName || order.shippingAddress?.city || ''} {order.shippingAddress?.zip || ''} • {order.deliveryMode === 'Home Delivery' ? 'Home Delivery (Delhivery)' : (order.busPickupType || 'Bus / Partner')}
                   </Text>
+                  {(order.packingDetails?.packedByName || order.packingDetails?.dispatchedByName) && (
+                    <Text style={{ fontSize: 11, color: '#475569', fontWeight: '600', marginTop: 4 }}>
+                      {order.packingDetails?.packedByName ? `Packed by: ${order.packingDetails.packedByName}` : ''}
+                      {order.packingDetails?.dispatchedByName ? ` • Dispatched by: ${order.packingDetails.dispatchedByName}` : ''}
+                    </Text>
+                  )}
 
                   <View style={styles.itemsBox}>
                     {(order.items || []).map((item, idx) => {
@@ -177,24 +261,71 @@ export default function PackerDashboardScreen() {
                     })}
                   </View>
 
-                  <View style={styles.sealRow}>
-                    <Text style={styles.sealLabel}>Tamper-evident seal affixed?</Text>
-                    <Switch value={sealed} onValueChange={(v) => setSealMap((prev) => ({ ...prev, [order._id]: v }))} />
-                  </View>
+                  {order.hasPendingBalance && (
+                    <View style={{ backgroundColor: '#fef2f2', padding: 10, borderRadius: 8, marginTop: 8, borderWidth: 1, borderColor: '#fecaca' }}>
+                      <Text style={{ color: '#b91c1c', fontSize: 12, fontWeight: '700' }}>
+                        Full Payment Pending (Balance Due: ₹{Number(order.balanceDue || 0).toFixed(2)}) — Dispatch blocked
+                      </Text>
+                    </View>
+                  )}
 
-                  <TouchableOpacity
-                    style={styles.primaryBtn}
-                    onPress={() => handleMarkPacked(order)}
-                    disabled={submittingId === order._id}
-                  >
-                    <Text style={styles.primaryBtnText}>
-                      {submittingId === order._id ? 'Saving...' : 'Pack & Mark Ready for Dispatch'}
-                    </Text>
-                  </TouchableOpacity>
+                  {order.status === 'Processing' && (
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { backgroundColor: '#2563eb' }]}
+                      onPress={() => handleStartPacking(order)}
+                      disabled={submittingId === order._id}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {submittingId === order._id ? 'Updating...' : 'Start Packing'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {order.status === 'Ready for Packing' && !order.hasPendingBalance && (
+                    <>
+                      <View style={styles.sealRow}>
+                        <Text style={styles.sealLabel}>Tamper-evident seal affixed?</Text>
+                        <Switch value={sealed} onValueChange={(v) => setSealMap((prev) => ({ ...prev, [order._id]: v }))} />
+                      </View>
+                      <TouchableOpacity
+                        style={styles.primaryBtn}
+                        onPress={() => handleMarkPacked(order)}
+                        disabled={submittingId === order._id}
+                      >
+                        <Text style={styles.primaryBtnText}>
+                          {submittingId === order._id ? 'Saving...' : 'Mark Ready for Dispatch'}
+                        </Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+
+                  {order.status === 'Ready for Dispatch' && order.deliveryMode === 'Home Delivery' && !order.delhiveryDetails?.waybill && !order.hasPendingBalance && (
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { backgroundColor: '#0284c7' }]}
+                      onPress={() => handleBookDelhivery(order)}
+                      disabled={submittingId === order._id}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {submittingId === order._id ? 'Booking...' : 'Book Delhivery (Generate AWB)'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {order.delhiveryDetails?.waybill && (
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { backgroundColor: '#0d9488' }]}
+                      onPress={() => handleSyncDelhivery(order)}
+                      disabled={submittingId === order._id}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        Sync Tracking (AWB: {order.delhiveryDetails.waybill})
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               );
-            })
-          )}
+            });
+          })()}
         </ScrollView>
       )}
     </SafeAreaView>

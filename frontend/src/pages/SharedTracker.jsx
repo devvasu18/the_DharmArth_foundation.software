@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import api, { API_BASE_URL } from '../services/api';
 import {
     Truck,
@@ -28,6 +29,8 @@ const getStatusIndex = (status) => {
 };
 
 const SharedTracker = () => {
+    const { i18n } = useTranslation();
+    const isHindi = i18n.language === 'hi' || i18n.language?.startsWith('hi');
     const { orderId } = useParams();
     const [order, setOrder] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -306,22 +309,22 @@ const SharedTracker = () => {
                                         <div className="pill-info" style={{ background: '#f0f9ff', padding: '15px', borderRadius: '12px', border: '1px solid #bae6fd' }}>
                                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '12px' }}>
                                                 <div className="data-row">
-                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Courier Partner</span>
-                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0c4a6e' }}>Delhivery Door-to-Door</span>
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'कूरियर पार्टनर' : 'Courier Partner'}</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0c4a6e' }}>{isHindi ? ' होम डिलीवरी' : 'Home Delivery'}</span>
                                                 </div>
                                                 <div className="data-row">
-                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Waybill (AWB)</span>
-                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0c4a6e' }}>{order.delhiveryDetails?.waybill || 'Pending Manifest'}</span>
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'वेबिल (AWB)' : 'Waybill (AWB)'}</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0c4a6e' }}>{order.delhiveryDetails?.waybill || (isHindi ? 'बुकिंग प्रतीक्षारत' : 'Pending Manifest')}</span>
                                                 </div>
                                             </div>
                                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '12px' }}>
                                                 <div className="data-row">
-                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Courier Status</span>
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'कूरियर स्थिति' : 'Courier Status'}</span>
                                                     <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#0369a1' }}>{order.delhiveryDetails?.courierStatus || order.status}</span>
                                                 </div>
                                                 <div className="data-row">
-                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>Location</span>
-                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: '#0c4a6e' }}>{order.delhiveryDetails?.courierStatusLocation || order.shippingAddress?.city || 'In Transit'}</span>
+                                                    <span className="data-label" style={{ fontSize: '11px', color: '#0369a1', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'वर्तमान स्थान' : 'Location'}</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '600', color: '#0c4a6e' }}>{order.delhiveryDetails?.courierStatusLocation || order.shippingAddress?.city || (isHindi ? 'रास्ते में' : 'In Transit')}</span>
                                                 </div>
                                             </div>
                                             {order.delhiveryDetails?.waybill && (
@@ -331,7 +334,7 @@ const SharedTracker = () => {
                                                     rel="noopener noreferrer"
                                                     style={{ display: 'inline-block', background: '#0f172a', color: '#fff', padding: '8px 14px', borderRadius: '8px', textDecoration: 'none', fontWeight: '700', fontSize: '12px' }}
                                                 >
-                                                    Track on Delhivery Website
+                                                    {isHindi ? 'Delhivery वेबसाइट पर ट्रैक करें' : 'Track on Delhivery Website'}
                                                 </a>
                                             )}
                                         </div>

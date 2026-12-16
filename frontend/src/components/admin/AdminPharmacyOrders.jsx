@@ -284,56 +284,67 @@ const AdminPharmacyOrders = () => {
                                                         Half Payment Pending (₹{Number(order.advancePaymentDetails.balanceDue).toFixed(2)})
                                                     </span>
                                                 )}
+                                                {order.packingDetails?.packedByName && (
+                                                    <span style={{ fontSize: '11px', color: '#475569', fontWeight: 600 }}>
+                                                        Packed by: {order.packingDetails.packedByName}
+                                                    </span>
+                                                )}
+                                                {order.packingDetails?.dispatchedByName && (
+                                                    <span style={{ fontSize: '11px', color: '#0369a1', fontWeight: 600 }}>
+                                                        Dispatched by: {order.packingDetails.dispatchedByName}
+                                                    </span>
+                                                )}
                                             </div>
                                         </td>
                                         <td>
-                                            <div className="actions-cell">
+                                            <div className="actions-cell" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                                                 {order.status === 'Payment Pending' && (
-                                                    <span className="ready-tag" style={{ background: '#fef3c7', color: '#b45309', fontSize: '11px' }}>Awaiting Payment</span>
+                                                    <span className="ready-tag" style={{ background: '#fef3c7', color: '#b45309', fontSize: '11px', padding: '4px 8px' }}>Awaiting Payment</span>
                                                 )}
                                                 {order.status === 'Processing' && (
                                                     <button 
                                                         className="btn-verify" 
-                                                        title="Mark Ready for Packing"
-                                                        style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #dbeafe' }}
+                                                        title="Start Packing"
+                                                        style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '5px 10px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 700, width: 'auto' }}
                                                         onClick={() => handleUpdateStatus(order._id, 'Ready for Packing', 'Marked as Ready for Packing')}
                                                     >
-                                                        <Package size={16} />
+                                                        <Package size={14} /> Start Packing
                                                     </button>
                                                 )}
                                                 {order.status === 'Ready for Packing' && !(Number(order.advancePaymentDetails?.balanceDue || 0) > 0 && order.paymentDetails?.method !== 'PARTNER_COD') && (
                                                     <button 
                                                         className="btn-verify" 
                                                         title="Mark Ready for Dispatch"
-                                                        style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #d1fae5' }}
+                                                        style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '5px 10px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 700, width: 'auto' }}
                                                         onClick={() => handleUpdateStatus(order._id, 'Ready for Dispatch', 'Marked as Ready for Dispatch')}
                                                     >
-                                                        <Truck size={16} />
+                                                        <Truck size={14} /> Ready for Dispatch
                                                     </button>
                                                 )}
                                                 {order.status === 'Ready for Packing' && Number(order.advancePaymentDetails?.balanceDue || 0) > 0 && order.paymentDetails?.method !== 'PARTNER_COD' && (
-                                                    <span className="ready-tag" style={{ background: '#fef2f2', color: '#b91c1c', fontSize: '11px' }}>Balance Due</span>
+                                                    <span className="ready-tag" style={{ background: '#fef2f2', color: '#b91c1c', fontSize: '11px', padding: '4px 8px' }}>Balance Due</span>
                                                 )}
                                                 {order.status === 'Ready for Dispatch' && (
-                                                    <span className="ready-tag" style={{ background: '#eff6ff', color: '#1d4ed8' }}>Awaiting Dispatch</span>
+                                                    <span className="ready-tag" style={{ background: '#eff6ff', color: '#1d4ed8', fontSize: '11px', padding: '4px 8px' }}>Awaiting Dispatch</span>
                                                 )}
                                                 <button 
                                                     className="btn-view" 
                                                     title="Copy Tracking Link"
-                                                    style={{ color: '#3b82f6', background: '#eff6ff', border: '1px solid #dbeafe' }}
+                                                    style={{ color: '#3b82f6', background: '#f8fafc', border: '1px solid #cbd5e1', padding: '5px 9px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 600, width: 'auto' }}
                                                     onClick={() => handleCopyTrackLink(order._id)}
                                                 >
-                                                    <Share2 size={16} />
+                                                    <Share2 size={14} /> Link
                                                 </button>
                                                 <button 
                                                     className="btn-view" 
-                                                    title="View Details"
+                                                    title="Manage Order"
+                                                    style={{ color: '#0f172a', background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '5px 10px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 700, width: 'auto' }}
                                                     onClick={() => {
                                                         setSelectedOrder(order);
                                                         setIsModalOpen(true);
                                                     }}
                                                 >
-                                                    <Eye size={16} />
+                                                    <Eye size={14} /> Manage
                                                 </button>
                                             </div>
                                         </td>
@@ -430,6 +441,26 @@ const AdminPharmacyOrders = () => {
                                             </div>
                                         </div>
                                     </section>
+
+                                    {(selectedOrder.packingDetails?.startedByName || selectedOrder.packingDetails?.packedByName || selectedOrder.packingDetails?.dispatchedByName) && (
+                                        <section className="customer-info-pane" style={{borderColor: '#cbd5e1', background: '#f8fafc', marginBottom: '12px'}}>
+                                            <div className="pane-header" style={{background: '#f1f5f9', borderBottomColor: '#e2e8f0'}}>
+                                                <div className="icon-circle" style={{background: '#334155', color: 'white'}}><Package size={18}/></div>
+                                                <h3>Staff Action Audit</h3>
+                                            </div>
+                                            <div className="pane-content" style={{fontSize: '12px', display: 'flex', flexDirection: 'column', gap: '6px'}}>
+                                                {selectedOrder.packingDetails?.startedByName && (
+                                                    <div><strong>Packing Started By:</strong> {selectedOrder.packingDetails.startedByName} {selectedOrder.packingDetails.startedAt ? `(${new Date(selectedOrder.packingDetails.startedAt).toLocaleString()})` : ''}</div>
+                                                )}
+                                                {selectedOrder.packingDetails?.packedByName && (
+                                                    <div><strong>Packed &amp; Sealed By:</strong> {selectedOrder.packingDetails.packedByName} {selectedOrder.packingDetails.packedAt ? `(${new Date(selectedOrder.packingDetails.packedAt).toLocaleString()})` : ''}</div>
+                                                )}
+                                                {selectedOrder.packingDetails?.dispatchedByName && (
+                                                    <div><strong>Dispatched (Delhivery) By:</strong> {selectedOrder.packingDetails.dispatchedByName} {selectedOrder.packingDetails.dispatchedAt ? `(${new Date(selectedOrder.packingDetails.dispatchedAt).toLocaleString()})` : ''}</div>
+                                                )}
+                                            </div>
+                                        </section>
+                                    )}
 
                                     {!selectedOrder.delhiveryDetails?.waybill && !['In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered', 'Cancelled'].includes(selectedOrder.status) && (
                                         <section className="customer-info-pane" style={{borderColor: '#cbd5e1', background: '#f8fafc', marginBottom: '12px'}}>

@@ -26,7 +26,8 @@ const PORTAL_ROLES = [
         label: 'Medicine Packing Station',
         permissions: [
             { module: 'Packing Station', actions: ['view', 'edit'] },
-            { module: 'Order Management', actions: ['view'] }
+            { module: 'Order Management', actions: ['view', 'edit'] },
+            { module: 'Delivery Management', actions: ['view', 'edit'] }
         ]
     },
     {

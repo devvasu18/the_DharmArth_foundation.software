@@ -19,10 +19,11 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import api from '../src/services/api';
 import { useAuth } from '../src/context/AuthContext';
-import { isDeliveryRole } from '../src/utils/roleHelper';
+import { isDeliveryRole, getExclusiveStaffPortalRoute } from '../src/utils/roleHelper';
 
 export default function DeliveryBoyScreen() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
+  const isExclusiveStaff = Boolean(getExclusiveStaffPortalRoute(user));
   const router = useRouter();
   const authorized = isDeliveryRole(user);
 
@@ -31,6 +32,7 @@ export default function DeliveryBoyScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState('Assigned');
   const [selectedAssignment, setSelectedAssignment] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [driverNumber, setDriverNumber] = useState('');
   const [handoverImage, setHandoverImage] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -95,12 +97,30 @@ export default function DeliveryBoyScreen() {
     }
   };
 
-  const handlePickHandoverPhoto = async () => {
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
+  };
+
+  const handleSelectSameBus = (busId) => {
+    const matching = filtered.filter((a) => (a.busId?._id || a.busId) === busId).map((a) => a._id);
+    setSelectedIds(matching);
+  };
+
+  const handlePickHandoverPhoto = async (useCamera = false) => {
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        quality: 0.7
-      });
+      if (useCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Permission Required', 'Camera permission is required to take a bus handover photo.');
+          return;
+        }
+      }
+      const res = useCamera
+        ? await ImagePicker.launchCameraAsync({ quality: 0.7 })
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            quality: 0.7
+          });
       if (res.canceled || !res.assets?.length) return;
       const asset = res.assets[0];
       const fd = new FormData();
@@ -117,15 +137,28 @@ export default function DeliveryBoyScreen() {
 
   const handleCompleteHandover = async () => {
     if (!selectedAssignment) return;
+    const isBulk = selectedAssignment._id === 'BULK';
     setSubmitting(true);
     try {
-      await api.patch(`/delivery/assignments/${selectedAssignment._id}/status`, {
-        status: 'Delivered',
-        driverNumber: driverNumber.trim(),
-        actualDepartureTime: new Date().toISOString(),
-        handoverImage
-      });
-      Alert.alert('Handover Complete', 'Parcel handed over to bus conductor & customer notified!');
+      if (isBulk) {
+        await api.patch('/delivery/assignments/bulk-status', {
+          assignmentIds: selectedIds,
+          status: 'Delivered',
+          driverNumber: driverNumber.trim(),
+          actualDepartureTime: new Date().toISOString(),
+          handoverImage
+        });
+        Alert.alert('Handover Complete', `${selectedIds.length} parcels handed over to bus!`);
+        setSelectedIds([]);
+      } else {
+        await api.patch(`/delivery/assignments/${selectedAssignment._id}/status`, {
+          status: 'Delivered',
+          driverNumber: driverNumber.trim(),
+          actualDepartureTime: new Date().toISOString(),
+          handoverImage
+        });
+        Alert.alert('Handover Complete', 'Parcel handed over to bus conductor & customer notified!');
+      }
       setSelectedAssignment(null);
       setHandoverImage('');
       fetchAssignments();
@@ -141,16 +174,23 @@ export default function DeliveryBoyScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
-        </TouchableOpacity>
-        <View style={{ flex: 1, marginLeft: 10 }}>
+        {!isExclusiveStaff && (
+          <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+            <Ionicons name="arrow-back" size={24} color="#0f172a" />
+          </TouchableOpacity>
+        )}
+        <View style={{ flex: 1, marginLeft: isExclusiveStaff ? 0 : 10 }}>
           <Text style={styles.headerTitle}>Delivery Runner Portal</Text>
           <Text style={styles.headerSub}>{user?.name || 'Delivery Staff'}</Text>
         </View>
         <TouchableOpacity onPress={() => { setRefreshing(true); fetchAssignments(); }} style={styles.iconBtn}>
           <Ionicons name="refresh" size={22} color="#2563eb" />
         </TouchableOpacity>
+        {isExclusiveStaff && (
+          <TouchableOpacity onPress={() => logout()} style={[styles.iconBtn, { marginLeft: 4 }]}>
+            <Ionicons name="log-out-outline" size={22} color="#dc2626" />
+          </TouchableOpacity>
+        )}
       </View>
 
       <View style={styles.tabsRow}>
@@ -160,13 +200,40 @@ export default function DeliveryBoyScreen() {
             <TouchableOpacity
               key={tab}
               style={[styles.tabBtn, filter === tab && styles.tabBtnActive]}
-              onPress={() => setFilter(tab)}
+              onPress={() => { setFilter(tab); setSelectedIds([]); }}
             >
               <Text style={[styles.tabText, filter === tab && styles.tabTextActive]}>{tab} ({count})</Text>
             </TouchableOpacity>
           );
         })}
       </View>
+
+      {filter !== 'Delivered' && filtered.length > 1 && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#eff6ff', borderBottomWidth: 1, borderBottomColor: '#bfdbfe' }}>
+          <TouchableOpacity
+            onPress={() => setSelectedIds(selectedIds.length === filtered.length ? [] : filtered.map((a) => a._id))}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#1d4ed8' }}>
+              {selectedIds.length === filtered.length ? 'Unselect All' : `Select All (${filtered.length})`}
+            </Text>
+          </TouchableOpacity>
+          {selectedIds.length > 0 && (
+            <TouchableOpacity
+              style={{ backgroundColor: '#2563eb', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
+              onPress={() => {
+                const first = assignments.find((a) => a._id === selectedIds[0]);
+                setSelectedAssignment({ _id: 'BULK', count: selectedIds.length, busId: first?.busId });
+                setDriverNumber(first?.busId?.mobileNumber || first?.driverNumber || '');
+                setHandoverImage('');
+              }}
+            >
+              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>
+                Handover Selected ({selectedIds.length}) to Bus
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {loading ? (
         <View style={styles.centerBox}>
@@ -190,7 +257,18 @@ export default function DeliveryBoyScreen() {
               return (
                 <View key={a._id} style={styles.card}>
                   <View style={styles.cardTop}>
-                    <Text style={styles.orderId}>Order #{String(order._id || a._id).slice(-6).toUpperCase()}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      {a.status !== 'Delivered' && (
+                        <TouchableOpacity onPress={() => toggleSelect(a._id)}>
+                          <Ionicons
+                            name={selectedIds.includes(a._id) ? 'checkbox' : 'square-outline'}
+                            size={22}
+                            color={selectedIds.includes(a._id) ? '#2563eb' : '#64748b'}
+                          />
+                        </TouchableOpacity>
+                      )}
+                      <Text style={styles.orderId}>Order #{String(order._id || a._id).slice(-6).toUpperCase()}</Text>
+                    </View>
                     <View style={styles.statusPill}>
                       <Text style={styles.statusText}>{a.status}</Text>
                     </View>
@@ -218,6 +296,11 @@ export default function DeliveryBoyScreen() {
                         <Text style={[styles.busMeta, { color: '#2563eb', fontWeight: '700' }]}>📞 Driver: {bus.driverName || ''} ({bus.mobileNumber})</Text>
                       </TouchableOpacity>
                     ) : null}
+                    {a.status !== 'Delivered' && (a.busId?._id || a.busId) && filtered.filter(x => (x.busId?._id || x.busId) === (a.busId?._id || a.busId)).length > 1 && (
+                      <TouchableOpacity onPress={() => handleSelectSameBus(a.busId?._id || a.busId)} style={{ marginTop: 6 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369a1' }}>+ Select all orders for this bus</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
 
                   {a.status === 'Assigned' && (
@@ -261,7 +344,11 @@ export default function DeliveryBoyScreen() {
       <Modal visible={Boolean(selectedAssignment)} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>Handover Parcel to Bus</Text>
+            <Text style={styles.modalTitle}>
+              {selectedAssignment?._id === 'BULK'
+                ? `Handover ${selectedIds.length} Orders to Bus`
+                : 'Handover Parcel to Bus'}
+            </Text>
             <Text style={styles.label}>Bus Driver / Conductor Mobile</Text>
             <TextInput
               style={styles.input}
@@ -270,10 +357,16 @@ export default function DeliveryBoyScreen() {
               onChangeText={setDriverNumber}
               placeholder="10-digit driver number"
             />
-            <TouchableOpacity style={styles.uploadBtn} onPress={handlePickHandoverPhoto} disabled={uploading}>
-              <Ionicons name="camera" size={18} color="#2563eb" />
-              <Text style={styles.uploadText}>{uploading ? 'Uploading...' : (handoverImage ? 'Photo Attached ✓' : 'Attach Bus Photo (Optional)')}</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TouchableOpacity style={[styles.uploadBtn, { flex: 1 }]} onPress={() => handlePickHandoverPhoto(true)} disabled={uploading}>
+                <Ionicons name="camera" size={18} color="#2563eb" />
+                <Text style={styles.uploadText}>{uploading ? 'Uploading...' : 'Take Photo'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.uploadBtn, { flex: 1 }]} onPress={() => handlePickHandoverPhoto(false)} disabled={uploading}>
+                <Ionicons name="images" size={18} color="#2563eb" />
+                <Text style={styles.uploadText}>{handoverImage ? 'Photo Ready ✓' : 'Gallery'}</Text>
+              </TouchableOpacity>
+            </View>
             {handoverImage ? <Image source={{ uri: handoverImage }} style={styles.previewImg} /> : null}
 
             <View style={styles.btnRow}>
