@@ -60,16 +60,17 @@ export default function OrderMedicineScreen() {
   });
 
   useEffect(() => {
-    const vil = (shipping.villageName || shipping.city || '').trim();
-    if (!vil) {
+    const vil = (shipping.villageName || '').trim();
+    const cty = (shipping.city || '').trim();
+    if (!vil && !cty) {
       setVillagePartnerInfo({ hasPartner: false, partner: null });
       return;
     }
-    api.get(`/partner-shop/lookup?village=${encodeURIComponent(vil)}`)
+    api.get(`/partner-shop/lookup?village=${encodeURIComponent(vil)}&city=${encodeURIComponent(cty)}`)
       .then((res) => {
         const data = res.data || { hasPartner: false, partner: null };
         setVillagePartnerInfo(data);
-        if (!data.hasPartner) setPickupPreference('Direct Bus');
+        setPickupPreference(data.hasPartner ? 'Partner Shop' : 'Direct Bus');
       })
       .catch(() => setVillagePartnerInfo({ hasPartner: false, partner: null }));
   }, [shipping.villageName, shipping.city]);

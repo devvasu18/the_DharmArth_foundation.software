@@ -13,10 +13,14 @@ const requirePartner = requirePortalRole(['partner', 'village partner', 'partner
 router.get('/lookup', async (req, res) => {
     try {
         const village = String(req.query.village || '').trim();
-        if (!village) {
+        const city = String(req.query.city || '').trim();
+        if (!village && !city) {
             return res.json({ hasPartner: false, partner: null });
         }
-        const partner = await findPartnerForVillage(village);
+        let partner = village ? await findPartnerForVillage(village) : null;
+        if (!partner && city && city.toLowerCase() !== village.toLowerCase()) {
+            partner = await findPartnerForVillage(city);
+        }
         if (!partner) {
             return res.json({ hasPartner: false, partner: null });
         }

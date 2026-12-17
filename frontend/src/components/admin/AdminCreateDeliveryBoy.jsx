@@ -226,7 +226,13 @@ const AdminCreateDeliveryBoy = () => {
 
     const openEditModal = (staff) => {
         const matchedRole = PORTAL_ROLES.find(pr =>
-            (staff.roles || []).some(r => String(r.name || '').toLowerCase().includes(pr.key.toLowerCase().split(' ')[0]))
+            (staff.roles || []).some(r => {
+                const n = String(r.name || '').toLowerCase();
+                if (pr.key === 'Village Partner') return n.includes('partner');
+                if (pr.key === 'Medicine Packer') return n.includes('pack');
+                if (pr.key === 'Delivery Boy') return n.includes('delivery') || n.includes('dispatch');
+                return n.includes(pr.key.toLowerCase().split(' ')[0]);
+            })
         );
         setEditModal({
             show: true,
