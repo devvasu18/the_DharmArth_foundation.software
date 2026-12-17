@@ -499,11 +499,35 @@ const AdminCreateDeliveryBoy = () => {
                                     </td>
                                     <td>{staff.mobile}</td>
                                     <td>
-                                        {(staff.roles || []).map(r => (
-                                            <span key={r._id} className="badge badge-green" style={{ display: 'inline-block', marginRight: '5px' }}>
-                                                {r.name}
-                                            </span>
-                                        ))}
+                                        {(staff.roles || []).length > 0 ? (staff.roles || []).map(r => {
+                                            const roleName = String(r?.name || 'Staff');
+                                            const lower = roleName.toLowerCase();
+                                            const badgeStyle = lower.includes('doctor')
+                                                ? { background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }
+                                                : lower.includes('partner')
+                                                    ? { background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }
+                                                    : lower.includes('pack')
+                                                        ? { background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }
+                                                        : { background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1' };
+                                            return (
+                                                <span
+                                                    key={r?._id || roleName}
+                                                    style={{
+                                                        ...badgeStyle,
+                                                        display: 'inline-block',
+                                                        marginRight: '5px',
+                                                        padding: '3px 10px',
+                                                        borderRadius: '999px',
+                                                        fontSize: '0.78rem',
+                                                        fontWeight: '700'
+                                                    }}
+                                                >
+                                                    {roleName}
+                                                </span>
+                                            );
+                                        }) : (
+                                            <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>No role</span>
+                                        )}
                                     </td>
                                     <td>
                                         <button

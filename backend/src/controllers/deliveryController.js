@@ -117,7 +117,7 @@ exports.assignDelivery = async (req, res) => {
     try {
         const result = await processAssignment({
             orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes
-        }, true, req.app.get('io'));
+        }, true, req.app.get('io'), req.user);
         res.status(201).json(result);
     } catch (error) {
         res.status(400).json({ message: error.message });
@@ -140,7 +140,7 @@ exports.bulkAssignDelivery = async (req, res) => {
             try {
                 const result = await processAssignment({
                     orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes
-                }, false, io); // Pass false to skip individual delivery-boy WhatsApp notifications
+                }, false, io, req.user); // Pass false to skip individual delivery-boy WhatsApp notifications
                 results.push(result);
             } catch (err) {
                 errors.push({ orderId, message: err.message });
@@ -179,7 +179,7 @@ exports.bulkAssignDelivery = async (req, res) => {
 };
 
 // Internal helper for assignment logic
-const processAssignment = async (data, sendDeliveryBoyNotification = true, io = null) => {
+const processAssignment = async (data, sendDeliveryBoyNotification = true, io = null, actor = null) => {
     const { orderId, deliveryBoyId, busId, routeId, notes, pickupStoppage, pickupLocation, estimatedArrivalTime, vehicleName, autoStatusDelayMinutes } = data;
     const { findPartnerForVillage } = require('../utils/busDeliveryHelper');
     const User = require('../models/User');
@@ -281,6 +281,11 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
             },
             $set: {
                 ...(order.partnerShop ? { partnerShop: order.partnerShop } : {}),
+                ...(actor?._id ? {
+                    'packingDetails.dispatchedBy': actor._id,
+                    'packingDetails.dispatchedByName': actor.name || '',
+                    'packingDetails.dispatchedAt': new Date()
+                } : {}),
                 dispatchDetails: {
                     busId: bus?._id,
                     busNumber: bus?.busNumber,
@@ -349,6 +354,29 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
 };
 
 // --- Delivery Dashboard Data (Admin) ---
+
+exports.getDeliveryBoys = async (req, res) => {
+    try {
+        const User = require('../models/User');
+        const staff = await User.find({
+            isDeleted: { $ne: true },
+            isSuspended: { $ne: true }
+        })
+            .populate('roles', 'name')
+            .select('name mobile email roles');
+
+        const deliveryBoys = (staff || []).filter(u =>
+            Array.isArray(u.roles) && u.roles.some(r => {
+                const name = String(r?.name || '').toLowerCase();
+                return name.includes('delivery') || name.includes('dispatch');
+            })
+        );
+
+        res.json(deliveryBoys);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
 
 exports.getUnassignedOrders = async (req, res) => {
     try {
@@ -443,6 +471,10 @@ const completeAssignmentHandover = async (assignment, reqUser, payload, io) => {
             let partnerUser = null;
             if (updatedOrder.busPickupType === 'Partner Shop' && updatedOrder.partnerShop?.partnerId) {
                 partnerUser = await User.findById(updatedOrder.partnerShop.partnerId).select('_id name mobile');
+            } else if (updatedOrder.busPickupType === 'Partner Shop') {
+                const { findPartnerForVillage } = require('../utils/busDeliveryHelper');
+                const village = updatedOrder.shippingAddress?.villageName || updatedOrder.shippingAddress?.city;
+                partnerUser = await findPartnerForVillage(village);
             }
             if (typeof notificationService.notifyOrderInTransitBus === 'function') {
                 await notificationService.notifyOrderInTransitBus(updatedOrder, updatedOrder.user, partnerUser, io);

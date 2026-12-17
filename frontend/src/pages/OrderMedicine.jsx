@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, FileText, CheckCircle, Clock, AlertCircle, Camera, ShieldCheck, Zap, Truck, ArrowRight, X, Info, MapPin, Plus, Edit2, Phone, User, Share2, ShoppingBag } from 'lucide-react';
 import api, { API_BASE_URL } from '../services/api';
+import { formatShippingAddress, extractCleanStreet } from '../utils/addressHelper';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import SEO from '../components/common/SEO';
@@ -600,7 +601,6 @@ const OrderMedicine = () => {
                             const data = await response.json();
                             if (data.status === 'OK' && data.results?.[0]) {
                                 const components = data.results[0].address_components || [];
-                                street = data.results[0].formatted_address || '';
                                 components.forEach(c => {
                                     if (c.types.includes('locality')) city = c.long_name;
                                     else if (c.types.includes('sublocality_level_1') && !city) city = c.long_name;
@@ -609,6 +609,7 @@ const OrderMedicine = () => {
                                     if (c.types.includes('administrative_area_level_1')) state = c.long_name;
                                     if (c.types.includes('postal_code')) zip = c.long_name;
                                 });
+                                street = extractCleanStreet(components, data.results[0].formatted_address || '', { city, state, zip });
                             }
                         } catch {
                             // fall through to Nominatim
@@ -620,10 +621,11 @@ const OrderMedicine = () => {
                         const nomData = await nomRes.json();
                         if (nomData?.address) {
                             const a = nomData.address;
-                            street = nomData.display_name || [a.house_number, a.road, a.suburb, a.neighbourhood].filter(Boolean).join(', ');
+                            const cleanStreetParts = [a.house_number, a.road, a.neighbourhood, a.suburb].filter(Boolean).join(', ');
                             city = a.city || a.town || a.village || a.county || '';
                             state = a.state || 'Rajasthan';
                             zip = a.postcode || '';
+                            street = cleanStreetParts || extractCleanStreet([], nomData.display_name || '', { city, state, zip });
                         }
                     }
 
@@ -3254,7 +3256,7 @@ const OrderMedicine = () => {
                                                 </div>
                                                 <div className="data-row">
                                                     <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{t('pharmacy.driverNumber')}</span>
-                                                    <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>{selectedTrackOrder.dispatchDetails?.conductorNumber || selectedTrackOrder.shippingAddress?.phone}</span>
+                                                    <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>{selectedTrackOrder.dispatchDetails?.conductorNumber || (isHindi ? 'हैंडओवर पर दिखेगा' : 'Shared on handover')}</span>
                                                 </div>
                                             </div>
 
@@ -3319,8 +3321,7 @@ const OrderMedicine = () => {
                                             <div style={{ marginBottom: '15px' }}>
                                                 <div style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '800', textTransform: 'uppercase', marginBottom: '4px', letterSpacing: '0.5px' }}>{t('pharmacy.deliverTo')}</div>
                                                 <div style={{ fontSize: '13px', color: '#475569', fontWeight: '600', lineHeight: '1.4' }}>
-                                                    {selectedTrackOrder.shippingAddress?.street},<br />
-                                                    {selectedTrackOrder.shippingAddress?.city} - {selectedTrackOrder.shippingAddress?.zip}
+                                                    {formatShippingAddress(selectedTrackOrder.shippingAddress, { includeVillage: true, fallback: 'N/A' })}
                                                 </div>
                                             </div>
 

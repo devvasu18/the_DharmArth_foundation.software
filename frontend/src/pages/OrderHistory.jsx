@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api, { API_BASE_URL } from '../services/api';
+import { formatShippingAddress } from '../utils/addressHelper';
 import {
     Clock,
     FileText,
@@ -348,8 +349,7 @@ const OrderHistory = () => {
                                     <span style={{ fontWeight: '700' }}>{t('orderHistory.deliveryAddress')}</span>
                                 </div>
                                 <p style={{ margin: 0, color: '#64748b', fontSize: '14px', lineHeight: '1.6' }}>
-                                    {selectedOrder.shippingAddress?.street},<br />
-                                    {selectedOrder.shippingAddress?.city}, {selectedOrder.shippingAddress?.state} - {selectedOrder.shippingAddress?.zip}
+                                    {formatShippingAddress(selectedOrder.shippingAddress, { includeVillage: true, fallback: 'N/A' })}
                                 </p>
                             </div>
                         </div>

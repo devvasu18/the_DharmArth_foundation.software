@@ -18,6 +18,7 @@ const PartnerShopDashboard = () => {
     const [otpInput, setOtpInput] = useState('');
     const [cashCollected, setCashCollected] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+    const [resendingOtp, setResendingOtp] = useState(false);
     const [settlementSummary, setSettlementSummary] = useState({ totalCollected: 0, pendingToAdmin: 0, settledToAdmin: 0 });
 
     useEffect(() => {
@@ -72,6 +73,20 @@ const PartnerShopDashboard = () => {
         }
     };
 
+    const handleResendOtp = async () => {
+        if (!selectedOrder) return;
+        setResendingOtp(true);
+        try {
+            await api.post(`/partner-shop/orders/${selectedOrder._id}/resend-otp`);
+            toast.success('Pickup OTP resent to customer via WhatsApp & App!');
+        } catch (error) {
+            console.error(error);
+            toast.error(error.response?.data?.message || 'Failed to resend OTP');
+        } finally {
+            setResendingOtp(false);
+        }
+    };
+
     const incomingOrders = orders.filter(o => ['Assigned to Bus', 'In Transit', 'Reached Destination', 'Ready for Dispatch', 'Out for Delivery'].includes(o.status));
     const inShopOrders = orders.filter(o => o.status === 'Arrived at Partner Shop');
     const completedOrders = orders.filter(o => o.status === 'Delivered');
@@ -102,8 +117,16 @@ const PartnerShopDashboard = () => {
                     <div className="cod-summary-badge">
                         <IndianRupee className="rupee-icon" />
                         <div>
-                            <span className="label">Total COD Collected / Pending to Admin</span>
-                            <strong>₹{totalCodCollected} <span style={{ fontSize: '12px', color: '#b45309' }}>(Due to Admin: ₹{settlementSummary.pendingToAdmin || 0})</span></strong>
+                            <span className="label">Total COD Collected / Admin Settlement</span>
+                            <strong>
+                                ₹{totalCodCollected}{' '}
+                                <span style={{ fontSize: '12px', color: '#b45309' }}>
+                                    (Due to Admin: ₹{settlementSummary.pendingToAdmin || 0}
+                                </span>
+                                <span style={{ fontSize: '12px', color: '#047857' }}>
+                                    {' '}• Settled: ₹{settlementSummary.settledToAdmin || 0})
+                                </span>
+                            </strong>
                         </div>
                     </div>
                 </div>
@@ -157,7 +180,7 @@ const PartnerShopDashboard = () => {
                                         <div className="bus-details-box">
                                             <strong><Bus size={14} /> {order.dispatchDetails?.busName || order.dispatchDetails?.vehicleName || 'Bus'}: {order.dispatchDetails?.busNumber || 'Pending'}</strong>
                                             <p>Driver: {order.dispatchDetails?.driverName || 'N/A'} ({order.dispatchDetails?.conductorNumber || 'Contact at stand'})</p>
-                                            <p>Stop: {order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || order.shippingAddress?.villageName || 'Assigned Stop'}</p>
+                                            <p>Stop: {order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || order.shippingAddress?.stoppageName || order.shippingAddress?.villageName || order.partnerShop?.location || order.shippingAddress?.city || 'Assigned Stop'}</p>
                                             <p>ETA: {order.dispatchDetails?.estimatedArrivalTime || 'On Schedule'}{order.dispatchDetails?.delayMinutes > 0 ? ` (+${order.dispatchDetails.delayMinutes}m delay)` : ''}</p>
                                             {order.dispatchDetails?.scheduleNote && <p style={{ color: '#b45309', fontWeight: 600 }}>Note: {order.dispatchDetails.scheduleNote}</p>}
                                         </div>
@@ -199,7 +222,7 @@ const PartnerShopDashboard = () => {
                                             <div className="patient-snippet">
                                                 <h4>{order.recipientDetails?.patientName || order.user?.name}</h4>
                                                 <p><Phone size={13} /> {order.recipientDetails?.patientPhone || order.user?.mobile}</p>
-                                                <p>Stoppage: {order.shippingAddress?.stoppageName || order.shippingAddress?.villageName}</p>
+                                                <p>Stoppage: {order.shippingAddress?.stoppageName || order.shippingAddress?.villageName || order.dispatchDetails?.pickupStoppage || order.dispatchDetails?.pickupLocation || order.partnerShop?.location || order.shippingAddress?.city || 'N/A'}</p>
                                             </div>
                                             <div className={`payment-pill ${isCod ? 'cod-pending' : 'prepaid'}`}>
                                                 {isCod ? (
@@ -291,6 +314,9 @@ const PartnerShopDashboard = () => {
                                     onClick={handleCompleteHandover}
                                 >
                                     <CheckCircle2 size={16} /> Complete Medicine Handover
+                                </button>
+                                <button className="btn-cancel" onClick={handleResendOtp} disabled={resendingOtp || submitting}>
+                                    {resendingOtp ? 'Sending...' : 'Resend OTP'}
                                 </button>
                                 <button className="btn-cancel" onClick={() => setSelectedOrder(null)}>
                                     Cancel

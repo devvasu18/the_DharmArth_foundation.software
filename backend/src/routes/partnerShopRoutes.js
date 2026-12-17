@@ -42,7 +42,11 @@ router.get('/lookup', async (req, res) => {
 });
 
 const buildPartnerScopeQuery = (user) => {
-    if (user.isSuperAdmin) return {};
+    const baseFilter = {
+        deliveryMode: { $ne: 'Home Delivery' },
+        busPickupType: { $ne: 'Home Delivery' }
+    };
+    if (user.isSuperAdmin) return baseFilter;
     const orClauses = [{ 'partnerShop.partnerId': user._id }];
     if (user.assignedShopName && user.assignedShopName.trim()) {
         orClauses.push({ 'partnerShop.shopName': new RegExp(`^${user.assignedShopName.trim()}$`, 'i') });
@@ -51,7 +55,7 @@ const buildPartnerScopeQuery = (user) => {
         orClauses.push({ 'shippingAddress.villageName': new RegExp(`^${user.assignedVillage.trim()}$`, 'i') });
         orClauses.push({ 'partnerShop.shopName': new RegExp(`^${user.assignedVillage.trim()}$`, 'i') });
     }
-    return { $or: orClauses };
+    return { ...baseFilter, $or: orClauses };
 };
 
 const isOrderAssignedToPartner = (order, user) => {
@@ -149,6 +153,44 @@ router.post('/orders/:id/receive-bus', protect, requirePartner, async (req, res)
     } catch (error) {
         console.error('Error receiving bus parcel:', error);
         res.status(500).json({ message: 'Failed to record bus receipt' });
+    }
+});
+
+/**
+ * @desc    Resend 4-digit pickup OTP to customer via WhatsApp/In-App/Push
+ * @route   POST /api/partner-shop/orders/:id/resend-otp
+ * @access  Private (Partner Shop)
+ */
+router.post('/orders/:id/resend-otp', protect, requirePartner, async (req, res) => {
+    try {
+        const order = await Order.findById(req.params.id).populate('user', 'name mobile');
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+        if (!isOrderAssignedToPartner(order, req.user)) {
+            return res.status(403).json({ message: 'Access denied: Order is not assigned to your shop' });
+        }
+        if (order.status !== 'Arrived at Partner Shop') {
+            return res.status(400).json({ message: 'Pickup OTP can only be resent once parcel is in shop' });
+        }
+
+        if (!order.partnerShop) order.partnerShop = {};
+        if (!order.partnerShop.pickupOtp) {
+            order.partnerShop.pickupOtp = generateFourDigitOtp();
+            await order.save();
+        }
+
+        const notificationService = require('../services/notificationService');
+        await notificationService.notifyOrderArrivedAtPartnerShop(
+            order,
+            order.user,
+            req.user,
+            req.app.get('io'),
+            { forceResend: true }
+        );
+
+        res.json({ message: 'Pickup OTP resent to customer!' });
+    } catch (error) {
+        console.error('Error resending pickup OTP:', error);
+        res.status(500).json({ message: 'Failed to resend pickup OTP' });
     }
 });
 

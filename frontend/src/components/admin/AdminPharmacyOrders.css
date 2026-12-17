@@ -794,13 +794,36 @@
         white-space: nowrap;
     }
     .status-progress-bar {
-        margin: 0 10px 30px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 14px;
+        margin: 0 4px 24px;
+        padding-left: 4px;
+    }
+    .status-progress-bar::before {
+        top: 10px;
+        bottom: 10px;
+        left: 11px;
+        right: auto;
+        width: 2px;
+        height: auto;
+    }
+    .progress-line-fill {
+        display: none !important;
     }
     .progress-step {
-        width: 60px;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        width: 100%;
+        gap: 12px;
+    }
+    .progress-step .step-point {
+        flex-shrink: 0;
     }
     .progress-step span {
-        font-size: 9px;
+        font-size: 12px;
+        text-align: left;
     }
     .premium-grid {
         grid-template-columns: 1fr;

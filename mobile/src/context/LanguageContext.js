@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import api from '../services/api';
 
 const LanguageContext = createContext();
 
@@ -938,6 +939,10 @@ export const LanguageProvider = ({ children }) => {
     try {
       setLocale(lang);
       await AsyncStorage.setItem('locale', lang);
+      const token = await AsyncStorage.getItem('userToken') || await AsyncStorage.getItem('token');
+      if (token && ['en', 'hi'].includes(lang)) {
+        api.put('/users/language', { language: lang }).catch(() => {});
+      }
     } catch (err) {
       console.error("Failed to save locale", err);
     }

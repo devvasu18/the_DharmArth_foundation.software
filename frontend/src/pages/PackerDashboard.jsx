@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import StaffPortalHeader from '../components/layout/StaffPortalHeader';
+import SwitchDeliveryModal from '../components/common/SwitchDeliveryModal';
+import { formatShippingAddress } from '../utils/addressHelper';
 import toast from 'react-hot-toast';
 import { 
     Package, 
@@ -29,10 +31,144 @@ const PackerDashboard = () => {
     const [verifiedItemsMap, setVerifiedItemsMap] = useState({}); // { [orderId]: { [itemIdx]: boolean } }
     const [sealVerifiedMap, setSealVerifiedMap] = useState({}); // { [orderId]: boolean }
     const [submittingOrderId, setSubmittingOrderId] = useState(null);
+    const [switchModal, setSwitchModal] = useState({ isOpen: false, order: null, targetMode: 'Home Delivery' });
+    const [allRoutes, setAllRoutes] = useState([]);
+    const [buses, setBuses] = useState([]);
+    const [deliveryBoys, setDeliveryBoys] = useState([]);
+    const [selectedBusOrderIds, setSelectedBusOrderIds] = useState([]);
+    const [busAssignModal, setBusAssignModal] = useState({ isOpen: false, order: null, isBulk: false });
+    const [assigningBus, setAssigningBus] = useState(false);
+    const [busAssignPayload, setBusAssignPayload] = useState({
+        routeId: '',
+        busId: '',
+        pickupStoppage: '',
+        pickupLocation: '',
+        estimatedArrivalTime: '',
+        vehicleName: '',
+        deliveryBoyId: '',
+        autoStatusDelayMinutes: 15,
+        notes: ''
+    });
 
     useEffect(() => {
         fetchPackingQueue();
+        fetchBusDispatchMeta();
     }, []);
+
+    const fetchBusDispatchMeta = async () => {
+        try {
+            const [routesRes, boysRes] = await Promise.all([
+                api.get('/delivery/routes?limit=100'),
+                api.get('/delivery/delivery-boys')
+            ]);
+            setAllRoutes(routesRes.data?.routes || routesRes.data || []);
+            setDeliveryBoys(Array.isArray(boysRes.data) ? boysRes.data : []);
+        } catch (err) {
+            console.error('Failed to load bus routes / delivery boys:', err);
+        }
+    };
+
+    const openBusAssignModal = (order) => {
+        const defaultStop = order?.shippingAddress?.stoppageName || order?.shippingAddress?.villageName || order?.shippingAddress?.city || '';
+        setBusAssignModal({ isOpen: true, order, isBulk: false });
+        setBuses([]);
+        setBusAssignPayload({
+            routeId: '',
+            busId: '',
+            pickupStoppage: defaultStop,
+            pickupLocation: defaultStop,
+            estimatedArrivalTime: '',
+            vehicleName: '',
+            deliveryBoyId: '',
+            autoStatusDelayMinutes: 15,
+            notes: ''
+        });
+    };
+
+    const openBulkBusAssignModal = () => {
+        if (selectedBusOrderIds.length === 0) return;
+        setBusAssignModal({ isOpen: true, order: null, isBulk: true });
+        setBuses([]);
+        setBusAssignPayload({
+            routeId: '',
+            busId: '',
+            pickupStoppage: '',
+            pickupLocation: '',
+            estimatedArrivalTime: '',
+            vehicleName: '',
+            deliveryBoyId: '',
+            autoStatusDelayMinutes: 15,
+            notes: ''
+        });
+    };
+
+    const handleRouteSelect = async (routeId) => {
+        setBusAssignPayload(p => ({ ...p, routeId, busId: '', pickupStoppage: '', estimatedArrivalTime: '', vehicleName: '' }));
+        if (!routeId) {
+            setBuses([]);
+            return;
+        }
+        try {
+            const res = await api.get(`/delivery/routes/${routeId}/buses`);
+            setBuses(res.data || []);
+        } catch (err) {
+            console.error('Failed to fetch buses:', err);
+            setBuses([]);
+        }
+    };
+
+    const toggleBusOrderSelect = (orderId) => {
+        setSelectedBusOrderIds(prev =>
+            prev.includes(orderId) ? prev.filter(id => id !== orderId) : [...prev, orderId]
+        );
+    };
+
+    const handleSubmitBusAssign = async (e) => {
+        e.preventDefault();
+        if (!busAssignPayload.routeId || !busAssignPayload.busId || !busAssignPayload.deliveryBoyId || !busAssignPayload.pickupStoppage) {
+            toast.error('Please select Route, Bus, Stoppage, and Delivery Boy.');
+            return;
+        }
+        setAssigningBus(true);
+        try {
+            if (busAssignModal.isBulk) {
+                await api.post('/delivery/bulk-assign', {
+                    orderIds: selectedBusOrderIds,
+                    routeId: busAssignPayload.routeId,
+                    busId: busAssignPayload.busId,
+                    deliveryBoyId: busAssignPayload.deliveryBoyId,
+                    pickupStoppage: busAssignPayload.pickupStoppage,
+                    pickupLocation: busAssignPayload.pickupLocation || busAssignPayload.pickupStoppage,
+                    estimatedArrivalTime: busAssignPayload.estimatedArrivalTime,
+                    vehicleName: busAssignPayload.vehicleName,
+                    autoStatusDelayMinutes: Number(busAssignPayload.autoStatusDelayMinutes) || 15,
+                    notes: busAssignPayload.notes
+                });
+                toast.success(`${selectedBusOrderIds.length} orders assigned to Bus & Delivery Boy!`);
+                setSelectedBusOrderIds([]);
+            } else if (busAssignModal.order) {
+                await api.post('/delivery/assign', {
+                    orderId: busAssignModal.order._id,
+                    routeId: busAssignPayload.routeId,
+                    busId: busAssignPayload.busId,
+                    deliveryBoyId: busAssignPayload.deliveryBoyId,
+                    pickupStoppage: busAssignPayload.pickupStoppage,
+                    pickupLocation: busAssignPayload.pickupLocation || busAssignPayload.pickupStoppage,
+                    estimatedArrivalTime: busAssignPayload.estimatedArrivalTime,
+                    vehicleName: busAssignPayload.vehicleName,
+                    autoStatusDelayMinutes: Number(busAssignPayload.autoStatusDelayMinutes) || 15,
+                    notes: busAssignPayload.notes
+                });
+                toast.success(`Order #${busAssignModal.order._id.slice(-6).toUpperCase()} assigned to Bus & Delivery Boy!`);
+            }
+            setBusAssignModal({ isOpen: false, order: null, isBulk: false });
+            fetchPackingQueue();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to assign Bus & Delivery Boy');
+        } finally {
+            setAssigningBus(false);
+        }
+    };
 
     const fetchPackingQueue = async () => {
         setLoading(true);
@@ -121,26 +257,24 @@ const PackerDashboard = () => {
         }
     };
 
-    const handleSwitchDeliveryMode = async (order) => {
+    const handleSwitchDeliveryMode = (order) => {
         const nextMode = order.deliveryMode === 'Home Delivery' ? 'Bus / Partner Shop Pickup' : 'Home Delivery';
-        const promptLabel = nextMode === 'Home Delivery'
-            ? 'Confirm 6-digit Pincode for Home Delivery (Delhivery):'
-            : 'Confirm Village / City for Bus / Partner Pickup:';
-        const defaultVal = nextMode === 'Home Delivery'
-            ? (order.shippingAddress?.zip || '')
-            : (order.shippingAddress?.villageName || order.shippingAddress?.city || '');
-        const inputVal = window.prompt(promptLabel, defaultVal);
-        if (inputVal === null) return;
+        setSwitchModal({ isOpen: true, order, targetMode: nextMode });
+    };
 
+    const executeSwitchDeliveryMode = async (inputVal) => {
+        const { order, targetMode } = switchModal;
+        if (!order) return;
         setSubmittingOrderId(order._id);
         try {
             const res = await api.patch(`/orders/${order._id}/delivery-mode`, {
-                deliveryMode: nextMode,
-                shippingAddress: nextMode === 'Home Delivery'
-                    ? { zip: inputVal.trim() }
-                    : { villageName: inputVal.trim() }
+                deliveryMode: targetMode,
+                shippingAddress: targetMode === 'Home Delivery'
+                    ? { zip: inputVal }
+                    : { villageName: inputVal }
             });
-            toast.success(res.data.message || `Switched to ${nextMode}`);
+            toast.success(res.data.message || `Switched to ${targetMode}`);
+            setSwitchModal({ isOpen: false, order: null, targetMode: 'Home Delivery' });
             fetchPackingQueue();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to switch delivery mode');
@@ -268,6 +402,35 @@ const PackerDashboard = () => {
                 </div>
 
                 {/* Orders List */}
+                {activeTab === 'packed' && selectedBusOrderIds.length > 0 && (
+                    <div style={{
+                        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                        background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '12px',
+                        padding: '12px 16px', marginBottom: '14px', flexWrap: 'wrap', gap: '10px'
+                    }}>
+                        <div style={{ fontWeight: '700', color: '#065f46', fontSize: '14px' }}>
+                            {selectedBusOrderIds.length} Bus Order{selectedBusOrderIds.length > 1 ? 's' : ''} Selected
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                                type="button"
+                                className="btn-print-slip"
+                                onClick={() => setSelectedBusOrderIds([])}
+                            >
+                                Clear
+                            </button>
+                            <button
+                                type="button"
+                                className="btn-pack-done"
+                                style={{ background: '#059669' }}
+                                onClick={openBulkBusAssignModal}
+                            >
+                                <Truck size={16} /> Bulk Assign Bus & Delivery Boy
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 {loading ? (
                     <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748b' }}>
                         <div className="order-loader" style={{ margin: '0 auto 15px', width: '32px', height: '32px', border: '3px solid #e2e8f0', borderTopColor: '#0284c7', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
@@ -283,12 +446,21 @@ const PackerDashboard = () => {
                     filteredOrders.map(order => {
                         const verifiedCount = Object.values(verifiedItemsMap[order._id] || {}).filter(Boolean).length;
                         const totalItems = order.items?.length || 0;
-                        const isBusDelivery = !!(order.shippingAddress?.villageName || order.partnerShop?.shopName);
+                        const isBusDelivery = order.deliveryMode !== 'Home Delivery';
 
                         return (
                             <div key={order._id} className="packer-card">
                                 <div className="packer-card-header">
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                                        {activeTab === 'packed' && isBusDelivery && order.status === 'Ready for Dispatch' && !order.hasPendingBalance && (
+                                            <input
+                                                type="checkbox"
+                                                checked={selectedBusOrderIds.includes(order._id)}
+                                                onChange={() => toggleBusOrderSelect(order._id)}
+                                                title="Select for Bulk Bus Assignment"
+                                                style={{ width: '17px', height: '17px', cursor: 'pointer', accentColor: '#059669' }}
+                                            />
+                                        )}
                                         <span className="order-code-badge">
                                             ORD #{order._id.slice(-6).toUpperCase()}
                                         </span>
@@ -329,8 +501,12 @@ const PackerDashboard = () => {
                                             <strong>{order.recipientDetails?.patientPhone || order.shippingAddress?.phone || order.user?.mobile || 'N/A'}</strong>
                                         </div>
                                         <div className="patient-info-item">
-                                            <span>Destination Village / Stoppage</span>
-                                            <strong>{order.shippingAddress?.villageName || order.partnerShop?.shopName || order.shippingAddress?.city || 'Direct Address'}</strong>
+                                            <span>{order.deliveryMode === 'Home Delivery' ? 'Home Delivery Address (Delhivery)' : 'Destination Village / Stoppage'}</span>
+                                            <strong>
+                                                {order.deliveryMode === 'Home Delivery'
+                                                    ? formatShippingAddress(order.shippingAddress, { fallback: order.shippingAddress?.zip || 'Home Address' })
+                                                    : (order.shippingAddress?.villageName || order.partnerShop?.shopName || order.shippingAddress?.city || 'Direct Address')}
+                                            </strong>
                                         </div>
                                         <div className="patient-info-item">
                                             <span>Course Duration</span>
@@ -473,6 +649,18 @@ const PackerDashboard = () => {
                                                 </button>
                                             )}
 
+                                            {order.status === 'Ready for Dispatch' && order.deliveryMode !== 'Home Delivery' && !order.hasPendingBalance && (
+                                                <button
+                                                    type="button"
+                                                    className="btn-pack-done"
+                                                    disabled={submittingOrderId === order._id}
+                                                    onClick={() => openBusAssignModal(order)}
+                                                    style={{ background: '#059669' }}
+                                                >
+                                                    <Truck size={16} /> Assign Bus & Delivery Boy
+                                                </button>
+                                            )}
+
                                             {order.status === 'Ready for Dispatch' && order.deliveryMode === 'Home Delivery' && !order.delhiveryDetails?.waybill && !order.hasPendingBalance && (
                                                 <button
                                                     type="button"
@@ -596,6 +784,169 @@ const PackerDashboard = () => {
                                     <Printer size={15} /> Print Label
                                 </button>
                             </div>
+                        </div>
+                    </div>
+                )}
+
+                <SwitchDeliveryModal
+                    isOpen={switchModal.isOpen}
+                    order={switchModal.order}
+                    targetMode={switchModal.targetMode}
+                    loading={Boolean(switchModal.order && submittingOrderId === switchModal.order._id)}
+                    onClose={() => setSwitchModal({ isOpen: false, order: null, targetMode: 'Home Delivery' })}
+                    onConfirm={executeSwitchDeliveryMode}
+                />
+
+                {/* Assign Bus & Delivery Boy Modal */}
+                {busAssignModal.isOpen && (
+                    <div className="slip-modal-overlay" onClick={() => !assigningBus && setBusAssignModal({ isOpen: false, order: null, isBulk: false })}>
+                        <div className="slip-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+                            <div style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <Truck size={18} color="#059669" />
+                                    {busAssignModal.isBulk
+                                        ? `Bulk Assign (${selectedBusOrderIds.length} Orders)`
+                                        : `Assign Bus & Delivery Boy (#${busAssignModal.order?._id?.slice(-6).toUpperCase()})`}
+                                </h3>
+                                <button
+                                    type="button"
+                                    onClick={() => !assigningBus && setBusAssignModal({ isOpen: false, order: null, isBulk: false })}
+                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+                            <form onSubmit={handleSubmitBusAssign} style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>1. Select Bus Route *</label>
+                                    <select
+                                        required
+                                        value={busAssignPayload.routeId}
+                                        onChange={(e) => handleRouteSelect(e.target.value)}
+                                        style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                                    >
+                                        <option value="">-- Select Route --</option>
+                                        {allRoutes.map(r => (
+                                            <option key={r._id} value={r._id}>{r.routeName} ({r.origin} → {r.destination})</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>2. Select Bus / Vehicle *</label>
+                                    <select
+                                        required
+                                        value={busAssignPayload.busId}
+                                        disabled={!busAssignPayload.routeId}
+                                        onChange={(e) => {
+                                            const bId = e.target.value;
+                                            const bus = buses.find(b => b._id.toString() === bId);
+                                            setBusAssignPayload(prev => ({
+                                                ...prev,
+                                                busId: bId,
+                                                vehicleName: bus?.busName || '',
+                                                pickupStoppage: '',
+                                                estimatedArrivalTime: ''
+                                            }));
+                                        }}
+                                        style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                                    >
+                                        <option value="">-- Select Bus --</option>
+                                        {buses.map(b => (
+                                            <option key={b._id} value={b._id.toString()}>{b.busNumber} ({b.busName || 'Vehicle'})</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>3. Select Pickup Stoppage *</label>
+                                    <select
+                                        required
+                                        value={busAssignPayload.pickupStoppage}
+                                        disabled={!busAssignPayload.busId}
+                                        onChange={(e) => {
+                                            const stop = e.target.value;
+                                            const bus = buses.find(b => b._id.toString() === busAssignPayload.busId);
+                                            const timing = bus?.stopTimings?.find(st => st.stopName === stop);
+                                            setBusAssignPayload(prev => ({
+                                                ...prev,
+                                                pickupStoppage: stop,
+                                                pickupLocation: stop,
+                                                estimatedArrivalTime: timing?.arrivalTime || 'Not Set'
+                                            }));
+                                        }}
+                                        style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                                    >
+                                        <option value="">-- Select Stoppage --</option>
+                                        {busAssignPayload.busId && buses.find(b => b._id.toString() === busAssignPayload.busId)?.stopTimings?.map((st, i) => (
+                                            <option key={i} value={st.stopName}>{st.stopName} (Arrives: {st.arrivalTime || 'TBD'})</option>
+                                        ))}
+                                    </select>
+                                    {busAssignPayload.estimatedArrivalTime && (
+                                        <div style={{ marginTop: '6px', background: '#ecfdf5', color: '#059669', padding: '6px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '700' }}>
+                                            ETA at {busAssignPayload.pickupStoppage}: {busAssignPayload.estimatedArrivalTime}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>4. Auto-Arrival Delay</label>
+                                        <select
+                                            value={busAssignPayload.autoStatusDelayMinutes}
+                                            onChange={(e) => setBusAssignPayload(prev => ({ ...prev, autoStatusDelayMinutes: Number(e.target.value) }))}
+                                            style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                                        >
+                                            <option value={10}>10 mins</option>
+                                            <option value={15}>15 mins (Default)</option>
+                                            <option value={20}>20 mins</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>5. Delivery Boy *</label>
+                                        <select
+                                            required
+                                            value={busAssignPayload.deliveryBoyId}
+                                            onChange={(e) => setBusAssignPayload(prev => ({ ...prev, deliveryBoyId: e.target.value }))}
+                                            style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                                        >
+                                            <option value="">-- Select Courier --</option>
+                                            {deliveryBoys.map(db => (
+                                                <option key={db._id} value={db._id}>{db.name} ({db.mobile})</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Notes (Optional)</label>
+                                    <input
+                                        type="text"
+                                        value={busAssignPayload.notes}
+                                        onChange={(e) => setBusAssignPayload(prev => ({ ...prev, notes: e.target.value }))}
+                                        placeholder="e.g., Fragile medicines, hand over to conductor"
+                                        style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                                    />
+                                </div>
+
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                                    <button
+                                        type="button"
+                                        onClick={() => setBusAssignModal({ isOpen: false, order: null, isBulk: false })}
+                                        disabled={assigningBus}
+                                        style={{ padding: '9px 16px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontWeight: '600', cursor: 'pointer' }}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={assigningBus}
+                                        style={{ padding: '9px 18px', borderRadius: '8px', border: 'none', background: '#059669', color: '#fff', fontWeight: '700', cursor: 'pointer' }}
+                                    >
+                                        {assigningBus ? 'Assigning...' : 'Confirm & Assign'}
+                                    </button>
+                                </div>
+                            </form>
                         </div>
                     </div>
                 )}

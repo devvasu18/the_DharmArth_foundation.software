@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api, { API_BASE_URL } from '../services/api';
+import { formatShippingAddress } from '../utils/addressHelper';
 import {
     Truck,
     CheckCircle,
@@ -247,7 +248,7 @@ const SharedTracker = () => {
                     </div>
 
                     {(() => {
-                        const hasDispatchInfo = ['Assigned to Bus', 'Dispatched', 'In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered', 'Ready for Dispatch'].includes(order.status) || !!order.dispatchDetails?.busNumber || !!order.partnerShop?.shopName;
+                        const hasDispatchInfo = ['Assigned to Bus', 'Dispatched', 'In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered'].includes(order.status) || Boolean(order.dispatchDetails?.busNumber) || Boolean(order.delhiveryDetails?.waybill);
                         return (
                             <div className="premium-grid" style={{
                                 display: 'grid',
@@ -259,9 +260,13 @@ const SharedTracker = () => {
                                 {/* Box 1: Dispatch & Logistics */}
                                 {hasDispatchInfo && (
                                     <section className="customer-info-pane" style={{ display: 'flex', flexDirection: 'column', minHeight: '550px', background: 'white', borderRadius: '20px', border: '2px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)' }}>
-                                        <div className="pane-header" style={{ background: '#f8fafc', padding: '12px 20px', borderBottom: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                            <div className="icon-circle" style={{ width: '32px', height: '32px', background: 'white', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#3b82f6' }}><Truck size={18} /></div>
-                                            <h3 style={{ fontSize: '13px', fontWeight: '700', textTransform: 'uppercase', margin: 0 }}>Dispatch & Logistics</h3>
+                                        <div className="pane-header" style={{ background: '#f8fafc', padding: '14px 20px', borderBottom: '2px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '10px' }}>
+                                            <div className="icon-circle" style={{ width: '32px', height: '32px', background: '#eff6ff', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2563eb' }}><Truck size={18} /></div>
+                                            <h3 style={{ fontSize: '13px', fontWeight: '800', textTransform: 'uppercase', margin: 0, color: '#1e293b' }}>
+                                                {order.deliveryMode === 'Home Delivery'
+                                                    ? (isHindi ? 'Delhivery होम डिलीवरी ट्रैकिंग' : 'Delhivery Courier Tracking')
+                                                    : (isHindi ? 'डिस्पैच और लॉजिस्टिक्स' : 'Dispatch & Logistics')}
+                                            </h3>
                                         </div>
                                         <div className="pane-content" style={{ padding: '24px', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
                                             {/* Partner Shop Status Alert */}
@@ -343,48 +348,49 @@ const SharedTracker = () => {
                                     <div className="pill-info" style={{ background: '#f8fafc', padding: '15px', borderRadius: '12px' }}>
                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                                             <div className="data-row">
-                                                <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Vehicle Name</span>
-                                                <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{order.dispatchDetails?.vehicleName || order.dispatchDetails?.busName || 'N/A'}</span>
+                                                <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'वाहन का नाम' : 'Vehicle Name'}</span>
+                                                <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{order.dispatchDetails?.vehicleName || order.dispatchDetails?.busName || (isHindi ? 'अपडेट प्रतीक्षारत' : 'Pending')}</span>
                                             </div>
                                             <div className="data-row">
-                                                <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Bus Number</span>
-                                                <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{order.dispatchDetails?.busNumber || 'N/A'}</span>
+                                                <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'बस नंबर' : 'Bus Number'}</span>
+                                                <span className="data-value" style={{ display: 'block', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>{order.dispatchDetails?.busNumber || (isHindi ? 'अपडेट प्रतीक्षारत' : 'Pending')}</span>
                                             </div>
                                         </div>
                                     </div>
 
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
                                         <div className="data-row">
-                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Pickup Location</span>
-                                            <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>{order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || 'Finalizing Station...'}</span>
+                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'पिकअप स्थान' : 'Pickup Location'}</span>
+                                            <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>{order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || order.partnerShop?.location || (isHindi ? 'स्टेशन तय हो रहा है' : 'Finalizing Station')}</span>
                                         </div>
                                         <div className="data-row">
-                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Driver Name & Mobile</span>
+                                            <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'ड्राइवर नाम व मोबाइल' : 'Driver Name & Mobile'}</span>
                                             <span className="data-value" style={{ display: 'block', fontSize: '15px', fontWeight: '600', color: '#1e293b' }}>
                                                 {order.dispatchDetails?.driverName ? `${order.dispatchDetails.driverName} • ` : ''}
-                                                {order.dispatchDetails?.conductorNumber || order.shippingAddress?.phone}
+                                                {order.dispatchDetails?.conductorNumber || (isHindi ? 'हैंडओवर पर दिखेगा' : 'Shared on handover')}
                                             </span>
                                         </div>
                                     </div>
 
                                     <div className="data-row" style={{ marginTop: '5px' }}>
-                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>Estimated Arrival</span>
-                                        <span className="data-value" style={{ display: 'block', fontSize: '24px', fontWeight: '900', color: '#3b82f6' }}>{order.dispatchDetails?.estimatedArrivalTime || 'Awaiting Schedule'}</span>
+                                        <span className="data-label" style={{ fontSize: '11px', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase' }}>{isHindi ? 'अनुमानित आगमन' : 'Estimated Arrival'}</span>
+                                        <span className="data-value" style={{ display: 'block', fontSize: '20px', fontWeight: '800', color: '#2563eb' }}>{order.dispatchDetails?.estimatedArrivalTime || (isHindi ? 'शेड्यूल प्रतीक्षारत' : 'Awaiting Schedule')}</span>
                                     </div>
 
+                                    {(order.dispatchDetails?.busId?.image || order.dispatchDetails?.busImage) && (
                                     <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #e2e8f0', background: '#f8fafc', cursor: 'pointer', height: '140px', marginTop: 'auto' }} onClick={() => {
                                         const img = order.dispatchDetails?.busId?.image || order.dispatchDetails?.busImage;
                                         if (img) setImageModalSrc(img);
                                     }}>
                                         {(() => {
                                             const finalImage = order.dispatchDetails?.busId?.image || order.dispatchDetails?.busImage;
-                                            if (!finalImage) return <div style={{ padding: '50px', textAlign: 'center', fontSize: '11px', color: '#94a3b8' }}>Identity Photo Pending</div>;
                                             const resolvedUrl = finalImage.startsWith('http')
                                                 ? finalImage
                                                 : `${API_BASE_URL}${finalImage.startsWith('/') ? '' : '/'}${finalImage}`;
                                             return <img src={resolvedUrl} alt="Bus" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />;
                                         })()}
                                     </div>
+                                    )}
                                     </>
                                     )}
                                 </div>
@@ -429,8 +435,7 @@ const SharedTracker = () => {
                                     <div style={{ marginBottom: '15px' }}>
                                         <div style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '800', textTransform: 'uppercase', marginBottom: '4px', letterSpacing: '0.5px' }}>Deliver To</div>
                                         <div style={{ fontSize: '13px', color: '#475569', fontWeight: '600', lineHeight: '1.4' }}>
-                                            {order.shippingAddress?.street},<br />
-                                            {order.shippingAddress?.city} - {order.shippingAddress?.zip}
+                                            {formatShippingAddress(order.shippingAddress, { includeVillage: true, fallback: 'N/A' })}
                                         </div>
                                     </div>
 

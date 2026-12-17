@@ -10,6 +10,7 @@ const {
     assignDelivery,
     bulkAssignDelivery,
     getUnassignedOrders,
+    getDeliveryBoys,
     getAssignedOrders, 
     updateAssignmentStatus,
     bulkUpdateAssignmentStatus,
@@ -67,10 +68,11 @@ router.put('/buses/:id', protect, checkPermission('Delivery Management', 'edit')
 router.delete('/buses/:id', protect, checkPermission('Delivery Management', 'delete'), deleteBus);
 
 // Assignment
-router.get('/unassigned-orders', protect, checkPermission('Delivery Management', 'view'), getUnassignedOrders);
+router.get('/delivery-boys', protect, requirePackerOrDeliveryView, getDeliveryBoys);
+router.get('/unassigned-orders', protect, requirePackerOrDeliveryView, getUnassignedOrders);
 router.post('/assign', 
     protect, 
-    checkPermission('Delivery Management', 'edit'), 
+    requirePackerOrDeliveryEdit, 
     [
         body('orderId').isMongoId(),
         body('deliveryBoyId').isMongoId()
@@ -80,7 +82,7 @@ router.post('/assign',
 );
 router.post('/bulk-assign', 
     protect, 
-    checkPermission('Delivery Management', 'edit'), 
+    requirePackerOrDeliveryEdit, 
     [
         body('orderIds').isArray({ min: 1 }),
         body('deliveryBoyId').isMongoId()

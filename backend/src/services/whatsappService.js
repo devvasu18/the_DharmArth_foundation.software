@@ -419,7 +419,9 @@ class WhatsappService {
     async sendPayoutOTP(mobile, otp) {
         const lang = await this._getRecipientLanguage(mobile);
         const template = await this._getTemplate('whatsapp_payout_otp_template', lang)
-            || "Your OTP for The Dharmarth Medical Foundation *Withdrawal Authorization* is: *{otp}*. Valid for 10 minutes. Please do not share this code with anyone.";
+            || (lang === 'hi'
+                ? "The Dharmarth Medical Foundation *निकासी सत्यापन* के लिए आपका OTP है: *{otp}*। यह 10 मिनट के लिए मान्य है। कृपया इसे किसी के साथ साझा न करें।"
+                : "Your OTP for The Dharmarth Medical Foundation *Withdrawal Authorization* is: *{otp}*. Valid for 10 minutes. Please do not share this code with anyone.");
 
         const message = this._replacePlaceholders(template, { otp });
         return this._sendWhatsAppNow(mobile, message, 1); // Direct send for time-critical OTP (Priority 1)
@@ -431,7 +433,9 @@ class WhatsappService {
     async sendCancelSubscriptionOTP(mobile, otp, amount) {
         const lang = await this._getRecipientLanguage(mobile);
         const template = await this._getTemplate('whatsapp_cancel_subscription_otp_template', lang)
-            || "Your OTP to authorize *Cancellation* of your ₹{amount} monthly donation at The Dharmarth Medical Foundation is: *{otp}*. Valid for 10 minutes.";
+            || (lang === 'hi'
+                ? "The Dharmarth Medical Foundation में ₹{amount} मासिक दान को *रद्द करने* के लिए आपका OTP है: *{otp}*। यह 10 मिनट के लिए मान्य है।"
+                : "Your OTP to authorize *Cancellation* of your ₹{amount} monthly donation at The Dharmarth Medical Foundation is: *{otp}*. Valid for 10 minutes.");
 
         const message = this._replacePlaceholders(template, { otp, amount });
         return this._sendWhatsAppNow(mobile, message, 1); // Priority 1
@@ -455,7 +459,9 @@ class WhatsappService {
     async sendOTP(mobile, otp) {
         const lang = await this._getRecipientLanguage(mobile);
         const template = await this._getTemplate('whatsapp_login_otp_template', lang)
-            || "Your OTP for The Dharmarth Medical Foundation login is: *{otp}*. Valid for 10 minutes";
+            || (lang === 'hi'
+                ? "The Dharmarth Medical Foundation लॉगिन के लिए आपका OTP है: *{otp}*। यह 10 मिनट के लिए मान्य है।"
+                : "Your OTP for The Dharmarth Medical Foundation login is: *{otp}*. Valid for 10 minutes");
 
         const message = this._replacePlaceholders(template, { otp });
         return this._sendWhatsAppNow(mobile, message, 1); // Direct send for time-critical OTP (Priority 1)

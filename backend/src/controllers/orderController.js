@@ -265,10 +265,16 @@ const updateOrderStatus = async (req, res) => {
             const shortId = order._id.toString().slice(-6).toUpperCase();
             const frontendUrl = (process.env.FRONTEND_URL || 'https://thedharmarth.com').replace(/\/$/, '');
             const trackLink = `${frontendUrl}/track/${order._id}`;
-            const statusMsg = `Your medicine order #${shortId} status is now: ${status}.${note ? ` Note: ${note}` : ''}`;
+            const notificationService = require('../services/notificationService');
+            const custMobile = order.shippingAddress?.phone || order.user?.mobile;
+            const lang = await notificationService.resolveUserLanguage(order.user, custMobile);
+            const statusMsg = notificationService.pickLang(
+                lang,
+                `आपके दवाई ऑर्डर #${shortId} का स्टेटस अब "${status}" है।${note ? ` नोट: ${note}` : ''}`,
+                `Your medicine order #${shortId} status is now: ${status}.${note ? ` Note: ${note}` : ''}`
+            );
 
             if (order.user?._id) {
-                const notificationService = require('../services/notificationService');
                 await notificationService.notify({
                     userId: order.user._id,
                     type: 'SYSTEM',
@@ -286,10 +292,13 @@ const updateOrderStatus = async (req, res) => {
                 }
             }
 
-            const custMobile = order.shippingAddress?.phone || order.user?.mobile;
             if (custMobile) {
                 const whatsappService = require('../services/whatsappService');
-                const waMsg = `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} का स्टेटस अपडेट होकर "${status}" हो गया है। लाइव ट्रैक करें: ${trackLink}\n\nOrder #${shortId} status updated to: ${status}. Track live: ${trackLink}`;
+                const waMsg = notificationService.pickLang(
+                    lang,
+                    `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} का स्टेटस अपडेट होकर "${status}" हो गया है। लाइव ट्रैक करें: ${trackLink}`,
+                    `Hello ${order.user?.name || ''}, your Order #${shortId} status has been updated to "${status}". Track live: ${trackLink}`
+                );
                 whatsappService.sendMessage(custMobile, waMsg, { type: 'order_status_update', orderId: order._id }).catch(e =>
                     console.error('[WhatsApp] Order status notification failed:', e.message)
                 );
@@ -445,11 +454,21 @@ const recalculateRestockedPrice = async (req, res) => {
         const io = req.app.get('io');
         const shortId = order._id.toString().slice(-6).toUpperCase();
         const customerId = order.user?._id || order.user;
+        const NotificationService = require('../services/notificationService');
+        const custMobile = order.shippingAddress?.phone || order.user?.mobile;
+        const lang = await NotificationService.resolveUserLanguage(order.user || customerId, custMobile);
         if (customerId) {
-            const NotificationService = require('../services/notificationService');
             const notifMsg = balanceDue > 0
-                ? `Your restocked medicine for Order #${shortId} is ready! Please pay the remaining balance of ₹${balanceDue.toFixed(2)} from Order History / Track Order.`
-                : `Your restocked medicine for Order #${shortId} is ready and moved to Packing!`;
+                ? NotificationService.pickLang(
+                    lang,
+                    `ऑर्डर #${shortId} की दवाई स्टॉक में आ गई है! कृपया ऑर्डर हिस्ट्री / ट्रैक ऑर्डर से शेष राशि ₹${balanceDue.toFixed(2)} का भुगतान करें।`,
+                    `Your restocked medicine for Order #${shortId} is ready! Please pay the remaining balance of ₹${balanceDue.toFixed(2)} from Order History / Track Order.`
+                )
+                : NotificationService.pickLang(
+                    lang,
+                    `ऑर्डर #${shortId} की दवाई स्टॉक में आ गई है और पैकिंग के लिए भेज दी गई है!`,
+                    `Your restocked medicine for Order #${shortId} is ready and moved to Packing!`
+                );
             await NotificationService.notify({
                 userId: customerId,
                 type: 'RESTOCK_ALERT',
@@ -461,12 +480,15 @@ const recalculateRestockedPrice = async (req, res) => {
         }
 
         if (balanceDue > 0) {
-            const custMobile = order.shippingAddress?.phone || order.user?.mobile;
             if (custMobile) {
                 const whatsappService = require('../services/whatsappService');
                 const frontendUrl = (process.env.FRONTEND_URL || 'https://www.thedharmarth.com').replace(/\/$/, '');
                 const payLink = `${frontendUrl}/track/${order._id}`;
-                const msg = `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की दवाई स्टॉक में आ गई है! कृपया शेष राशि ₹${balanceDue.toFixed(2)} का भुगतान इस लिंक से पूरा करें:\n${payLink}\n\nYour restocked medicine for Order #${shortId} is ready. Please pay pending balance ₹${balanceDue.toFixed(2)} here: ${payLink}`;
+                const msg = NotificationService.pickLang(
+                    lang,
+                    `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की दवाई स्टॉक में आ गई है! कृपया शेष राशि ₹${balanceDue.toFixed(2)} का भुगतान इस लिंक से पूरा करें:\n${payLink}`,
+                    `Hello ${order.user?.name || ''}, your restocked medicine for Order #${shortId} is ready! Please pay the pending balance of ₹${balanceDue.toFixed(2)} here:\n${payLink}`
+                );
                 whatsappService.sendMessage(custMobile, msg, { type: 'restock_balance_due', orderId: order._id }).catch(e =>
                     console.error('[WhatsApp] Restock balance notification failed:', e.message)
                 );
@@ -591,7 +613,12 @@ const markOrderPacked = async (req, res) => {
             const shortId = order._id.toString().slice(-6).toUpperCase();
             const notificationService = require('../services/notificationService');
             const custMobile = order.shippingAddress?.phone || order.user?.mobile;
-            const msg = `📦 Order #${shortId} is packed & sealed! It is now Ready for Dispatch.`;
+            const lang = await notificationService.resolveUserLanguage(order.user, custMobile);
+            const msg = notificationService.pickLang(
+                lang,
+                `📦 ऑर्डर #${shortId} पैक और सील हो गया है! अब यह डिस्पैच के लिए तैयार है।`,
+                `📦 Order #${shortId} is packed & sealed! It is now Ready for Dispatch.`
+            );
             if (order.user?._id) {
                 await notificationService.notify({
                     userId: order.user._id,
@@ -694,11 +721,21 @@ const refundAdvanceOrder = async (req, res) => {
         const custMobile = order.shippingAddress?.phone || order.user?.mobile;
         if (custMobile && refundAmount > 0) {
             const whatsappService = require('../services/whatsappService');
+            const notificationService = require('../services/notificationService');
+            const lang = await notificationService.resolveUserLanguage(order.user, custMobile);
             const shortId = order._id.toString().slice(-6).toUpperCase();
             const itemNames = shortlistedItems.map(i => i.name).filter(Boolean).join(', ');
             const msg = isPartialRefund
-                ? `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की अनुपलब्ध दवाई (${itemNames}) की अग्रिम राशि ₹${refundAmount.toFixed(2)} आपके ${refundMode} में रिफंड कर दी गई है${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}। शेष उपलब्ध दवाइयाँ पैक करके भेजी जा रही हैं।\n\nYour advance of ₹${refundAmount.toFixed(2)} for unavailable item(s) (${itemNames}) in Order #${shortId} has been refunded to your ${refundMode}${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}. Remaining in-stock medicines are being packed for delivery.`
-                : `नमस्ते ${order.user?.name || ''}, दवाई स्टॉक में उपलब्ध न होने के कारण आपका ऑर्डर #${shortId} रद्द कर दिया गया है और आपकी अग्रिम राशि ₹${refundAmount.toFixed(2)} आपके ${refundMode} में रिफंड कर दी गई है${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}।\n\nYour Order #${shortId} was cancelled as the medicine could not be restocked. Your advance of ₹${refundAmount.toFixed(2)} has been refunded to your ${refundMode}${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}.`;
+                ? notificationService.pickLang(
+                    lang,
+                    `नमस्ते ${order.user?.name || ''}, आपके ऑर्डर #${shortId} की अनुपलब्ध दवाई (${itemNames}) की अग्रिम राशि ₹${refundAmount.toFixed(2)} आपके ${refundMode} में रिफंड कर दी गई है${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}। शेष उपलब्ध दवाइयाँ पैक करके भेजी जा रही हैं।`,
+                    `Hello ${order.user?.name || ''}, your advance of ₹${refundAmount.toFixed(2)} for unavailable item(s) (${itemNames}) in Order #${shortId} has been refunded to your ${refundMode}${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}. Remaining in-stock medicines are being packed for delivery.`
+                )
+                : notificationService.pickLang(
+                    lang,
+                    `नमस्ते ${order.user?.name || ''}, दवाई स्टॉक में उपलब्ध न होने के कारण आपका ऑर्डर #${shortId} रद्द कर दिया गया है और आपकी अग्रिम राशि ₹${refundAmount.toFixed(2)} आपके ${refundMode} में रिफंड कर दी गई है${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}।`,
+                    `Hello ${order.user?.name || ''}, your Order #${shortId} was cancelled as the medicine could not be restocked. Your advance of ₹${refundAmount.toFixed(2)} has been refunded to your ${refundMode}${razorpayRefundId ? ` (Ref: ${razorpayRefundId})` : ''}.`
+                );
             whatsappService.sendMessage(custMobile, msg, { type: 'advance_refund', orderId: order._id }).catch(e =>
                 console.error('[WhatsApp] Refund notification failed:', e.message)
             );
@@ -943,14 +980,24 @@ const updateOrderDeliveryMode = async (req, res) => {
                 const payLink = order.prescription
                     ? `${frontendUrl}/checkout/${order.prescription}`
                     : `${frontendUrl}/track/${order._id}`;
-                const msg = `Delivery method for order #${shortId} updated to ${deliveryMode}. Please pay the additional delivery fee of ₹${chargeDiff.toFixed(2)} (Total pending: ₹${newBalance.toFixed(2)}) before dispatch: ${payLink}`;
-                const waMsg = `नमस्ते ${order.user.name || ''}, आपके ऑर्डर #${shortId} की डिलीवरी विधि "${deliveryMode}" कर दी गई है। कृपया अतिरिक्त डिलीवरी शुल्क ₹${chargeDiff.toFixed(2)} (कुल शेष: ₹${newBalance.toFixed(2)}) यहाँ जमा करें: ${payLink}`;
+                const custMobile = order.shippingAddress?.phone || order.user.mobile;
+                const lang = await notificationService.resolveUserLanguage(order.user, custMobile);
+                const msg = notificationService.pickLang(
+                    lang,
+                    `ऑर्डर #${shortId} की डिलीवरी विधि "${deliveryMode}" कर दी गई है। कृपया डिस्पैच से पहले अतिरिक्त डिलीवरी शुल्क ₹${chargeDiff.toFixed(2)} (कुल शेष: ₹${newBalance.toFixed(2)}) जमा करें: ${payLink}`,
+                    `Delivery method for order #${shortId} updated to ${deliveryMode}. Please pay the additional delivery fee of ₹${chargeDiff.toFixed(2)} (Total pending: ₹${newBalance.toFixed(2)}) before dispatch: ${payLink}`
+                );
+                const waMsg = notificationService.pickLang(
+                    lang,
+                    `नमस्ते ${order.user.name || ''}, आपके ऑर्डर #${shortId} की डिलीवरी विधि "${deliveryMode}" कर दी गई है। कृपया अतिरिक्त डिलीवरी शुल्क ₹${chargeDiff.toFixed(2)} (कुल शेष: ₹${newBalance.toFixed(2)}) यहाँ जमा करें: ${payLink}`,
+                    `Hello ${order.user.name || ''}, delivery method for your Order #${shortId} has been updated to "${deliveryMode}". Please pay the additional delivery fee of ₹${chargeDiff.toFixed(2)} (Total pending: ₹${newBalance.toFixed(2)}) here: ${payLink}`
+                );
                 await notificationService.notify({
                     userId: order.user._id,
                     type: 'SYSTEM',
                     message: msg,
                     whatsappMessage: waMsg,
-                    whatsapp: order.shippingAddress?.phone || order.user.mobile,
+                    whatsapp: custMobile,
                     referenceId: order._id,
                     onModel: 'Order',
                     io

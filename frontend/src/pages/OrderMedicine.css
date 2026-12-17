@@ -1079,6 +1079,47 @@
         text-align: center;
     }
 
+@media (max-width: 640px) {
+    .status-progress-bar {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 14px !important;
+        margin: 0 4px 24px !important;
+        padding-left: 4px !important;
+    }
+
+    .status-progress-bar::before {
+        top: 10px !important;
+        bottom: 10px !important;
+        left: 11px !important;
+        right: auto !important;
+        width: 2px !important;
+        height: auto !important;
+    }
+
+    .progress-line-fill {
+        display: none !important;
+    }
+
+    .progress-step {
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        width: 100% !important;
+        gap: 12px !important;
+    }
+
+    .progress-step .step-point {
+        flex-shrink: 0;
+    }
+
+    .progress-step span {
+        font-size: 12px !important;
+        text-align: left !important;
+        white-space: nowrap;
+    }
+}
+
     .order-modal-overlay {
         align-items: flex-start !important;
         padding-top: 20px !important;

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { formatShippingAddress } from '../../src/utils/addressHelper';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import RazorpayCheckout from 'react-native-razorpay';
 import api, { API_BASE_URL } from '../../src/services/api';
@@ -183,9 +184,8 @@ export default function SharedTrackerScreen() {
     { label: isHindi ? 'डिलीवर' : 'Delivered', idx: 5, icon: 'checkmark-circle-outline' }
   ];
 
-  const hasDispatchInfo = ['Assigned to Bus', 'Dispatched', 'In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered', 'Ready for Dispatch'].includes(order.status)
-    || Boolean(order.dispatchDetails?.busNumber)
-    || Boolean(order.partnerShop?.shopName);
+  const hasDispatchInfo = ['Assigned to Bus', 'Dispatched', 'In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered'].includes(order.status)
+    || Boolean(order.dispatchDetails?.busNumber);
   const busImage = resolveImageUrl(order.dispatchDetails?.busId?.image || order.dispatchDetails?.busImage);
   const bal = Number(order.advancePaymentDetails?.balanceDue) || 0;
   const isAdv = Boolean(order.advancePaymentDetails?.isAdvanceOrder);
@@ -342,7 +342,7 @@ export default function SharedTrackerScreen() {
                 <Text style={styles.cellLabel}>DRIVER & MOBILE</Text>
                 <Text style={styles.cellVal}>
                   {order.dispatchDetails?.driverName ? `${order.dispatchDetails.driverName} • ` : ''}
-                  {order.dispatchDetails?.conductorNumber || order.shippingAddress?.phone || 'N/A'}
+                  {order.dispatchDetails?.conductorNumber || (isHindi ? 'हैंडओवर पर दिखेगा' : 'Shared on handover')}
                 </Text>
               </View>
             </View>
@@ -448,8 +448,7 @@ export default function SharedTrackerScreen() {
                 {isHindi ? 'डिलीवरी पता' : 'Delivery Address'}
               </Text>
               <Text style={{ color: '#64748b', fontSize: 13, lineHeight: 19 }}>
-                {order.shippingAddress.street},{'\n'}
-                {order.shippingAddress.city}, {order.shippingAddress.state} - {order.shippingAddress.zip}
+                {formatShippingAddress(order.shippingAddress, { includeVillage: true, fallback: 'N/A' })}
               </Text>
             </View>
           )}

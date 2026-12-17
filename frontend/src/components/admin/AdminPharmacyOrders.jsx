@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api, { API_BASE_URL } from '../../services/api';
+import SwitchDeliveryModal from '../common/SwitchDeliveryModal';
+import { formatShippingAddress } from '../../utils/addressHelper';
 import { 
     ShoppingBag, 
     Search, 
@@ -49,6 +51,7 @@ const AdminPharmacyOrders = () => {
     const [statusFilter, setStatusFilter] = useState('All');
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [switchModal, setSwitchModal] = useState({ isOpen: false, order: null, targetMode: 'Home Delivery', loading: false });
     const [imageModalSrc, setImageModalSrc] = useState(null);
     const { showAlert } = useConfirm();
 
@@ -435,8 +438,7 @@ const AdminPharmacyOrders = () => {
                                             <div className="data-row">
                                                 <span className="data-label">Shipping Address</span>
                                                 <span className="data-value address">
-                                                    {selectedOrder.shippingAddress?.street},<br/>
-                                                    {selectedOrder.shippingAddress?.city}, {selectedOrder.shippingAddress?.state} - {selectedOrder.shippingAddress?.zip}
+                                                    {formatShippingAddress(selectedOrder.shippingAddress, { includeVillage: true, fallback: 'N/A' })}
                                                 </span>
                                             </div>
                                         </div>
@@ -476,45 +478,15 @@ const AdminPharmacyOrders = () => {
                                                     {selectedOrder.deliveryMode !== 'Home Delivery' ? (
                                                         <button
                                                             type="button"
-                                                            onClick={async () => {
-                                                                const pinPrompt = window.prompt('Enter/Confirm 6-digit Pincode for Door-to-Door (Delhivery):', selectedOrder.shippingAddress?.zip || '');
-                                                                if (pinPrompt === null) return;
-                                                                try {
-                                                                    const res = await api.patch(`/orders/${selectedOrder._id}/delivery-mode`, {
-                                                                        deliveryMode: 'Home Delivery',
-                                                                        shippingAddress: { zip: pinPrompt.trim() }
-                                                                    });
-                                                                    const updated = res.data.order;
-                                                                    setSelectedOrder(updated);
-                                                                    setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
-                                                                    toast.success(res.data.message || 'Switched to Door-to-Door (Delhivery)');
-                                                                } catch (e) {
-                                                                    toast.error(e.response?.data?.message || 'Failed to switch delivery mode');
-                                                                }
-                                                            }}
+                                                            onClick={() => setSwitchModal({ isOpen: true, order: selectedOrder, targetMode: 'Home Delivery', loading: false })}
                                                             style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
                                                         >
-                                                            Switch to Door-to-Door (Delhivery)
+                                                            Switch to Home Delivery (Delhivery)
                                                         </button>
                                                     ) : (
                                                         <button
                                                             type="button"
-                                                            onClick={async () => {
-                                                                const vilPrompt = window.prompt('Confirm Village / City for Bus / Partner Pickup:', selectedOrder.shippingAddress?.villageName || selectedOrder.shippingAddress?.city || '');
-                                                                if (vilPrompt === null) return;
-                                                                try {
-                                                                    const res = await api.patch(`/orders/${selectedOrder._id}/delivery-mode`, {
-                                                                        deliveryMode: 'Bus / Partner Shop Pickup',
-                                                                        shippingAddress: { villageName: vilPrompt.trim() }
-                                                                    });
-                                                                    const updated = res.data.order;
-                                                                    setSelectedOrder(updated);
-                                                                    setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
-                                                                    toast.success(res.data.message || 'Switched to Bus / Partner Shop Pickup');
-                                                                } catch (e) {
-                                                                    toast.error(e.response?.data?.message || 'Failed to switch delivery mode');
-                                                                }
-                                                            }}
+                                                            onClick={() => setSwitchModal({ isOpen: true, order: selectedOrder, targetMode: 'Bus / Partner Shop Pickup', loading: false })}
                                                             style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
                                                         >
                                                             Switch to Bus / Partner Shop Pickup
@@ -932,6 +904,35 @@ const AdminPharmacyOrders = () => {
                     </div>
                 </div>
             )}
+
+            <SwitchDeliveryModal
+                isOpen={switchModal.isOpen}
+                order={switchModal.order}
+                targetMode={switchModal.targetMode}
+                loading={switchModal.loading}
+                onClose={() => setSwitchModal({ isOpen: false, order: null, targetMode: 'Home Delivery', loading: false })}
+                onConfirm={async (inputVal) => {
+                    const { order, targetMode } = switchModal;
+                    if (!order) return;
+                    setSwitchModal(prev => ({ ...prev, loading: true }));
+                    try {
+                        const res = await api.patch(`/orders/${order._id}/delivery-mode`, {
+                            deliveryMode: targetMode,
+                            shippingAddress: targetMode === 'Home Delivery'
+                                ? { zip: inputVal }
+                                : { villageName: inputVal }
+                        });
+                        const updated = res.data.order;
+                        setSelectedOrder(updated);
+                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
+                        toast.success(res.data.message || `Switched to ${targetMode}`);
+                        setSwitchModal({ isOpen: false, order: null, targetMode: 'Home Delivery', loading: false });
+                    } catch (e) {
+                        toast.error(e.response?.data?.message || 'Failed to switch delivery mode');
+                        setSwitchModal(prev => ({ ...prev, loading: false }));
+                    }
+                }}
+            />
         </div>
     );
 };

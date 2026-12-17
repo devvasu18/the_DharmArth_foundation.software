@@ -230,10 +230,16 @@ exports.completeBalancePayment = async (razorpayOrderId, paymentId, io) => {
         });
 
         if (order.user) {
+            const lang = await NotificationService.resolveUserLanguage(order.user, order.user?.mobile);
+            const shortId = order._id.toString().slice(-6).toUpperCase();
             await NotificationService.notify({
                 userId: order.user._id,
                 type: 'ORDER_CONFIRMED',
-                message: `Your pending balance of ₹${payment.amount} for Order #${order._id.toString().slice(-6).toUpperCase()} is paid. Order is now Ready for Packing!`,
+                message: NotificationService.pickLang(
+                    lang,
+                    `ऑर्डर #${shortId} की शेष राशि ₹${payment.amount} का भुगतान हो गया है। ऑर्डर अब पैकिंग के लिए तैयार है!`,
+                    `Your pending balance of ₹${payment.amount} for Order #${shortId} is paid. Order is now Ready for Packing!`
+                ),
                 referenceId: order._id,
                 onModel: 'Order',
                 io

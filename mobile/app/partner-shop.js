@@ -122,6 +122,16 @@ export default function PartnerShopScreen() {
     }
   };
 
+  const handleResendOtp = async () => {
+    if (!selectedOrder) return;
+    try {
+      await api.post(`/partner-shop/orders/${selectedOrder._id}/resend-otp`);
+      Alert.alert('OTP Sent', 'Pickup OTP has been resent to the customer!');
+    } catch (e) {
+      Alert.alert('Error', e.response?.data?.message || 'Failed to resend OTP');
+    }
+  };
+
   const incomingOrders = orders.filter((o) =>
     ['Assigned to Bus', 'In Transit', 'Reached Destination', 'Ready for Dispatch', 'Out for Delivery'].includes(o.status)
   );
@@ -229,7 +239,7 @@ export default function PartnerShopScreen() {
                       Driver: {order.dispatchDetails?.driverName || 'N/A'} {driverPhone ? `(${driverPhone})` : ''}
                     </Text>
                     <Text style={styles.busMeta}>
-                      Stop: {order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || order.shippingAddress?.villageName || 'Assigned Stop'}
+                      Stop: {order.dispatchDetails?.pickupLocation || order.dispatchDetails?.pickupStoppage || order.shippingAddress?.stoppageName || order.shippingAddress?.villageName || order.partnerShop?.location || order.shippingAddress?.city || 'Assigned Stop'}
                     </Text>
                     <Text style={styles.busMeta}>
                       ETA: {order.dispatchDetails?.estimatedArrivalTime || 'On Schedule'}
@@ -305,6 +315,9 @@ export default function PartnerShopScreen() {
             )}
 
             <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={handleResendOtp} disabled={submitting}>
+                <Text style={styles.cancelBtnText}>Resend OTP</Text>
+              </TouchableOpacity>
               <TouchableOpacity style={styles.cancelBtn} onPress={() => setSelectedOrder(null)}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>

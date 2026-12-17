@@ -579,10 +579,16 @@ exports.approveAndCreateOrder = async (req, res) => {
             const io = req.app.get('io');
             const orderUser = await User.findById(prescription.user);
             if (orderUser) {
+                const lang = await notificationService.resolveUserLanguage(orderUser, orderUser.mobile);
+                const shortId = order._id.toString().slice(-6).toUpperCase();
                 await notificationService.notify({
                     userId: orderUser._id,
                     type: 'SYSTEM',
-                    message: `Your medicine order #${order._id.toString().slice(-6).toUpperCase()} has been placed (${paymentMethod || 'Online'}).`,
+                    message: notificationService.pickLang(
+                        lang,
+                        `आपका दवाई ऑर्डर #${shortId} सफलतापूर्वक दर्ज हो गया है (${paymentMethod || 'Online'})।`,
+                        `Your medicine order #${shortId} has been placed (${paymentMethod || 'Online'}).`
+                    ),
                     referenceId: prescription._id,
                     onModel: 'Prescription',
                     io
