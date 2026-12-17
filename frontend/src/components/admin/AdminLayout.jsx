@@ -31,6 +31,7 @@ const AdminLayout = () => {
     // Notification State
     const [notifications, setNotifications] = useState([]);
     const [unreadCount, setUnreadCount] = useState(0);
+    const [restockedCount, setRestockedCount] = useState(0);
     const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
     const [isHomeDropdownOpen, setHomeDropdownOpen] = useState(false);
     const [isEventsDropdownOpen, setEventsDropdownOpen] = useState(false);
@@ -55,6 +56,15 @@ const AdminLayout = () => {
             setUnreadCount(res.data.unreadCount || 0);
         } catch (err) {
             console.error("Failed to fetch notifications", err);
+        }
+    };
+
+    const fetchRestockedCount = async () => {
+        try {
+            const res = await api.get('/orders/advance-orders/restocked');
+            setRestockedCount(Array.isArray(res.data) ? res.data.length : 0);
+        } catch {
+            // Ignore for roles without Order Management view permission
         }
     };
 
@@ -144,7 +154,13 @@ const AdminLayout = () => {
             setUnreadCount(prev => prev + 1);
         });
 
+        socketRef.current.on('restock_alert', () => {
+            fetchRestockedCount();
+            fetchNotifications();
+        });
+
         fetchNotifications();
+        fetchRestockedCount();
 
         return () => {
             if (socketRef.current) socketRef.current.disconnect();
@@ -154,6 +170,10 @@ const AdminLayout = () => {
             }
         };
     }, [navigate]); // Only run on mount (and if navigate changes, which is stable)
+
+    useEffect(() => {
+        fetchRestockedCount();
+    }, [location.pathname]);
 
     // Handle Click Outside Notification Panel
     useEffect(() => {
@@ -460,9 +480,29 @@ const AdminLayout = () => {
                             }}
                             style={{ cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'center' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <FileText size={20} title={isSidebarCollapsed ? "Pharmacy" : ""} />
                                 <span className="admin-link-text">Pharmacy & Delivery</span>
+                                {restockedCount > 0 && (
+                                    <span
+                                        title={`${restockedCount} restocked advance order(s)`}
+                                        style={{
+                                            background: '#ef4444',
+                                            color: '#fff',
+                                            borderRadius: '999px',
+                                            fontSize: '10px',
+                                            fontWeight: '800',
+                                            minWidth: '18px',
+                                            height: '18px',
+                                            padding: '0 5px',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center'
+                                        }}
+                                    >
+                                        {restockedCount}
+                                    </span>
+                                )}
                             </div>
                             {!isSidebarCollapsed && <ChevronDown size={14} style={{ transform: isPharmacyDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: '0.2s' }} />}
                         </div>
@@ -494,8 +534,28 @@ const AdminLayout = () => {
                                     to="/admin/advance-orders/restocked"
                                     className={({ isActive }) => `admin-sublink ${isActive ? 'active-sub' : ''}`}
                                     onClick={() => window.innerWidth < 992 && setIsSidebarCollapsed(false)}
+                                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
                                 >
-                                    Restocked Advance Orders
+                                    <span>Restocked Advance Orders</span>
+                                    {restockedCount > 0 && (
+                                        <span
+                                            style={{
+                                                background: '#ef4444',
+                                                color: '#fff',
+                                                borderRadius: '999px',
+                                                fontSize: '10px',
+                                                fontWeight: '800',
+                                                minWidth: '18px',
+                                                height: '18px',
+                                                padding: '0 5px',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center'
+                                            }}
+                                        >
+                                            {restockedCount}
+                                        </span>
+                                    )}
                                 </NavLink>
                                 <NavLink
                                     to="/admin/dispatch"

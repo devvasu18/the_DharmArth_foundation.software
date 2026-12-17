@@ -245,11 +245,16 @@ exports.checkStockBulk = async (req, res) => {
 
 exports.triggerSync = async (req, res) => {
     try {
-        // Run sync in background
-        margService.sync().catch(err => console.error('Manual Sync Failed:', err));
-        res.json({ message: 'Sync process started in background.' });
+        const result = await margService.sync();
+        if (result?.message === 'Sync already in progress') {
+            return res.json({ message: 'MARG incremental sync is already in progress.', ...result });
+        }
+        res.json({
+            message: `MARG incremental sync completed (${result?.total || 0} updated records processed).`,
+            ...result
+        });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: error.message || 'MARG sync failed' });
     }
 };
 
