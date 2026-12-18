@@ -75,16 +75,47 @@ exports.getAllSubscriptions = async (req, res) => {
             // Find users matching the search as a referral code
             const usersWithCode = await User.find({ 
                 referralCode: { $regex: search, $options: 'i' } 
-            }).select('_id');
+            }).select('_id mobile');
             const userIds = usersWithCode.map(u => u._id);
+            const userMobiles = usersWithCode.map(u => u.mobile).filter(Boolean);
 
             query.$or = [
                 { donorName: { $regex: search, $options: 'i' } },
                 { donorMobile: { $regex: search, $options: 'i' } },
                 { subscriptionId: { $regex: search, $options: 'i' } },
-                { donorUserId: { $in: userIds } }
+                { donorUserId: { $in: userIds } },
+                ...(userMobiles.length > 0 ? [{ donorMobile: { $in: userMobiles } }] : [])
             ];
         }
+
+        const attachMissingDonorUsers = async (subs) => {
+            const User = require('../models/User');
+            const missingMobiles = [...new Set(
+                subs
+                    .filter(s => !s.donorUserId && s.donorMobile)
+                    .map(s => String(s.donorMobile).replace(/\D/g, '').slice(-10))
+                    .filter(Boolean)
+            )];
+            if (missingMobiles.length === 0) return subs;
+
+            const matchedUsers = await User.find({
+                mobile: { $in: missingMobiles }
+            }).select('_id name mobile referralCode').lean();
+            const userByMobile = new Map(
+                matchedUsers.map(u => [String(u.mobile || '').replace(/\D/g, '').slice(-10), u])
+            );
+
+            return subs.map(s => {
+                const obj = typeof s.toObject === 'function' ? s.toObject() : { ...s };
+                if (!obj.donorUserId && obj.donorMobile) {
+                    const cleanMob = String(obj.donorMobile).replace(/\D/g, '').slice(-10);
+                    if (userByMobile.has(cleanMob)) {
+                        obj.donorUserId = userByMobile.get(cleanMob);
+                    }
+                }
+                return obj;
+            });
+        };
 
         // If exportAll is true, bypass pagination
         if (exportAll === 'true') {
@@ -92,7 +123,7 @@ exports.getAllSubscriptions = async (req, res) => {
                 .populate('level1UserId', 'name mobile')
                 .populate('donorUserId', 'name mobile referralCode')
                 .sort({ createdAt: -1 });
-            return res.json(allSubscriptions);
+            return res.json(await attachMissingDonorUsers(allSubscriptions));
         }
 
         const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -106,8 +137,10 @@ exports.getAllSubscriptions = async (req, res) => {
             .skip(skip)
             .limit(parseInt(limit));
 
+        const enrichedSubscriptions = await attachMissingDonorUsers(subscriptions);
+
         res.json({
-            subscriptions,
+            subscriptions: enrichedSubscriptions,
             pagination: {
                 totalRecords,
                 totalPages,
