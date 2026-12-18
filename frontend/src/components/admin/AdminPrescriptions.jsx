@@ -47,6 +47,7 @@ const AdminPrescriptions = () => {
     const [customerSearch, setCustomerSearch] = useState('');
     const [doctors, setDoctors] = useState([]);
     const [selectedDoctorId, setSelectedDoctorId] = useState('');
+    const [showDoctorPicker, setShowDoctorPicker] = useState(false);
     const searchTimeoutRef = useRef(null);
 
     useEffect(() => {
@@ -76,39 +77,32 @@ const AdminPrescriptions = () => {
 
     useEffect(() => {
         if (selected) {
-            if (selected.status === 'Verified' || selected.status === 'Ordered') {
+            const hasSavedItems = Array.isArray(selected.verifiedItems) && selected.verifiedItems.length > 0;
+            const mappedItems = hasSavedItems
+                ? selected.verifiedItems.map(i => ({
+                    ...defaultItem,
+                    ...i,
+                    price: i.price ?? '',
+                    isManualAllowed: !i.margPID
+                }))
+                : [{ ...defaultItem }];
+
+            if (selected.status === 'Verified' || selected.status === 'Ordered' || selected.status === 'Rejected') {
                 setIsReadOnly(true);
-                setNote(selected.adminNote || '');
-                if (selected.verifiedItems && selected.verifiedItems.length > 0) {
-                    setVerifiedItems(selected.verifiedItems.map(i => ({
-                        ...defaultItem, 
-                        ...i, 
-                        price: i.price || '',
-                        isManualAllowed: !i.margPID
-                    })));
-                } else {
-                    setVerifiedItems([{ ...defaultItem }]);
-                }
+                setNote(selected.rejectionReason || selected.adminNote || '');
+                setVerifiedItems(mappedItems);
             } else if (selected.status === 'Doctor Approval Pending') {
                 setIsReadOnly(true);
                 setNote(selected.adminNote || 'Doctor permission requested. Awaiting decision on Doctor Dashboard.');
-                if (selected.verifiedItems && selected.verifiedItems.length > 0) {
-                    setVerifiedItems(selected.verifiedItems.map(i => ({
-                        ...defaultItem, 
-                        ...i, 
-                        price: i.price || '',
-                        isManualAllowed: !i.margPID
-                    })));
-                } else {
-                    setVerifiedItems([{ ...defaultItem }]);
-                }
+                setVerifiedItems(mappedItems);
             } else {
                 setIsReadOnly(false);
-                setNote('');
-                setVerifiedItems([{ ...defaultItem }]);
+                setNote(selected.adminNote || '');
+                setVerifiedItems(mappedItems);
             }
         }
         setErrors([]);
+        setShowDoctorPicker(false);
     }, [selected]);
 
     const fetchPrescriptions = async () => {
@@ -347,19 +341,28 @@ const AdminPrescriptions = () => {
                 return;
             }
         } else if (status === 'Doctor Approval Pending') {
-            const hasAnyItem = verifiedItems.some(i => i.medicineName && i.medicineName.trim() !== '');
-            if (hasAnyItem) {
-                const newErrors = [];
-                verifiedItems.forEach((item, index) => {
-                    if (item.medicineName && (!item.quantity || item.price === '' || item.price === null || item.price === undefined)) {
+            const validItems = verifiedItems.filter(i => i.medicineName && i.medicineName.trim() !== '');
+            if (validItems.length === 0) {
+                toast.error("Please select at least one medicine before requesting Doctor permission.");
+                return;
+            }
+            const newErrors = [];
+            let totalAmount = 0;
+            verifiedItems.forEach((item, index) => {
+                if (item.medicineName && item.medicineName.trim() !== '') {
+                    const priceNum = Number(item.price);
+                    const qtyNum = Number(item.quantity);
+                    if (!qtyNum || qtyNum <= 0 || isNaN(priceNum) || priceNum <= 0) {
                         newErrors.push(index);
+                    } else {
+                        totalAmount += priceNum;
                     }
-                });
-                if (newErrors.length > 0) {
-                    setErrors(newErrors);
-                    toast.error("Please fill quantity and price for entered medicines.");
-                    return;
                 }
+            });
+            if (newErrors.length > 0 || totalAmount <= 0) {
+                setErrors(newErrors);
+                toast.error("Please enter valid medicine quantity and price (total amount must be greater than ₹0) before requesting Doctor permission.");
+                return;
             }
         }
         setErrors([]);
@@ -377,6 +380,8 @@ const AdminPrescriptions = () => {
                     : (status === 'Verified' ? "Prescription verified & User notified!" : "Prescription marked as Rejected")
             );
             setSelected(null);
+            setShowDoctorPicker(false);
+            setSelectedDoctorId('');
             setVerifiedItems([{ ...defaultItem }]);
             setNote('');
             fetchPrescriptions();
@@ -472,7 +477,12 @@ const AdminPrescriptions = () => {
                                         )}
                                     </div>
                                     <div className="meta">
-                                        <h4>{p.user?.name || p.guestName || 'Guest User'}</h4>
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '2px' }}>
+                                            <h4 style={{ margin: 0 }}>{p.user?.name || p.guestName || 'Guest User'}</h4>
+                                            <span style={{ fontSize: '10px', fontWeight: '800', color: '#475569', background: '#f1f5f9', padding: '1px 6px', borderRadius: '6px', fontFamily: 'monospace' }}>
+                                                #{String(p._id).slice(-8).toUpperCase()}
+                                            </span>
+                                        </div>
                                         {p.orderSource === 'Created by Medical/Admin' && (
                                             <div style={{
                                                 fontSize: '10px',
@@ -541,7 +551,12 @@ const AdminPrescriptions = () => {
                                         <User size={20} />
                                     </div>
                                     <div>
-                                        <h3>{selected.user?.name || selected.guestName || 'Guest User'}</h3>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                            <h3 style={{ margin: 0 }}>{selected.user?.name || selected.guestName || 'Guest User'}</h3>
+                                            <span style={{ fontSize: '11px', fontWeight: '800', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '2px 8px', borderRadius: '8px', fontFamily: 'monospace' }}>
+                                                ID: #{String(selected._id).slice(-8).toUpperCase()}
+                                            </span>
+                                        </div>
                                         <div className="user-sub">
                                             <span><Phone size={12} /> {selected.user?.mobile || selected.guestMobile}</span>
                                             <span className="sep">•</span>
@@ -602,7 +617,7 @@ const AdminPrescriptions = () => {
                             <div className={`master-grid ${selected.image ? 'has-image' : 'no-image'}`}>
                                 {/* Left: Sticky/Scrollable Prescription Image(s) */}
                                 {(selected.images?.length > 0 || selected.image) && (
-                                    <div className="image-view-pane" style={{ flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+                                    <div className="image-view-pane" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
                                         {(selected.images?.length > 0 ? selected.images : [selected.image]).map((imgUrl, imgIdx) => (
                                             <div key={imgIdx} className="img-wrapper" onClick={() => setImageModalSrc(imgUrl)}>
                                                 <img src={imgUrl} alt={`Prescription ${imgIdx + 1}`} />
@@ -1055,23 +1070,41 @@ const AdminPrescriptions = () => {
 
                                     {!isReadOnly && (
                                         <div className="action-footer" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                                            <div style={{ padding: '12px 14px', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '10px' }}>
-                                                <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#5b21b6', marginBottom: '6px' }}>
-                                                    Assign Specific Doctor (Optional — used for Request Doctor Permission)
-                                                </label>
-                                                <select
-                                                    value={selectedDoctorId}
-                                                    onChange={(e) => setSelectedDoctorId(e.target.value)}
-                                                    style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #c4b5fd', background: '#fff', fontSize: '13px', fontWeight: '600', color: '#1e293b' }}
-                                                >
-                                                    <option value="">All Available Doctors (Shared Queue)</option>
-                                                    {doctors.map(doc => (
-                                                        <option key={doc._id} value={doc._id}>
-                                                            Dr. {doc.name} ({doc.mobile})
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
+                                            {showDoctorPicker && (
+                                                <div style={{ padding: '14px', background: '#f5f3ff', border: '1.5px solid #c4b5fd', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                                    <label style={{ display: 'block', fontSize: '12.5px', fontWeight: '800', color: '#5b21b6' }}>
+                                                        Select Doctor to Request Permission
+                                                    </label>
+                                                    <select
+                                                        value={selectedDoctorId}
+                                                        onChange={(e) => setSelectedDoctorId(e.target.value)}
+                                                        style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #c4b5fd', background: '#fff', fontSize: '13px', fontWeight: '600', color: '#1e293b' }}
+                                                    >
+                                                        <option value="">All Available Doctors (Shared Queue)</option>
+                                                        {doctors.map(doc => (
+                                                            <option key={doc._id} value={doc._id}>
+                                                                Dr. {doc.name} ({doc.mobile})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setShowDoctorPicker(false)}
+                                                            style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontWeight: '600', fontSize: '13px', cursor: 'pointer' }}
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleVerify('Doctor Approval Pending')}
+                                                            style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: '700', fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                                                        >
+                                                            <Stethoscope size={15} /> Confirm &amp; Send to Doctor
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
                                             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                                             <button 
                                                 type="button" 
@@ -1084,13 +1117,15 @@ const AdminPrescriptions = () => {
                                             <button 
                                                 type="button" 
                                                 className="btn-approve-p" 
-                                                onClick={() => handleVerify('Doctor Approval Pending')}
+                                                disabled={verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0}
+                                                onClick={() => setShowDoctorPicker(true)}
                                                 style={{ 
                                                     flex: 1.5, 
                                                     minWidth: '220px', 
-                                                    backgroundColor: '#7c3aed', 
-                                                    borderColor: '#6d28d9',
+                                                    backgroundColor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? '#cbd5e1' : '#7c3aed', 
+                                                    borderColor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? '#94a3b8' : '#6d28d9',
                                                     color: '#ffffff',
+                                                    cursor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? 'not-allowed' : 'pointer',
                                                     boxShadow: '0 8px 16px rgba(124, 58, 237, 0.25)' 
                                                 }}
                                             >

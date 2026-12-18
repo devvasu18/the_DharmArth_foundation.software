@@ -504,14 +504,21 @@ const AdminOrderMedicine = () => {
 
         // 4. Validate medicine items list
         const newErrors = [];
+        let totalAmount = 0;
         verifiedItems.forEach((item, index) => {
             if (!item.medicineName || !item.quantity || item.price === '' || item.price === null || item.price === undefined) {
                 newErrors.push(index);
+            } else {
+                totalAmount += Number(item.price) || 0;
             }
         });
         if (newErrors.length > 0) {
             setErrors(newErrors);
             toast.error("Please fill all details for all medicines.");
+            return;
+        }
+        if (isDoctorRequest && totalAmount <= 0) {
+            toast.error("Total medicine amount must be greater than ₹0 before requesting Doctor permission.");
             return;
         }
 
@@ -1284,9 +1291,16 @@ const AdminOrderMedicine = () => {
                     <button 
                         type="button" 
                         className="btn-approve-p" 
-                        disabled={submitting}
+                        disabled={submitting || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0}
                         onClick={() => handleFormSubmit(true)}
-                        style={{ flex: 1, minWidth: '220px', height: '52px', fontSize: '1rem', backgroundColor: '#7c3aed' }}
+                        style={{
+                            flex: 1,
+                            minWidth: '220px',
+                            height: '52px',
+                            fontSize: '1rem',
+                            backgroundColor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? '#cbd5e1' : '#7c3aed',
+                            cursor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? 'not-allowed' : 'pointer'
+                        }}
                     >
                         <AlertCircle size={18} /> {submitting ? "Sending..." : "Request Doctor Permission"}
                     </button>
