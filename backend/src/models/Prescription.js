@@ -73,7 +73,7 @@ const prescriptionSchema = new mongoose.Schema({
         },
         estimatedArrivalDays: Number,
         alternativeSuggested: String,
-        margPID: Number,
+        margPID: String,
         margPack: Number,
         margPackName: String,
         strips: Number,
