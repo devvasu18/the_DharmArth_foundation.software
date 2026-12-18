@@ -143,7 +143,16 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             orderType: 'Medicine',
             orderSource: prescription.orderSource || 'Website',
             deliveryMode: prescription.deliveryMode || 'Bus / Partner Shop Pickup',
-            busPickupType
+            busPickupType,
+            ...(prescription.doctorConsultation?.required ? {
+                doctorConsultation: {
+                    required: true,
+                    doctorId: prescription.doctorConsultation.doctorId,
+                    status: prescription.doctorConsultation.status,
+                    decisionNotes: prescription.doctorConsultation.notes || '',
+                    consultedAt: prescription.doctorConsultation.decidedAt || undefined
+                }
+            } : {})
         });
 
         // 2. Update prescription state

@@ -123,6 +123,7 @@ const getAllOrders = async (req, res) => {
         
         const orders = await Order.find(query)
             .populate('user', 'name mobile')
+            .populate('doctorConsultation.doctorId', 'name mobile email')
             .populate('dispatchDetails.busId')
             .sort({ createdAt: -1 })
             .skip(skip)

@@ -158,6 +158,7 @@ exports.getAllPrescriptions = async (req, res) => {
         const total = await Prescription.countDocuments(query);
         const prescriptions = await Prescription.find(query)
             .populate('user', 'name mobile email')
+            .populate('doctorConsultation.doctorId', 'name mobile email')
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(parseInt(limit));
@@ -223,7 +224,8 @@ exports.verifyPrescription = async (req, res) => {
             prescription.verifiedItems = itemsToSave;
             prescription.doctorConsultation = {
                 required: true,
-                status: 'Pending'
+                status: 'Pending',
+                ...(req.body.doctorId ? { doctorId: req.body.doctorId } : {})
             };
             prescription.adminNote = adminNote || 'Doctor permission requested by Pharmacist';
             prescription.verificationLog.push({
@@ -505,7 +507,16 @@ exports.approveAndCreateOrder = async (req, res) => {
             orderType: 'Medicine',
             orderSource: prescription.orderSource || 'Website',
             deliveryMode: effectiveDeliveryMode,
-            busPickupType
+            busPickupType,
+            ...(prescription.doctorConsultation?.required ? {
+                doctorConsultation: {
+                    required: true,
+                    doctorId: prescription.doctorConsultation.doctorId,
+                    status: prescription.doctorConsultation.status,
+                    decisionNotes: prescription.doctorConsultation.notes || '',
+                    consultedAt: prescription.doctorConsultation.decidedAt || undefined
+                }
+            } : {})
         });
 
         if (isPartnerCod || isWallet) {
@@ -733,7 +744,7 @@ exports.getGuestHistory = async (req, res) => {
 // @access  Private/Admin
 exports.createAdminOrder = async (req, res) => {
     try {
-        const { userMobile, userName, shippingAddress, verifiedItems, adminNote, requiresDoctorConsultation, recipientDetails, courseDays } = req.body;
+        const { userMobile, userName, shippingAddress, verifiedItems, adminNote, requiresDoctorConsultation, doctorId, recipientDetails, courseDays } = req.body;
 
         if (!userMobile) {
             return res.status(400).json({ message: 'User mobile number is required' });
@@ -791,7 +802,8 @@ exports.createAdminOrder = async (req, res) => {
             orderSource: 'Phone Call Intake',
             doctorConsultation: {
                 required: isDocReq,
-                status: isDocReq ? 'Pending' : 'Not Required'
+                status: isDocReq ? 'Pending' : 'Not Required',
+                ...(isDocReq && doctorId ? { doctorId } : {})
             },
             verifiedItems: verifiedItems.map(item => ({
                 ...item,

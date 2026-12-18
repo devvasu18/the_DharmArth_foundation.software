@@ -444,6 +444,29 @@ const AdminPharmacyOrders = () => {
                                         </div>
                                     </section>
 
+                                    {selectedOrder.doctorConsultation?.required && (
+                                        <section className="customer-info-pane" style={{
+                                            borderColor: selectedOrder.doctorConsultation.status === 'Approved' ? '#86efac' : selectedOrder.doctorConsultation.status === 'Rejected' ? '#fca5a5' : '#ddd6fe',
+                                            background: selectedOrder.doctorConsultation.status === 'Approved' ? '#f0fdf4' : selectedOrder.doctorConsultation.status === 'Rejected' ? '#fef2f2' : '#f5f3ff',
+                                            marginBottom: '12px'
+                                        }}>
+                                            <div className="pane-header" style={{ background: 'rgba(255,255,255,0.65)', borderBottomColor: '#e2e8f0' }}>
+                                                <div className="icon-circle" style={{ background: '#7c3aed', color: 'white' }}><CheckCircle size={18}/></div>
+                                                <h3>Doctor Consultation Action</h3>
+                                            </div>
+                                            <div className="pane-content" style={{ fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                                <div><strong>Doctor:</strong> {selectedOrder.doctorConsultation.doctorId?.name ? `Dr. ${selectedOrder.doctorConsultation.doctorId.name}` : 'All Available Doctors (Pending)'}</div>
+                                                <div><strong>Action Taken:</strong> {selectedOrder.doctorConsultation.status || 'Pending'}</div>
+                                                {selectedOrder.doctorConsultation.decisionNotes && (
+                                                    <div><strong>Doctor Notes:</strong> {selectedOrder.doctorConsultation.decisionNotes}</div>
+                                                )}
+                                                {selectedOrder.doctorConsultation.consultedAt && (
+                                                    <div><strong>Decided At:</strong> {new Date(selectedOrder.doctorConsultation.consultedAt).toLocaleString()}</div>
+                                                )}
+                                            </div>
+                                        </section>
+                                    )}
+
                                     {(selectedOrder.packingDetails?.startedByName || selectedOrder.packingDetails?.packedByName || selectedOrder.packingDetails?.dispatchedByName) && (
                                         <section className="customer-info-pane" style={{borderColor: '#cbd5e1', background: '#f8fafc', marginBottom: '12px'}}>
                                             <div className="pane-header" style={{background: '#f1f5f9', borderBottomColor: '#e2e8f0'}}>

@@ -66,6 +66,8 @@ const AdminOrderMedicine = () => {
     const [adminNote, setAdminNote] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [createdPrescription, setCreatedPrescription] = useState(null);
+    const [doctors, setDoctors] = useState([]);
+    const [selectedDoctorId, setSelectedDoctorId] = useState('');
 
     // Recipient & Duration States
     const [recipientType, setRecipientType] = useState('Self'); // 'Self' | 'Other'
@@ -75,6 +77,9 @@ const AdminOrderMedicine = () => {
 
     useEffect(() => {
         fetchPharmacyConfig();
+        api.get('/doctor/list')
+            .then(res => setDoctors(Array.isArray(res.data) ? res.data : []))
+            .catch(() => {});
     }, []);
 
     const fetchPharmacyConfig = async () => {
@@ -519,6 +524,7 @@ const AdminOrderMedicine = () => {
                 verifiedItems,
                 adminNote,
                 requiresDoctorConsultation: Boolean(isDoctorRequest),
+                doctorId: isDoctorRequest && selectedDoctorId ? selectedDoctorId : undefined,
                 courseDays: Number(courseDays) || 15,
                 recipientDetails: {
                     type: recipientType,
@@ -1246,6 +1252,24 @@ const AdminOrderMedicine = () => {
                         />
                     </div>
                 </section>
+
+                <div style={{ marginTop: '14px', padding: '14px 16px', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '12px' }}>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#5b21b6', marginBottom: '6px' }}>
+                        Assign Specific Doctor (Optional — used when clicking Request Doctor Permission)
+                    </label>
+                    <select
+                        value={selectedDoctorId}
+                        onChange={(e) => setSelectedDoctorId(e.target.value)}
+                        style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #c4b5fd', background: '#fff', fontSize: '13px', fontWeight: '600', color: '#1e293b' }}
+                    >
+                        <option value="">All Available Doctors (Shared Queue)</option>
+                        {doctors.map(doc => (
+                            <option key={doc._id} value={doc._id}>
+                                Dr. {doc.name} ({doc.mobile})
+                            </option>
+                        ))}
+                    </select>
+                </div>
 
                 <div className="action-footer" style={{ border: 'none', margin: '20px 0 0 0', padding: 0, position: 'static', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
                     <button 

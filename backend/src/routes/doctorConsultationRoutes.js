@@ -6,6 +6,32 @@ const { protect, requirePortalRole } = require('../middlewares/authMiddleware');
 const requireDoctor = requirePortalRole(['doctor']);
 
 /**
+ * @desc    Get list of active doctors for assignment dropdown
+ * @route   GET /api/doctor/list
+ * @access  Private (Staff / Admin)
+ */
+router.get('/list', protect, async (req, res) => {
+    try {
+        const User = require('../models/User');
+        const users = await User.find({
+            isDeleted: { $ne: true },
+            isSuspended: { $ne: true }
+        })
+            .populate('roles', 'name')
+            .select('name mobile email roles');
+
+        const doctors = (users || []).filter(u =>
+            Array.isArray(u.roles) && u.roles.some(r => String(r?.name || '').toLowerCase().includes('doctor'))
+        );
+
+        res.json(doctors);
+    } catch (error) {
+        console.error('Error fetching doctors list:', error);
+        res.status(500).json({ message: 'Failed to load doctors list' });
+    }
+});
+
+/**
  * @desc    Get all pending doctor consultations (Schedule H/H1 or requested permission)
  * @route   GET /api/doctor/consultations
  * @access  Private (Doctor / SuperAdmin)

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import api from '../services/api';
+import { io } from 'socket.io-client';
+import api, { API_BASE_URL } from '../services/api';
 import StaffPortalHeader from '../components/layout/StaffPortalHeader';
 import toast from 'react-hot-toast';
 import {
@@ -18,6 +19,14 @@ const DoctorDashboard = () => {
 
     useEffect(() => {
         fetchConsultations();
+    }, [filter]);
+
+    useEffect(() => {
+        const socket = io(API_BASE_URL, { withCredentials: true });
+        socket.emit('join_admin_notifications');
+        const refresh = () => fetchConsultations();
+        socket.on('doctor_consultation_requested', refresh);
+        return () => socket.disconnect();
     }, [filter]);
 
     const fetchConsultations = async () => {
@@ -193,7 +202,13 @@ const DoctorDashboard = () => {
                                                         <td>{med.dosage || med.frequency || 'As directed'}</td>
                                                         <td>{med.quantity || 1}</td>
                                                         <td>
-                                                            <span className="badge-warning">Req. Approval</span>
+                                                            {selectedConsultation.doctorConsultation?.status === 'Approved' ? (
+                                                                <span className="status-pill approved" style={{ padding: '4px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}>Approved</span>
+                                                            ) : selectedConsultation.doctorConsultation?.status === 'Rejected' ? (
+                                                                <span className="status-pill rejected" style={{ padding: '4px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: '700' }}>Rejected</span>
+                                                            ) : (
+                                                                <span className="badge-warning">Req. Approval</span>
+                                                            )}
                                                         </td>
                                                     </tr>
                                                 ))}

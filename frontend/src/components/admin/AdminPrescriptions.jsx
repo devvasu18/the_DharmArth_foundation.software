@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import api from '../../services/api';
+import { io } from 'socket.io-client';
+import api, { API_BASE_URL } from '../../services/api';
 import { Check, X, Eye, Package, Truck, Search, User, Phone, Calendar, AlertCircle, Trash2, Plus, Edit2, Lock, Share2, Stethoscope } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import toast from 'react-hot-toast';
@@ -44,7 +45,15 @@ const AdminPrescriptions = () => {
     const [isSearching, setIsSearching] = useState(false);
     const [statusFilter, setStatusFilter] = useState('Pending'); // 'Pending', 'Verified', 'All'
     const [customerSearch, setCustomerSearch] = useState('');
+    const [doctors, setDoctors] = useState([]);
+    const [selectedDoctorId, setSelectedDoctorId] = useState('');
     const searchTimeoutRef = useRef(null);
+
+    useEffect(() => {
+        api.get('/doctor/list')
+            .then(res => setDoctors(Array.isArray(res.data) ? res.data : []))
+            .catch(() => {});
+    }, []);
 
     const handleCopyLink = (prescriptionId) => {
         const url = `${window.location.origin}/checkout/${prescriptionId}`;
@@ -54,6 +63,15 @@ const AdminPrescriptions = () => {
 
     useEffect(() => {
         fetchPrescriptions();
+    }, [statusFilter]);
+
+    useEffect(() => {
+        const socket = io(API_BASE_URL, { withCredentials: true });
+        socket.emit('join_admin_notifications');
+        const refresh = () => fetchPrescriptions();
+        socket.on('new_prescription_request', refresh);
+        socket.on('doctor_consultation_requested', refresh);
+        return () => socket.disconnect();
     }, [statusFilter]);
 
     useEffect(() => {
@@ -350,7 +368,8 @@ const AdminPrescriptions = () => {
                 status,
                 verifiedItems: (status === 'Verified' || status === 'Doctor Approval Pending') ? verifiedItems : [],
                 adminNote: note,
-                requiresDoctorConsultation: status === 'Doctor Approval Pending'
+                requiresDoctorConsultation: status === 'Doctor Approval Pending',
+                doctorId: status === 'Doctor Approval Pending' && selectedDoctorId ? selectedDoctorId : undefined
             });
             toast.success(
                 status === 'Doctor Approval Pending'
@@ -546,6 +565,39 @@ const AdminPrescriptions = () => {
                                 </div>
                                 <button className="btn-close-p" onClick={() => setSelected(null)}>✕</button>
                             </div>
+
+                            {selected.doctorConsultation?.required && (
+                                <div style={{
+                                    margin: '0 0 16px 0',
+                                    padding: '12px 16px',
+                                    borderRadius: '12px',
+                                    border: `1px solid ${selected.doctorConsultation.status === 'Approved' ? '#86efac' : selected.doctorConsultation.status === 'Rejected' ? '#fca5a5' : '#ddd6fe'}`,
+                                    background: selected.doctorConsultation.status === 'Approved' ? '#f0fdf4' : selected.doctorConsultation.status === 'Rejected' ? '#fef2f2' : '#f5f3ff',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '4px',
+                                    fontSize: '13px'
+                                }}>
+                                    <div style={{ fontWeight: '800', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        <Stethoscope size={16} color="#7c3aed" />
+                                        Doctor Consultation: {selected.doctorConsultation.status || 'Pending'}
+                                    </div>
+                                    <div>
+                                        <strong>Doctor:</strong>{' '}
+                                        {selected.doctorConsultation.doctorId?.name
+                                            ? `Dr. ${selected.doctorConsultation.doctorId.name}`
+                                            : 'All Available Doctors (Unassigned)'}
+                                    </div>
+                                    {selected.doctorConsultation.notes && (
+                                        <div><strong>Doctor Notes:</strong> {selected.doctorConsultation.notes}</div>
+                                    )}
+                                    {selected.doctorConsultation.decidedAt && (
+                                        <div style={{ fontSize: '12px', color: '#475569' }}>
+                                            <strong>Decided At:</strong> {new Date(selected.doctorConsultation.decidedAt).toLocaleString()}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             <div className={`master-grid ${selected.image ? 'has-image' : 'no-image'}`}>
                                 {/* Left: Sticky/Scrollable Prescription Image(s) */}
@@ -1002,7 +1054,25 @@ const AdminPrescriptions = () => {
                                     </section>
 
                                     {!isReadOnly && (
-                                        <div className="action-footer" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                                        <div className="action-footer" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                            <div style={{ padding: '12px 14px', background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '10px' }}>
+                                                <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#5b21b6', marginBottom: '6px' }}>
+                                                    Assign Specific Doctor (Optional — used for Request Doctor Permission)
+                                                </label>
+                                                <select
+                                                    value={selectedDoctorId}
+                                                    onChange={(e) => setSelectedDoctorId(e.target.value)}
+                                                    style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #c4b5fd', background: '#fff', fontSize: '13px', fontWeight: '600', color: '#1e293b' }}
+                                                >
+                                                    <option value="">All Available Doctors (Shared Queue)</option>
+                                                    {doctors.map(doc => (
+                                                        <option key={doc._id} value={doc._id}>
+                                                            Dr. {doc.name} ({doc.mobile})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                                             <button 
                                                 type="button" 
                                                 className="btn-reject-p" 
@@ -1034,6 +1104,7 @@ const AdminPrescriptions = () => {
                                             >
                                                 <Check size={18} /> Approve & notify User
                                             </button>
+                                            </div>
                                         </div>
                                     )}
                                 </div>
