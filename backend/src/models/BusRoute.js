@@ -7,7 +7,7 @@ const busRouteSchema = new mongoose.Schema({
         unique: true
     },
     stops: [{
-        type: String,
+        type: mongoose.Schema.Types.Mixed,
         required: true
     }],
     isActive: {

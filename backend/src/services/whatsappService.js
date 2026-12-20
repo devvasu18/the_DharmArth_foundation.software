@@ -514,7 +514,20 @@ class WhatsappService {
         const dispatchTime = details?.dispatchedAt
             ? new Date(details.dispatchedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
             : new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-        const arrivalTime = details?.estimatedArrivalTime || 'As per schedule';
+        const rawArrivalTime = String(details?.estimatedArrivalTime || 'As per schedule').trim();
+        let arrivalTime = rawArrivalTime;
+        if (lang === 'hi') {
+            const minsMatch = rawArrivalTime.match(/^\+?(\d+)\s*mins?\s+from\s+bus\s+start$/i);
+            if (minsMatch) {
+                arrivalTime = `बस शुरू होने के ${minsMatch[1]} मिनट बाद`;
+            } else if (/^when\s+bus\s+departs$/i.test(rawArrivalTime)) {
+                arrivalTime = 'बस रवाना होने पर';
+            } else if (/^as\s+per\s+schedule$/i.test(rawArrivalTime)) {
+                arrivalTime = 'निर्धारित समय के अनुसार';
+            } else if (/^updated$/i.test(rawArrivalTime)) {
+                arrivalTime = 'अपडेट किया गया';
+            }
+        }
         const busPhoto = details?.busImage ? `\nBus Photo: ${details.busImage}` : '';
 
         const template = await this._getTemplate('whatsapp_delivery_assignment_template', lang)

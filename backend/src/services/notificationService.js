@@ -43,6 +43,29 @@ class NotificationService {
         return lang === 'hi' ? hiText : enText;
     }
 
+    formatEtaForLang(eta, lang) {
+        const raw = String(eta || '').trim();
+        if (!raw) {
+            return lang === 'hi' ? 'निर्धारित समय के अनुसार' : 'As per schedule';
+        }
+        if (lang !== 'hi') return raw;
+
+        const minsMatch = raw.match(/^\+?(\d+)\s*mins?\s+from\s+bus\s+start$/i);
+        if (minsMatch) {
+            return `बस शुरू होने के ${minsMatch[1]} मिनट बाद`;
+        }
+        if (/^when\s+bus\s+departs$/i.test(raw)) {
+            return 'बस रवाना होने पर';
+        }
+        if (/^as\s+per\s+schedule$/i.test(raw)) {
+            return 'निर्धारित समय के अनुसार';
+        }
+        if (/^updated$/i.test(raw)) {
+            return 'अपडेट किया गया';
+        }
+        return raw;
+    }
+
     /**
      * Send notification to a specific user or admin
      */
@@ -383,11 +406,12 @@ class NotificationService {
         const d = order.dispatchDetails || {};
         const busLabel = `${d.busName || d.vehicleName || 'Bus'} (${d.busNumber || 'N/A'})`;
         const driverInfo = d.driverName ? `${d.driverName} (${d.conductorNumber || 'N/A'})` : (d.conductorNumber || 'N/A');
-        const eta = d.estimatedArrivalTime || 'As per schedule';
+        const rawEta = d.estimatedArrivalTime || 'As per schedule';
         const stop = d.pickupLocation || d.pickupStoppage || order.shippingAddress?.villageName || 'Assigned Stop';
 
         const custMobile = order.shippingAddress?.phone || user?.mobile;
         const custLang = await this.resolveUserLanguage(user, custMobile);
+        const eta = this.formatEtaForLang(rawEta, custLang);
         const custMsg = this.pickLang(
             custLang,
             `🚌 ऑर्डर #${shortId} बस ${busLabel} को सौंप दिया गया है। ड्राइवर: ${driverInfo}। स्टॉप: ${stop}। अनुमानित आगमन: ${eta}।`,
@@ -395,35 +419,38 @@ class NotificationService {
         );
         const custWa = this.pickLang(
             custLang,
-            `नमस्ते ${user?.name || ''}, आपका ऑर्डर #${shortId} बस ${busLabel} को सौंप दिया गया है। 🚌\nड्राइवर: ${driverInfo}\nपिकअप स्थान: ${stop}\nअनुमानित आगमन: ${eta}\nलाइव ट्रैक: ${trackerUrl}`,
-            `Hello ${user?.name || ''}, your Order #${shortId} has been assigned to ${busLabel}. 🚌\nDriver: ${driverInfo}\nPickup Stop: ${stop}\nExpected Arrival: ${eta}\nTrack live: ${trackerUrl}`
+            `नमस्ते ${user?.name || ''}, आपका ऑर्डर #${shortId} बस ${busLabel} को सौंप दिया गया है। 🚌\nड्राइवर: ${driverInfo}\nपिकअप स्थान: ${stop}\nअनुमानित आगमन: ${eta}`,
+            `Hello ${user?.name || ''}, your Order #${shortId} has been assigned to ${busLabel}. 🚌\nDriver: ${driverInfo}\nPickup Stop: ${stop}\nExpected Arrival: ${eta}`
         );
 
-        if (user?._id) {
-            await this.notify({
-                userId: user._id,
-                type: 'ORDER_ASSIGNED_TO_BUS',
-                message: custMsg,
-                whatsappMessage: custWa,
-                referenceId: order._id,
-                onModel: 'Order',
-                whatsapp: custMobile,
-                dedupKey: `order_${order._id}_assigned_bus_${d.busNumber || 'na'}`,
-                io
-            });
-        } else if (custMobile) {
-            await whatsappService.sendMessage(custMobile, custWa, {
-                dedupKey: `order_${order._id}_assigned_bus_${d.busNumber || 'na'}`,
-                orderId: order._id
-            });
+        if (order.busPickupType !== 'Partner Shop') {
+            if (user?._id) {
+                await this.notify({
+                    userId: user._id,
+                    type: 'ORDER_ASSIGNED_TO_BUS',
+                    message: custMsg,
+                    whatsappMessage: custWa,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    whatsapp: custMobile,
+                    dedupKey: `order_${order._id}_assigned_bus_${d.busNumber || 'na'}`,
+                    io
+                });
+            } else if (custMobile) {
+                await whatsappService.sendMessage(custMobile, custWa, {
+                    dedupKey: `order_${order._id}_assigned_bus_${d.busNumber || 'na'}`,
+                    orderId: order._id
+                });
+            }
         }
 
         if (partnerUser && order.busPickupType === 'Partner Shop') {
             const partnerLang = await this.resolveUserLanguage(partnerUser, partnerUser.mobile);
+            const partnerEta = this.formatEtaForLang(rawEta, partnerLang);
             const pMsg = this.pickLang(
                 partnerLang,
-                `📦 आने वाला पार्सल #${shortId} बस ${busLabel} को सौंपा गया है। स्टॉप: ${stop}, समय: ${eta}। ड्राइवर: ${driverInfo}।`,
-                `📦 Incoming Parcel #${shortId} assigned to ${busLabel}. Stop: ${stop}, ETA: ${eta}. Driver: ${driverInfo}.`
+                `📦 आने वाला पार्सल #${shortId} बस ${busLabel} को सौंपा गया है। स्टॉप: ${stop}, समय: ${partnerEta}। ड्राइवर: ${driverInfo}।`,
+                `📦 Incoming Parcel #${shortId} assigned to ${busLabel}. Stop: ${stop}, ETA: ${partnerEta}. Driver: ${driverInfo}.`
             );
             await this.notify({
                 userId: partnerUser._id,
@@ -449,10 +476,11 @@ class NotificationService {
         const d = order.dispatchDetails || {};
         const busLabel = `${d.busName || d.vehicleName || 'Bus'} (${d.busNumber || 'N/A'})`;
         const driverInfo = d.driverName ? `${d.driverName} (${d.conductorNumber || 'N/A'})` : (d.conductorNumber || 'N/A');
-        const eta = d.estimatedArrivalTime || 'As per schedule';
+        const rawEta = d.estimatedArrivalTime || 'As per schedule';
         const stop = d.pickupLocation || d.pickupStoppage || order.shippingAddress?.villageName || 'Assigned Stop';
         const custMobile = order.shippingAddress?.phone || user?.mobile;
         const custLang = await this.resolveUserLanguage(user, custMobile);
+        const eta = this.formatEtaForLang(rawEta, custLang);
         const custMsg = this.pickLang(
             custLang,
             `🚚 ऑर्डर #${shortId} अब बस ${busLabel} में रवाना हो चुका है! ड्राइवर: ${driverInfo}। स्टॉप: ${stop}, समय: ${eta}।`,
@@ -460,36 +488,39 @@ class NotificationService {
         );
         const custWa = this.pickLang(
             custLang,
-            `नमस्ते ${user?.name || ''}, आपकी दवाई बस ${busLabel} में रवाना हो चुकी है! 🚌\nड्राइवर: ${driverInfo}\nपिकअप स्थान: ${stop}\nअनुमानित आगमन: ${eta}\nलाइव ट्रैक: ${trackerUrl}`,
-            `Hello ${user?.name || ''}, your Order #${shortId} is now IN TRANSIT on ${busLabel}! 🚌\nDriver: ${driverInfo}\nPickup Stop: ${stop}\nExpected Arrival: ${eta}\nTrack live: ${trackerUrl}`
+            `नमस्ते ${user?.name || ''}, आपकी दवाई बस ${busLabel} में रवाना हो चुकी है! 🚌\nड्राइवर: ${driverInfo}\nपिकअप स्थान: ${stop}\nअनुमानित आगमन: ${eta}`,
+            `Hello ${user?.name || ''}, your Order #${shortId} is now IN TRANSIT on ${busLabel}! 🚌\nDriver: ${driverInfo}\nPickup Stop: ${stop}\nExpected Arrival: ${eta}`
         );
 
-        if (user?._id) {
-            await this.notify({
-                userId: user._id,
-                type: 'ORDER_IN_TRANSIT',
-                message: custMsg,
-                whatsappMessage: custWa,
-                referenceId: order._id,
-                onModel: 'Order',
-                whatsapp: custMobile,
-                dedupKey: `order_${order._id}_in_transit`,
-                io
-            });
-        } else if (custMobile) {
-            await whatsappService.sendMessage(custMobile, custWa, {
-                dedupKey: `order_${order._id}_in_transit`,
-                orderId: order._id
-            });
+        if (order.busPickupType !== 'Partner Shop') {
+            if (user?._id) {
+                await this.notify({
+                    userId: user._id,
+                    type: 'ORDER_IN_TRANSIT',
+                    message: custMsg,
+                    whatsappMessage: custWa,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    whatsapp: custMobile,
+                    dedupKey: `order_${order._id}_in_transit`,
+                    io
+                });
+            } else if (custMobile) {
+                await whatsappService.sendMessage(custMobile, custWa, {
+                    dedupKey: `order_${order._id}_in_transit`,
+                    orderId: order._id
+                });
+            }
         }
 
         if (partnerUser && order.busPickupType === 'Partner Shop') {
             const codDue = Number(order.partnerShop?.amountToCollectFromCustomer) || 0;
             const partnerLang = await this.resolveUserLanguage(partnerUser, partnerUser.mobile);
+            const partnerEta = this.formatEtaForLang(rawEta, partnerLang);
             const pMsg = this.pickLang(
                 partnerLang,
-                `🚌 पार्सल #${shortId} बस ${busLabel} में रवाना हो चुका है। ड्राइवर: ${driverInfo}। स्टॉप: ${stop}, समय: ${eta}। ग्राहक से लेने योग्य नकद: ₹${codDue}। बस आने पर कृपया रसीद कन्फर्म करें।`,
-                `🚌 Parcel #${shortId} is IN TRANSIT on ${busLabel}. Driver: ${driverInfo}. Stop: ${stop}, ETA: ${eta}. COD to collect: ₹${codDue}. Please confirm receipt when bus arrives.`
+                `🚌 पार्सल #${shortId} बस ${busLabel} में रवाना हो चुका है। ड्राइवर: ${driverInfo}। स्टॉप: ${stop}, समय: ${partnerEta}। ग्राहक से लेने योग्य नकद: ₹${codDue}। बस आने पर कृपया रसीद कन्फर्म करें।`,
+                `🚌 Parcel #${shortId} is IN TRANSIT on ${busLabel}. Driver: ${driverInfo}. Stop: ${stop}, ETA: ${partnerEta}. COD to collect: ₹${codDue}. Please confirm receipt when bus arrives.`
             );
             await this.notify({
                 userId: partnerUser._id,
@@ -514,42 +545,46 @@ class NotificationService {
         const d = order.dispatchDetails || {};
         const delayText = d.delayMinutes > 0 ? `Delay: ${d.delayMinutes} mins. ` : '';
         const noteText = d.scheduleNote ? `Note: ${d.scheduleNote}. ` : '';
-        const eta = d.estimatedArrivalTime || 'Updated';
+        const rawEta = d.estimatedArrivalTime || 'Updated';
         const stamp = d.scheduleUpdatedAt ? new Date(d.scheduleUpdatedAt).getTime() : Date.now();
 
         const custMobile = order.shippingAddress?.phone || user?.mobile;
         const custLang = await this.resolveUserLanguage(user, custMobile);
+        const eta = this.formatEtaForLang(rawEta, custLang);
         const custMsg = this.pickLang(
             custLang,
             `⏰ ऑर्डर #${shortId} (${d.busNumber || 'बस'}) का समय अपडेट: ${d.delayMinutes > 0 ? `देरी: ${d.delayMinutes} मिनट। ` : ''}नया समय: ${eta}। ${d.scheduleNote ? `नोट: ${d.scheduleNote}। ` : ''}ड्राइवर: ${d.driverName || ''} (${d.conductorNumber || 'N/A'})।`,
             `⏰ Bus Schedule Update for Order #${shortId} (${d.busNumber || 'Bus'}): ${delayText}New ETA: ${eta}. ${noteText}Driver: ${d.driverName || ''} (${d.conductorNumber || 'N/A'}).`
         );
 
-        if (user?._id) {
-            await this.notify({
-                userId: user._id,
-                type: 'BUS_SCHEDULE_UPDATE',
-                message: custMsg,
-                whatsappMessage: custMsg,
-                referenceId: order._id,
-                onModel: 'Order',
-                whatsapp: custMobile,
-                dedupKey: `order_${order._id}_schedule_${stamp}`,
-                io
-            });
-        } else if (custMobile) {
-            await whatsappService.sendMessage(custMobile, custMsg, {
-                dedupKey: `order_${order._id}_schedule_${stamp}`,
-                orderId: order._id
-            });
+        if (order.busPickupType !== 'Partner Shop') {
+            if (user?._id) {
+                await this.notify({
+                    userId: user._id,
+                    type: 'BUS_SCHEDULE_UPDATE',
+                    message: custMsg,
+                    whatsappMessage: custMsg,
+                    referenceId: order._id,
+                    onModel: 'Order',
+                    whatsapp: custMobile,
+                    dedupKey: `order_${order._id}_schedule_${stamp}`,
+                    io
+                });
+            } else if (custMobile) {
+                await whatsappService.sendMessage(custMobile, custMsg, {
+                    dedupKey: `order_${order._id}_schedule_${stamp}`,
+                    orderId: order._id
+                });
+            }
         }
 
         if (partnerUser && order.busPickupType === 'Partner Shop') {
             const partnerLang = await this.resolveUserLanguage(partnerUser, partnerUser.mobile);
+            const partnerEta = this.formatEtaForLang(rawEta, partnerLang);
             const pMsg = this.pickLang(
                 partnerLang,
-                `⏰ ऑर्डर #${shortId} (${d.busNumber || 'बस'}) का समय अपडेट: ${d.delayMinutes > 0 ? `देरी: ${d.delayMinutes} मिनट। ` : ''}नया समय: ${eta}। ${d.scheduleNote ? `नोट: ${d.scheduleNote}। ` : ''}ड्राइवर: ${d.driverName || ''} (${d.conductorNumber || 'N/A'})।`,
-                `⏰ Bus Schedule Update for Order #${shortId} (${d.busNumber || 'Bus'}): ${delayText}New ETA: ${eta}. ${noteText}Driver: ${d.driverName || ''} (${d.conductorNumber || 'N/A'}).`
+                `⏰ ऑर्डर #${shortId} (${d.busNumber || 'बस'}) का समय अपडेट: ${d.delayMinutes > 0 ? `देरी: ${d.delayMinutes} मिनट। ` : ''}नया समय: ${partnerEta}। ${d.scheduleNote ? `नोट: ${d.scheduleNote}। ` : ''}ड्राइवर: ${d.driverName || ''} (${d.conductorNumber || 'N/A'})।`,
+                `⏰ Bus Schedule Update for Order #${shortId} (${d.busNumber || 'Bus'}): ${delayText}New ETA: ${partnerEta}. ${noteText}Driver: ${d.driverName || ''} (${d.conductorNumber || 'N/A'}).`
             );
             await this.notify({
                 userId: partnerUser._id,
@@ -612,29 +647,31 @@ class NotificationService {
                 });
             }
         } else {
-            const shopName = order.partnerShop?.shopName || this.pickLang(custLang, 'गाँव की पार्टनर दुकान', 'Village Partner Shop');
-            const custMsg = this.pickLang(
-                custLang,
-                `📍 ऑर्डर #${shortId} के लिए बस ${busLabel} ${stop} पर पहुँच चुकी है। पार्सल ${shopName} को सौंपा जा रहा है। दुकान पर पहुँचने के बाद आपको पिकअप OTP मिलेगा।`,
-                `📍 Bus ${busLabel} has reached ${stop} for Order #${shortId}. Parcel is being handed over to ${shopName}. You will get your Pickup OTP once received at the shop.`
-            );
-            if (user?._id) {
-                await this.notify({
-                    userId: user._id,
-                    type: 'ORDER_REACHED_DESTINATION',
-                    message: custMsg,
-                    whatsappMessage: custMsg,
-                    referenceId: order._id,
-                    onModel: 'Order',
-                    whatsapp: custMobile,
-                    dedupKey: `order_${order._id}_reached_dest`,
-                    io
-                });
-            } else if (custMobile) {
-                await whatsappService.sendMessage(custMobile, custMsg, {
-                    dedupKey: `order_${order._id}_reached_dest`,
-                    orderId: order._id
-                });
+            if (order.busPickupType !== 'Partner Shop') {
+                const shopName = order.partnerShop?.shopName || this.pickLang(custLang, 'गाँव की पार्टनर दुकान', 'Village Partner Shop');
+                const custMsg = this.pickLang(
+                    custLang,
+                    `📍 ऑर्डर #${shortId} के लिए बस ${busLabel} ${stop} पर पहुँच चुकी है। पार्सल ${shopName} को सौंपा जा रहा है। दुकान पर पहुँचने के बाद आपको पिकअप OTP मिलेगा।`,
+                    `📍 Bus ${busLabel} has reached ${stop} for Order #${shortId}. Parcel is being handed over to ${shopName}. You will get your Pickup OTP once received at the shop.`
+                );
+                if (user?._id) {
+                    await this.notify({
+                        userId: user._id,
+                        type: 'ORDER_REACHED_DESTINATION',
+                        message: custMsg,
+                        whatsappMessage: custMsg,
+                        referenceId: order._id,
+                        onModel: 'Order',
+                        whatsapp: custMobile,
+                        dedupKey: `order_${order._id}_reached_dest`,
+                        io
+                    });
+                } else if (custMobile) {
+                    await whatsappService.sendMessage(custMobile, custMsg, {
+                        dedupKey: `order_${order._id}_reached_dest`,
+                        orderId: order._id
+                    });
+                }
             }
 
             if (partnerUser) {

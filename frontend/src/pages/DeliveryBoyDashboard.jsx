@@ -3,6 +3,7 @@ import api, { API_BASE_URL } from '../services/api';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import { useConfirm } from '../context/ConfirmContext';
+import { formatShippingAddress } from '../utils/addressHelper';
 import toast from 'react-hot-toast';
 import {
     Truck, MapPin, Phone, CheckCircle, Package,
@@ -20,12 +21,27 @@ const DeliveryBoyDashboard = () => {
     const [selectedIds, setSelectedIds] = useState([]);
     const [userData, setUserData] = useState(null);
 
+    const getNowHHMM = () => {
+        const d = new Date();
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    const computeEtaPreview = (hhmm, mins) => {
+        if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return '';
+        const [hh, mm] = hhmm.split(':').map(Number);
+        const d = new Date();
+        d.setHours(hh, mm + (Number(mins) || 15), 0, 0);
+        return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+    };
+
     // Handover Modal State
     const [showHandoverModal, setShowHandoverModal] = useState(false);
     const [selectedAssignment, setSelectedAssignment] = useState(null);
     const [handoverDetails, setHandoverDetails] = useState({
+        busNumber: '',
+        busName: '',
         driverNumber: '',
-        actualDepartureTime: new Date().toISOString().slice(0, 16),
+        startTime: getNowHHMM(),
         handoverImage: ''
     });
     const [uploading, setUploading] = useState(false);
@@ -42,10 +58,17 @@ const DeliveryBoyDashboard = () => {
         if (status === 'Delivered') {
             // Use the first selected assignment as reference for the bus details
             const refAssignment = assignments.find(a => a._id === selectedIds[0]);
-            setSelectedAssignment({ _id: 'BULK', busId: refAssignment?.busId });
+            setSelectedAssignment({
+                _id: 'BULK',
+                busId: refAssignment?.busId,
+                pickupStoppage: refAssignment?.pickupStoppage,
+                stoppageTravelMinutes: refAssignment?.stoppageTravelMinutes
+            });
             setHandoverDetails({
-                driverNumber: refAssignment?.busId?.mobileNumber || '',
-                actualDepartureTime: new Date().toISOString().slice(0, 16),
+                busNumber: refAssignment?.busId?.busNumber || refAssignment?.busNumber || '',
+                busName: refAssignment?.busId?.busName || refAssignment?.vehicleName || '',
+                driverNumber: refAssignment?.busId?.mobileNumber || refAssignment?.driverNumber || '',
+                startTime: getNowHHMM(),
                 handoverImage: ''
             });
             setShowHandoverModal(true);
@@ -109,8 +132,10 @@ const DeliveryBoyDashboard = () => {
     const handleOpenHandover = (assignment) => {
         setSelectedAssignment(assignment);
         setHandoverDetails({
-            driverNumber: assignment.busId?.mobileNumber || '',
-            actualDepartureTime: new Date().toISOString().slice(0, 16),
+            busNumber: assignment.busId?.busNumber || assignment.busNumber || '',
+            busName: assignment.busId?.busName || assignment.vehicleName || '',
+            driverNumber: assignment.busId?.mobileNumber || assignment.driverNumber || '',
+            startTime: getNowHHMM(),
             handoverImage: ''
         });
         setShowHandoverModal(true);
@@ -138,6 +163,30 @@ const DeliveryBoyDashboard = () => {
             fetchAssignments();
         } catch (err) {
             toast.error('Failed to complete handover.');
+        }
+    };
+
+    const handleHandoverPhotoUpload = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (file.size > 4 * 1024 * 1024) {
+            toast.error('Please select an image smaller than 4MB.');
+            e.target.value = null;
+            return;
+        }
+        const formData = new FormData();
+        formData.append('image', file);
+        setUploading(true);
+        try {
+            const res = await api.post('/upload', formData, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            });
+            setHandoverDetails(prev => ({ ...prev, handoverImage: res.data?.imageUrl || '' }));
+            toast.success('Bus photo uploaded!');
+        } catch (err) {
+            toast.error('Failed to upload bus photo.');
+        } finally {
+            setUploading(false);
         }
     };
 
@@ -283,8 +332,8 @@ const DeliveryBoyDashboard = () => {
                                         <div className="address-box">
                                             <MapPin size={22} className="text-gray-400" />
                                             <div>
-                                                <p style={{ margin: 0, fontWeight: 700 }}>Dispatch Point (Bus Stand)</p>
-                                                <p style={{ margin: 0, fontSize: '0.95rem' }}>{a.orderId?.shippingAddress?.street}, {a.orderId?.shippingAddress?.city}</p>
+                                                <p style={{ margin: 0, fontWeight: 700 }}>Patient / Destination Address</p>
+                                                <p style={{ margin: 0, fontSize: '0.95rem' }}>{formatShippingAddress(a.orderId?.shippingAddress, { includeVillage: true, fallback: 'N/A' })}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -296,18 +345,18 @@ const DeliveryBoyDashboard = () => {
                                         </div>
                                         <div className="pill-info">
                                             <span className="label">Vehicle</span>
-                                            <span className="value">{a.vehicleName || a.busId?.busName || 'Express'} ({a.busId?.busNumber || 'N/A'})</span>
+                                            <span className="value">{a.vehicleName || a.busId?.busName || 'Guest Bus'} ({a.busNumber || a.busId?.busNumber || 'Pending'})</span>
                                         </div>
                                     </div>
 
                                     <div className="logistic-details" style={{ marginTop: '10px', background: '#f0fdf4', borderColor: '#dcfce7' }}>
                                         <div className="pill-info">
-                                            <span className="label" style={{ color: '#166534' }}>Receive At</span>
+                                            <span className="label" style={{ color: '#166534' }}>Bus Drop Stoppage</span>
                                             <span className="value" style={{ color: '#166534', fontWeight: '700' }}>{a.pickupStoppage || a.orderId?.dispatchDetails?.pickupStoppage || 'Scheduled Station'}</span>
                                         </div>
                                         <div className="pill-info">
-                                            <span className="label" style={{ color: '#166534' }}>Arrival Time</span>
-                                            <span className="value" style={{ color: '#166534', fontWeight: '700' }}>{a.estimatedArrivalTime || a.orderId?.dispatchDetails?.estimatedArrivalTime || 'Awaiting Sync'}</span>
+                                            <span className="label" style={{ color: '#166534' }}>{a.status === 'Delivered' ? 'Est. Arrival' : 'Travel Time'}</span>
+                                            <span className="value" style={{ color: '#166534', fontWeight: '700' }}>{a.estimatedArrivalTime || a.orderId?.dispatchDetails?.estimatedArrivalTime || 'When bus departs'}</span>
                                         </div>
                                     </div>
 
@@ -383,36 +432,89 @@ const DeliveryBoyDashboard = () => {
                             <button onClick={() => setShowHandoverModal(false)}><X /></button>
                         </div>
                         <div className="handover-modal-body">
-                            {/* Fleet Reference Section */}
-                            <div className="fleet-reference-box">
-                                <label>Target Vehicle Reference</label>
-                                <div className="reference-content">
-                                    {selectedAssignment.busId?.image ? (
-                                        <img
-                                            src={selectedAssignment.busId.image.startsWith('http') ? selectedAssignment.busId.image : `${API_BASE_URL}${selectedAssignment.busId.image}`}
-                                            alt="Reference"
-                                        />
-                                    ) : (
-                                        <div className="v-ph">🚌</div>
+                            <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '10px', padding: '10px 12px', marginBottom: '12px', fontSize: '13px', color: '#0369a1' }}>
+                                <div><strong>Stoppage:</strong> {selectedAssignment.pickupStoppage || 'Assigned Stop'}</div>
+                                <div>
+                                    <strong>Travel Time:</strong>{' '}
+                                    {Number(selectedAssignment.stoppageTravelMinutes) > 0
+                                        ? `${selectedAssignment.stoppageTravelMinutes} mins`
+                                        : '15 mins (default)'}
+                                    {handoverDetails.startTime && (
+                                        <> • <strong>Est. Arrival:</strong> {computeEtaPreview(handoverDetails.startTime, selectedAssignment.stoppageTravelMinutes)}</>
                                     )}
-                                    <div className="ref-info">
-                                        <p className="v-name">{selectedAssignment.busId?.busName || 'Express Vehicle'}</p>
-                                        <p className="v-no">{selectedAssignment.busId?.busNumber}</p>
-                                    </div>
                                 </div>
                             </div>
 
                             <div className="h-input-group">
-                                <label>Driver/Conductor Number</label>
+                                <label>Guest Bus Number *</label>
+                                <input
+                                    type="text"
+                                    placeholder="e.g. RJ 21 PA 1234"
+                                    value={handoverDetails.busNumber}
+                                    onChange={(e) => setHandoverDetails({ ...handoverDetails, busNumber: e.target.value.toUpperCase() })}
+                                />
+                            </div>
+
+                            <div className="h-input-group">
+                                <label>Bus Name (Optional)</label>
+                                <input
+                                    type="text"
+                                    placeholder="e.g. Churu Express"
+                                    value={handoverDetails.busName}
+                                    onChange={(e) => setHandoverDetails({ ...handoverDetails, busName: e.target.value })}
+                                />
+                            </div>
+
+                            <div className="h-input-group">
+                                <label>Driver / Conductor Number *</label>
                                 <input
                                     type="tel"
-                                    placeholder="Enter contact number"
+                                    placeholder="Enter 10-digit mobile"
                                     value={handoverDetails.driverNumber}
                                     onChange={(e) => setHandoverDetails({ ...handoverDetails, driverNumber: e.target.value })}
                                 />
                             </div>
 
+                            <div className="h-input-group">
+                                <label>Bus Start Time *</label>
+                                <input
+                                    type="time"
+                                    value={handoverDetails.startTime}
+                                    onChange={(e) => setHandoverDetails({ ...handoverDetails, startTime: e.target.value })}
+                                />
+                            </div>
 
+                            <div className="h-input-group">
+                                <label>Bus Handover Photo (Optional)</label>
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    onChange={handleHandoverPhotoUpload}
+                                    disabled={uploading}
+                                />
+                                {uploading && (
+                                    <span style={{ fontSize: '12px', color: '#2563eb', fontWeight: '600', marginTop: '4px', display: 'block' }}>
+                                        Uploading photo...
+                                    </span>
+                                )}
+                                {handoverDetails.handoverImage && (
+                                    <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                        <img
+                                            src={handoverDetails.handoverImage.startsWith('http') ? handoverDetails.handoverImage : `${API_BASE_URL}${handoverDetails.handoverImage}`}
+                                            alt="Bus Handover"
+                                            style={{ width: '90px', height: '65px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setHandoverDetails(prev => ({ ...prev, handoverImage: '' }))}
+                                            style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid #fca5a5', background: '#fef2f2', color: '#dc2626', fontSize: '12px', fontWeight: '600', cursor: 'pointer' }}
+                                        >
+                                            Remove
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
                         </div>
                         <div className="handover-modal-footer">
                             <button className="btn-cancel" onClick={() => setShowHandoverModal(false)}>Cancel</button>

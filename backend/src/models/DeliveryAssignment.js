@@ -29,8 +29,10 @@ const deliveryAssignmentSchema = new mongoose.Schema({
         default: Date.now
     },
     pickupStoppage: String,
+    stoppageTravelMinutes: { type: Number, default: 0 },
     estimatedArrivalTime: String,
     actualDepartureTime: Date,
+    busNumber: String,
     vehicleName: String,
     driverNumber: String,
     handoverImage: String, // Photo taken by delivery boy at bus stand

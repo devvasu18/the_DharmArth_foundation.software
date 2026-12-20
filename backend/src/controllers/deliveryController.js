@@ -5,9 +5,31 @@ const Order = require('../models/Order');
 
 // --- Bus Route Management (Admin) ---
 
+const normalizeStops = (stops = []) => {
+    if (!Array.isArray(stops)) return [];
+    return stops
+        .map(s => {
+            if (typeof s === 'string') {
+                const name = s.trim();
+                return name ? { stopName: name, travelMinutes: 0 } : null;
+            }
+            if (s && typeof s === 'object') {
+                const name = String(s.stopName || s.name || '').trim();
+                const mins = Math.max(0, Number(s.travelMinutes ?? s.minutes ?? 0) || 0);
+                return name ? { stopName: name, travelMinutes: mins } : null;
+            }
+            return null;
+        })
+        .filter(Boolean);
+};
+
 exports.createRoute = async (req, res) => {
     try {
-        const route = await BusRoute.create(req.body);
+        const payload = {
+            ...req.body,
+            stops: normalizeStops(req.body.stops)
+        };
+        const route = await BusRoute.create(payload);
         res.status(201).json(route);
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -21,7 +43,11 @@ exports.getRoutes = async (req, res) => {
         const skip = (page - 1) * limit;
 
         const total = await BusRoute.countDocuments();
-        const routes = await BusRoute.find().sort({ createdAt: -1 }).skip(skip).limit(limit);
+        const rawRoutes = await BusRoute.find().sort({ createdAt: -1 }).skip(skip).limit(limit).lean();
+        const routes = rawRoutes.map(r => ({
+            ...r,
+            stops: normalizeStops(r.stops)
+        }));
 
         res.json({
             routes,
@@ -36,7 +62,11 @@ exports.getRoutes = async (req, res) => {
 
 exports.updateRoute = async (req, res) => {
     try {
-        const route = await BusRoute.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const payload = {
+            ...req.body,
+            ...(req.body.stops ? { stops: normalizeStops(req.body.stops) } : {})
+        };
+        const route = await BusRoute.findByIdAndUpdate(req.params.id, payload, { new: true });
         if (!route) return res.status(404).json({ message: 'Route not found' });
         res.json(route);
     } catch (error) {
@@ -216,24 +246,35 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
         throw new Error(`Order ${orderId} is already assigned`);
     }
 
-    const bus = busId ? await Bus.findById(busId) : null;
-    const route = routeId ? await BusRoute.findById(routeId) : null;
+    const mongoose = require('mongoose');
+    const validBusId = busId && mongoose.Types.ObjectId.isValid(String(busId)) ? busId : null;
+    const validRouteId = routeId && mongoose.Types.ObjectId.isValid(String(routeId)) ? routeId : null;
+    const bus = validBusId ? await Bus.findById(validBusId) : null;
+    const route = validRouteId ? await BusRoute.findById(validRouteId) : null;
+
+    const normalizedRouteStops = normalizeStops(route?.stops || []);
+    const matchedRouteStop = normalizedRouteStops.find(
+        st => st.stopName.toLowerCase() === String(pickupStoppage || '').trim().toLowerCase()
+    );
+    const stopTravelMins = Number(matchedRouteStop?.travelMinutes) || 0;
 
     const matchedTiming = bus?.stopTimings?.find(
         st => String(st.stopName || '').trim().toLowerCase() === String(pickupStoppage || '').trim().toLowerCase()
     );
-    const resolvedEta = estimatedArrivalTime || matchedTiming?.arrivalTime || 'As per schedule';
+    const resolvedEta = estimatedArrivalTime || matchedTiming?.arrivalTime || (stopTravelMins > 0 ? `${stopTravelMins} mins from bus start` : 'When bus departs');
     const resolvedDeparture = bus?.timing || bus?.stopTimings?.[0]?.departureTime || '';
     const resolvedPickupLoc = pickupLocation || pickupStoppage || order.shippingAddress?.stoppageName || order.shippingAddress?.villageName || '';
 
     const assignment = await DeliveryAssignment.create({
         orderId,
         deliveryBoyId,
-        busId,
-        routeId,
+        ...(validBusId ? { busId: validBusId } : {}),
+        ...(validRouteId ? { routeId: validRouteId } : {}),
         pickupStoppage,
+        stoppageTravelMinutes: stopTravelMins,
         estimatedArrivalTime: resolvedEta,
-        vehicleName: vehicleName || bus?.busName || '',
+        busNumber: bus?.busNumber || '',
+        vehicleName: vehicleName || bus?.busName || 'Guest Bus',
         driverNumber: bus?.mobileNumber || '',
         notes
     });
@@ -267,7 +308,9 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
         }
     }
 
-    const delayMins = Number(autoStatusDelayMinutes) >= 5 ? Number(autoStatusDelayMinutes) : 15;
+    const delayMins = stopTravelMins > 0
+        ? stopTravelMins
+        : (Number(autoStatusDelayMinutes) >= 5 ? Number(autoStatusDelayMinutes) : 15);
 
     await Order.findByIdAndUpdate(
         orderId,
@@ -276,7 +319,9 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
             $push: {
                 statusHistory: {
                     status: 'Assigned to Bus',
-                    note: `Assigned to ${bus?.busName || vehicleName || 'Bus'} (${bus?.busNumber || 'N/A'}) - Driver: ${bus?.driverName || 'N/A'} (${bus?.mobileNumber || 'N/A'})`
+                    note: bus
+                        ? `Assigned to ${bus.busName || vehicleName || 'Bus'} (${bus.busNumber || 'N/A'}) - Driver: ${bus.driverName || 'N/A'} (${bus.mobileNumber || 'N/A'})`
+                        : `Assigned to Delivery Boy for Guest Bus dispatch (${route?.routeName || 'Route'} → ${resolvedPickupLoc || pickupStoppage || 'Stop'})`
                 }
             },
             $set: {
@@ -287,14 +332,14 @@ const processAssignment = async (data, sendDeliveryBoyNotification = true, io = 
                     'packingDetails.dispatchedAt': new Date()
                 } : {}),
                 dispatchDetails: {
-                    busId: bus?._id,
-                    busNumber: bus?.busNumber,
-                    busName: bus?.busName,
-                    vehicleName: vehicleName || bus?.busName,
+                    ...(bus?._id ? { busId: bus._id } : {}),
+                    busNumber: bus?.busNumber || 'Pending (Guest Bus)',
+                    busName: bus?.busName || vehicleName || 'Guest Bus',
+                    vehicleName: vehicleName || bus?.busName || 'Guest Bus',
                     driverName: bus?.driverName || '',
-                    conductorNumber: bus?.mobileNumber,
-                    routeName: route?.routeName,
-                    busImage: bus?.image,
+                    conductorNumber: bus?.mobileNumber || '',
+                    routeName: route?.routeName || '',
+                    busImage: bus?.image || '',
                     pickupStoppage,
                     pickupLocation: resolvedPickupLoc,
                     scheduledDepartureTime: resolvedDeparture,
@@ -428,28 +473,89 @@ exports.getAssignedOrders = async (req, res) => {
     }
 };
 
+// Parse "HH:MM" (24h) or ISO timestamp into a Date
+const resolveDepartureDate = (rawStartTime, rawActualDepartureTime) => {
+    if (rawActualDepartureTime) {
+        const d = new Date(rawActualDepartureTime);
+        if (!isNaN(d.getTime())) return d;
+    }
+    if (rawStartTime && /^\d{1,2}:\d{2}$/.test(String(rawStartTime).trim())) {
+        const [hh, mm] = String(rawStartTime).trim().split(':').map(Number);
+        const now = new Date();
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+        if (!isNaN(d.getTime())) return d;
+    }
+    return new Date();
+};
+
 // Shared helper for completing a runner's handover (either to bus or direct home delivery)
 const completeAssignmentHandover = async (assignment, reqUser, payload, io) => {
     const User = require('../models/User');
     const notificationService = require('../services/notificationService');
 
+    const existingOrder = await Order.findById(assignment.orderId);
+    const isBusHandover = Boolean(
+        assignment.busId ||
+        assignment.routeId ||
+        (existingOrder && existingOrder.deliveryMode !== 'Home Delivery')
+    );
+
+    const departureDate = resolveDepartureDate(payload.startTime, payload.actualDepartureTime);
+    let travelMins = Number(assignment.stoppageTravelMinutes) || 0;
+    if (!travelMins && assignment.routeId) {
+        const routeDoc = await BusRoute.findById(assignment.routeId).lean();
+        const matched = normalizeStops(routeDoc?.stops || []).find(
+            s => s.stopName.toLowerCase() === String(assignment.pickupStoppage || '').trim().toLowerCase()
+        );
+        travelMins = Number(matched?.travelMinutes) || 0;
+    }
+    if (!travelMins) {
+        travelMins = Number(existingOrder?.dispatchDetails?.autoStatusDelayMinutes) || 15;
+    }
+
+    const etaDate = new Date(departureDate.getTime() + travelMins * 60 * 1000);
+    const computedEta = etaDate.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata'
+    });
+    const computedDepartureLabel = departureDate.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata'
+    });
+
+    const cleanBusNumber = String(payload.busNumber || assignment.busNumber || '').trim();
+    const cleanBusName = String(payload.busName || payload.vehicleName || assignment.vehicleName || '').trim();
+    const cleanDriverName = String(payload.driverName || '').trim();
+    const cleanDriverNum = String(payload.driverNumber || assignment.driverNumber || '').trim();
+
     assignment.deliveredAt = Date.now();
     assignment.handoverImage = payload.handoverImage;
-    assignment.driverNumber = payload.driverNumber;
-    assignment.actualDepartureTime = payload.actualDepartureTime || Date.now();
+    if (cleanDriverNum) assignment.driverNumber = cleanDriverNum;
+    if (cleanBusNumber) assignment.busNumber = cleanBusNumber;
+    if (cleanBusName) assignment.vehicleName = cleanBusName;
+    assignment.actualDepartureTime = departureDate;
+    assignment.estimatedArrivalTime = computedEta;
 
-    const isBusHandover = Boolean(assignment.busId);
     const nextOrderStatus = isBusHandover ? 'In Transit' : 'Delivered';
+    const busDisplay = cleanBusName ? `${cleanBusName}${cleanBusNumber ? ` (${cleanBusNumber})` : ''}` : (cleanBusNumber || 'Guest Bus');
     const statusNote = isBusHandover
-        ? `Handed over to Bus Conductor (${assignment.driverNumber || 'Driver'}) by runner ${reqUser.name}`
+        ? `Handed over to Bus Conductor (${busDisplay}) • Driver: ${cleanDriverNum || 'N/A'} by ${reqUser.name}. Start: ${computedDepartureLabel}, ETA: ${computedEta}`
         : `Delivered by: ${reqUser.name}`;
 
-    const existingOrder = await Order.findById(assignment.orderId);
-
     const setPayload = {
-        'dispatchDetails.actualDepartureTime': assignment.actualDepartureTime,
-        ...(assignment.driverNumber ? { 'dispatchDetails.conductorNumber': assignment.driverNumber } : {}),
-        ...(assignment.handoverImage ? { 'dispatchDetails.busImage': assignment.handoverImage } : {})
+        'dispatchDetails.actualDepartureTime': departureDate,
+        'dispatchDetails.scheduledDepartureTime': computedDepartureLabel,
+        'dispatchDetails.estimatedArrivalTime': computedEta,
+        'dispatchDetails.autoStatusDelayMinutes': travelMins,
+        ...(cleanBusNumber ? { 'dispatchDetails.busNumber': cleanBusNumber } : {}),
+        ...(cleanBusName ? { 'dispatchDetails.busName': cleanBusName, 'dispatchDetails.vehicleName': cleanBusName } : {}),
+        ...(cleanDriverName ? { 'dispatchDetails.driverName': cleanDriverName } : {}),
+        ...(cleanDriverNum ? { 'dispatchDetails.conductorNumber': cleanDriverNum } : {}),
+        ...(payload.handoverImage ? { 'dispatchDetails.busImage': payload.handoverImage } : {})
     };
 
     await Order.findByIdAndUpdate(
@@ -498,7 +604,7 @@ const completeAssignmentHandover = async (assignment, reqUser, payload, io) => {
 };
 
 exports.bulkUpdateAssignmentStatus = async (req, res) => {
-    const { assignmentIds, status, notes, driverNumber, actualDepartureTime, handoverImage } = req.body;
+    const { assignmentIds, status, notes, driverNumber, busNumber, busName, driverName, startTime, actualDepartureTime, handoverImage } = req.body;
     
     if (!Array.isArray(assignmentIds) || assignmentIds.length === 0) {
         return res.status(400).json({ message: 'No assignments selected' });
@@ -523,7 +629,7 @@ exports.bulkUpdateAssignmentStatus = async (req, res) => {
                 if (notes) assignment.notes = notes;
 
                 if (status === 'Delivered') {
-                    await completeAssignmentHandover(assignment, req.user, { driverNumber, actualDepartureTime, handoverImage }, io);
+                    await completeAssignmentHandover(assignment, req.user, { driverNumber, busNumber, busName, driverName, startTime, actualDepartureTime, handoverImage }, io);
                 } else if (status === 'In Transit') {
                     await Order.findByIdAndUpdate(assignment.orderId, { 
                         status: 'Out for Delivery',
@@ -728,19 +834,23 @@ exports.suggestRoutes = async (req, res) => {
 
         // Match ANY stop in the stops array that contains any of the geographical keywords
         const routes = await BusRoute.find({
-            stops: { $in: regexTerms }
+            $or: [
+                { 'stops.stopName': { $in: regexTerms } },
+                { stops: { $in: regexTerms } }
+            ]
         });
 
         // Add scoring logic: How many stops match the user's search query terms?
         const scoredRoutes = routes.map(route => {
             let score = 0;
-            route.stops.forEach(stop => {
+            const normStops = normalizeStops(route.stops);
+            normStops.forEach(stop => {
                 regexTerms.forEach(regex => {
-                    if (regex.test(stop)) score++;
+                    if (regex.test(stop.stopName)) score++;
                 });
             });
             // Convert to regular object to append score
-            return { ...route.toObject(), relevanceScore: score };
+            return { ...route.toObject(), stops: normStops, relevanceScore: score };
         });
 
         // Sort by highest relevance score

@@ -102,19 +102,8 @@ const PackerDashboard = () => {
         });
     };
 
-    const handleRouteSelect = async (routeId) => {
-        setBusAssignPayload(p => ({ ...p, routeId, busId: '', pickupStoppage: '', estimatedArrivalTime: '', vehicleName: '' }));
-        if (!routeId) {
-            setBuses([]);
-            return;
-        }
-        try {
-            const res = await api.get(`/delivery/routes/${routeId}/buses`);
-            setBuses(res.data || []);
-        } catch (err) {
-            console.error('Failed to fetch buses:', err);
-            setBuses([]);
-        }
+    const handleRouteSelect = (routeId) => {
+        setBusAssignPayload(p => ({ ...p, routeId, busId: '', pickupStoppage: '', pickupLocation: '', estimatedArrivalTime: '', autoStatusDelayMinutes: 15, vehicleName: '' }));
     };
 
     const toggleBusOrderSelect = (orderId) => {
@@ -125,8 +114,8 @@ const PackerDashboard = () => {
 
     const handleSubmitBusAssign = async (e) => {
         e.preventDefault();
-        if (!busAssignPayload.routeId || !busAssignPayload.busId || !busAssignPayload.deliveryBoyId || !busAssignPayload.pickupStoppage) {
-            toast.error('Please select Route, Bus, Stoppage, and Delivery Boy.');
+        if (!busAssignPayload.routeId || !busAssignPayload.deliveryBoyId || !busAssignPayload.pickupStoppage) {
+            toast.error('Please select Route, Stoppage, and Delivery Boy.');
             return;
         }
         setAssigningBus(true);
@@ -833,89 +822,57 @@ const PackerDashboard = () => {
                                 </div>
 
                                 <div>
-                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>2. Select Bus / Vehicle *</label>
-                                    <select
-                                        required
-                                        value={busAssignPayload.busId}
-                                        disabled={!busAssignPayload.routeId}
-                                        onChange={(e) => {
-                                            const bId = e.target.value;
-                                            const bus = buses.find(b => b._id.toString() === bId);
-                                            setBusAssignPayload(prev => ({
-                                                ...prev,
-                                                busId: bId,
-                                                vehicleName: bus?.busName || '',
-                                                pickupStoppage: '',
-                                                estimatedArrivalTime: ''
-                                            }));
-                                        }}
-                                        style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                    >
-                                        <option value="">-- Select Bus --</option>
-                                        {buses.map(b => (
-                                            <option key={b._id} value={b._id.toString()}>{b.busNumber} ({b.busName || 'Vehicle'})</option>
-                                        ))}
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>3. Select Pickup Stoppage *</label>
+                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>2. Select Pickup Stoppage *</label>
                                     <select
                                         required
                                         value={busAssignPayload.pickupStoppage}
-                                        disabled={!busAssignPayload.busId}
+                                        disabled={!busAssignPayload.routeId}
                                         onChange={(e) => {
                                             const stop = e.target.value;
-                                            const bus = buses.find(b => b._id.toString() === busAssignPayload.busId);
-                                            const timing = bus?.stopTimings?.find(st => st.stopName === stop);
+                                            const routeObj = allRoutes.find(r => r._id === busAssignPayload.routeId);
+                                            const stopObj = (routeObj?.stops || []).find(s => (typeof s === 'string' ? s : s?.stopName) === stop);
+                                            const mins = typeof stopObj === 'string' ? 0 : (Number(stopObj?.travelMinutes) || 0);
                                             setBusAssignPayload(prev => ({
                                                 ...prev,
                                                 pickupStoppage: stop,
                                                 pickupLocation: stop,
-                                                estimatedArrivalTime: timing?.arrivalTime || 'Not Set'
+                                                autoStatusDelayMinutes: mins > 0 ? mins : 15,
+                                                estimatedArrivalTime: mins > 0 ? `+${mins} mins from bus start` : 'When bus departs'
                                             }));
                                         }}
                                         style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
                                     >
                                         <option value="">-- Select Stoppage --</option>
-                                        {busAssignPayload.busId && buses.find(b => b._id.toString() === busAssignPayload.busId)?.stopTimings?.map((st, i) => (
-                                            <option key={i} value={st.stopName}>{st.stopName} (Arrives: {st.arrivalTime || 'TBD'})</option>
-                                        ))}
+                                        {busAssignPayload.routeId && (allRoutes.find(r => r._id === busAssignPayload.routeId)?.stops || []).map((st, i) => {
+                                            const name = typeof st === 'string' ? st : st?.stopName;
+                                            const mins = typeof st === 'string' ? 0 : (Number(st?.travelMinutes) || 0);
+                                            return (
+                                                <option key={i} value={name}>
+                                                    {name} {mins > 0 ? `(+${mins} mins)` : '(Start)'}
+                                                </option>
+                                            );
+                                        })}
                                     </select>
-                                    {busAssignPayload.estimatedArrivalTime && (
+                                    {busAssignPayload.pickupStoppage && (
                                         <div style={{ marginTop: '6px', background: '#ecfdf5', color: '#059669', padding: '6px 10px', borderRadius: '6px', fontSize: '12px', fontWeight: '700' }}>
-                                            ETA at {busAssignPayload.pickupStoppage}: {busAssignPayload.estimatedArrivalTime}
+                                            Guest Bus: Delivery Boy will fill Bus No. &amp; Start Time. Arrival: {busAssignPayload.estimatedArrivalTime || 'Auto'}
                                         </div>
                                     )}
                                 </div>
 
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                                    <div>
-                                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>4. Auto-Arrival Delay</label>
-                                        <select
-                                            value={busAssignPayload.autoStatusDelayMinutes}
-                                            onChange={(e) => setBusAssignPayload(prev => ({ ...prev, autoStatusDelayMinutes: Number(e.target.value) }))}
-                                            style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                        >
-                                            <option value={10}>10 mins</option>
-                                            <option value={15}>15 mins (Default)</option>
-                                            <option value={20}>20 mins</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>5. Delivery Boy *</label>
-                                        <select
-                                            required
-                                            value={busAssignPayload.deliveryBoyId}
-                                            onChange={(e) => setBusAssignPayload(prev => ({ ...prev, deliveryBoyId: e.target.value }))}
-                                            style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                        >
-                                            <option value="">-- Select Courier --</option>
-                                            {deliveryBoys.map(db => (
-                                                <option key={db._id} value={db._id}>{db.name} ({db.mobile})</option>
-                                            ))}
-                                        </select>
-                                    </div>
+                                <div>
+                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>3. Delivery Boy *</label>
+                                    <select
+                                        required
+                                        value={busAssignPayload.deliveryBoyId}
+                                        onChange={(e) => setBusAssignPayload(prev => ({ ...prev, deliveryBoyId: e.target.value }))}
+                                        style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
+                                    >
+                                        <option value="">-- Select Courier --</option>
+                                        {deliveryBoys.map(db => (
+                                            <option key={db._id} value={db._id}>{db.name} ({db.mobile})</option>
+                                        ))}
+                                    </select>
                                 </div>
 
                                 <div>

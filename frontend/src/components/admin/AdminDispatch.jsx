@@ -88,19 +88,8 @@ const AdminDispatch = () => {
         setBuses([]);
     };
 
-    const handleRouteSelect = async (routeId) => {
-        setAssignPayload(p => ({ ...p, routeId, busId: '' }));
-        if (!routeId) {
-            setBuses([]);
-            return;
-        }
-        try {
-            const res = await api.get(`/delivery/routes/${routeId}/buses`);
-            setBuses(res.data || []);
-        } catch (err) {
-            console.error("Fetch buses failed", err);
-            setBuses([]);
-        }
+    const handleRouteSelect = (routeId) => {
+        setAssignPayload(p => ({ ...p, routeId, busId: '', pickupStoppage: '', pickupLocation: '', estimatedArrivalTime: '', autoStatusDelayMinutes: 15 }));
     };
 
     const toggleOrderSelection = (orderId) => {
@@ -258,84 +247,45 @@ const AdminDispatch = () => {
                             </div>
 
                             <div className="assign-form-group">
-                                <label>2. Select Active Bus / Van</label>
-                                <select
-                                    required
-                                    onChange={(e) => {
-                                        const bId = e.target.value;
-                                        const bus = buses.find(b => b._id.toString() === bId);
-                                        setAssignPayload({ 
-                                            ...assignPayload, 
-                                            busId: bId, 
-                                            vehicleName: bus?.busName || '',
-                                            pickupStoppage: '', 
-                                            estimatedArrivalTime: '' 
-                                        });
-                                    }}
-                                    disabled={!assignPayload.routeId}
-                                >
-                                    <option value="">-- Select Vehicle --</option>
-                                    {buses.map(b => (
-                                        <option key={b._id} value={b._id.toString()}>{b.busNumber} ({b.busName || 'Vehicle'})</option>
-                                    ))}
-                                </select>
-                                {assignPayload.busId && buses.find(b => b._id.toString() === assignPayload.busId)?.image && (
-                                    <div className="bus-preview-select" style={{marginTop: '10px', borderRadius: '8px', overflow: 'hidden', border: '1px solid #e2e8f0'}}>
-                                        <img 
-                                            src={buses.find(b => b._id.toString() === assignPayload.busId).image.startsWith('http') 
-                                                ? buses.find(b => b._id.toString() === assignPayload.busId).image 
-                                                : `${API_BASE_URL}${buses.find(b => b._id.toString() === assignPayload.busId).image.startsWith('/') ? '' : '/'}${buses.find(b => b._id.toString() === assignPayload.busId).image}`
-                                            } 
-                                            alt="Selected Bus" 
-                                            style={{width: '100%', height: '80px', objectFit: 'cover'}} 
-                                        />
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="assign-form-group">
-                                <label>3. Select Pickup Stoppage</label>
+                                <label>2. Select Pickup Stoppage</label>
                                 <select
                                     required
                                     value={assignPayload.pickupStoppage}
                                     onChange={(e) => {
                                         const stop = e.target.value;
-                                        const bus = buses.find(b => b._id.toString() === assignPayload.busId);
-                                        const timing = bus?.stopTimings?.find(st => st.stopName === stop);
+                                        const routeObj = allRoutes.find(r => r._id === assignPayload.routeId);
+                                        const stopObj = (routeObj?.stops || []).find(s => (typeof s === 'string' ? s : s?.stopName) === stop);
+                                        const mins = typeof stopObj === 'string' ? 0 : (Number(stopObj?.travelMinutes) || 0);
                                         setAssignPayload({ 
                                             ...assignPayload, 
                                             pickupStoppage: stop, 
-                                            estimatedArrivalTime: timing?.arrivalTime || 'Not Set' 
+                                            pickupLocation: stop,
+                                            autoStatusDelayMinutes: mins > 0 ? mins : 15,
+                                            estimatedArrivalTime: mins > 0 ? `+${mins} mins from bus start` : 'When bus departs'
                                         });
                                     }}
-                                    disabled={!assignPayload.busId}
+                                    disabled={!assignPayload.routeId}
                                 >
                                     <option value="">-- Select Station --</option>
-                                    {assignPayload.busId && buses.find(b => b._id.toString() === assignPayload.busId)?.stopTimings?.map((st, i) => (
-                                        <option key={i} value={st.stopName}>{st.stopName} (Arrives: {st.arrivalTime || 'TBD'})</option>
-                                    ))}
+                                    {assignPayload.routeId && (allRoutes.find(r => r._id === assignPayload.routeId)?.stops || []).map((st, i) => {
+                                        const name = typeof st === 'string' ? st : st?.stopName;
+                                        const mins = typeof st === 'string' ? 0 : (Number(st?.travelMinutes) || 0);
+                                        return (
+                                            <option key={i} value={name}>
+                                                {name} {mins > 0 ? `(+${mins} mins)` : '(Start)'}
+                                            </option>
+                                        );
+                                    })}
                                 </select>
-                                {assignPayload.estimatedArrivalTime && (
+                                {assignPayload.pickupStoppage && (
                                     <div className="timing-badge" style={{marginTop: '10px', background: '#ecfdf5', color: '#059669', padding: '8px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 'bold', border: '1px solid #d1fae5'}}>
-                                        Will arrive at {assignPayload.pickupStoppage} by {assignPayload.estimatedArrivalTime}
+                                        Guest Bus Mode: Delivery Boy will enter Bus No. &amp; Start Time. Arrival at {assignPayload.pickupStoppage}: {assignPayload.estimatedArrivalTime || 'Auto-calculated'}.
                                     </div>
                                 )}
                             </div>
 
                             <div className="assign-form-group">
-                                <label>4. Auto-Arrival Update After Bus Departure</label>
-                                <select
-                                    value={assignPayload.autoStatusDelayMinutes}
-                                    onChange={(e) => setAssignPayload({ ...assignPayload, autoStatusDelayMinutes: Number(e.target.value) })}
-                                >
-                                    <option value={10}>10 Minutes after bus departure</option>
-                                    <option value={15}>15 Minutes after bus departure (Recommended)</option>
-                                    <option value={20}>20 Minutes after bus departure</option>
-                                </select>
-                            </div>
-
-                            <div className="assign-form-group">
-                                <label>5. Assign Delivery Courier</label>
+                                <label>3. Assign Delivery Courier</label>
                                 <select
                                     required
                                     value={assignPayload.deliveryBoyId}
@@ -358,7 +308,7 @@ const AdminDispatch = () => {
                                 ></textarea>
                             </div>
 
-                            <button type="submit" className="btn-confirm-assign" disabled={!assignPayload.routeId || !assignPayload.busId || !assignPayload.deliveryBoyId || !assignPayload.pickupStoppage}>
+                            <button type="submit" className="btn-confirm-assign" disabled={!assignPayload.routeId || !assignPayload.deliveryBoyId || !assignPayload.pickupStoppage}>
                                 Finalize Dispatch
                             </button>
                         </form>

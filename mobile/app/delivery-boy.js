@@ -31,9 +31,25 @@ export default function DeliveryBoyScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState('Assigned');
+  const getNowHHMM = () => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
+  const computeEtaPreview = (hhmm, mins) => {
+    if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return '';
+    const [hh, mm] = hhmm.split(':').map(Number);
+    const d = new Date();
+    d.setHours(hh, mm + (Number(mins) || 15), 0, 0);
+    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+  };
+
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [busNumber, setBusNumber] = useState('');
+  const [busName, setBusName] = useState('');
   const [driverNumber, setDriverNumber] = useState('');
+  const [startTime, setStartTime] = useState(getNowHHMM());
   const [handoverImage, setHandoverImage] = useState('');
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -144,8 +160,10 @@ export default function DeliveryBoyScreen() {
         await api.patch('/delivery/assignments/bulk-status', {
           assignmentIds: selectedIds,
           status: 'Delivered',
+          busNumber: busNumber.trim(),
+          busName: busName.trim(),
           driverNumber: driverNumber.trim(),
-          actualDepartureTime: new Date().toISOString(),
+          startTime: startTime.trim(),
           handoverImage
         });
         Alert.alert('Handover Complete', `${selectedIds.length} parcels handed over to bus!`);
@@ -153,8 +171,10 @@ export default function DeliveryBoyScreen() {
       } else {
         await api.patch(`/delivery/assignments/${selectedAssignment._id}/status`, {
           status: 'Delivered',
+          busNumber: busNumber.trim(),
+          busName: busName.trim(),
           driverNumber: driverNumber.trim(),
-          actualDepartureTime: new Date().toISOString(),
+          startTime: startTime.trim(),
           handoverImage
         });
         Alert.alert('Handover Complete', 'Parcel handed over to bus conductor & customer notified!');
@@ -222,8 +242,17 @@ export default function DeliveryBoyScreen() {
               style={{ backgroundColor: '#2563eb', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 }}
               onPress={() => {
                 const first = assignments.find((a) => a._id === selectedIds[0]);
-                setSelectedAssignment({ _id: 'BULK', count: selectedIds.length, busId: first?.busId });
+                setSelectedAssignment({
+                  _id: 'BULK',
+                  count: selectedIds.length,
+                  busId: first?.busId,
+                  pickupStoppage: first?.pickupStoppage,
+                  stoppageTravelMinutes: first?.stoppageTravelMinutes
+                });
+                setBusNumber(first?.busId?.busNumber || first?.busNumber || '');
+                setBusName(first?.busId?.busName || first?.vehicleName || '');
                 setDriverNumber(first?.busId?.mobileNumber || first?.driverNumber || '');
+                setStartTime(getNowHHMM());
                 setHandoverImage('');
               }}
             >
@@ -288,7 +317,7 @@ export default function DeliveryBoyScreen() {
 
                   <View style={styles.busBox}>
                     <Text style={styles.busTitle}>
-                      🚌 {a.vehicleName || bus.busName || 'Bus'}: {bus.busNumber || 'N/A'}
+                      🚌 {a.vehicleName || bus.busName || 'Guest Bus'}: {a.busNumber || bus.busNumber || 'Pending'}
                     </Text>
                     <Text style={styles.busMeta}>Stop: {a.pickupStoppage || 'Assigned Stop'} • ETA: {a.estimatedArrivalTime || 'Schedule'}</Text>
                     {bus.mobileNumber ? (
@@ -312,7 +341,10 @@ export default function DeliveryBoyScreen() {
                         style={[styles.primaryBtn, { flex: 1 }]}
                         onPress={() => {
                           setSelectedAssignment(a);
+                          setBusNumber(bus.busNumber || a.busNumber || '');
+                          setBusName(bus.busName || a.vehicleName || '');
                           setDriverNumber(bus.mobileNumber || a.driverNumber || '');
+                          setStartTime(getNowHHMM());
                           setHandoverImage('');
                         }}
                       >
@@ -326,7 +358,10 @@ export default function DeliveryBoyScreen() {
                       style={styles.primaryBtn}
                       onPress={() => {
                         setSelectedAssignment(a);
+                        setBusNumber(bus.busNumber || a.busNumber || '');
+                        setBusName(bus.busName || a.vehicleName || '');
                         setDriverNumber(bus.mobileNumber || a.driverNumber || '');
+                        setStartTime(getNowHHMM());
                         setHandoverImage('');
                       }}
                     >
@@ -347,15 +382,42 @@ export default function DeliveryBoyScreen() {
             <Text style={styles.modalTitle}>
               {selectedAssignment?._id === 'BULK'
                 ? `Handover ${selectedIds.length} Orders to Bus`
-                : 'Handover Parcel to Bus'}
+                : 'Handover Parcel to Guest Bus'}
             </Text>
-            <Text style={styles.label}>Bus Driver / Conductor Mobile</Text>
+            {selectedAssignment?.pickupStoppage ? (
+              <Text style={{ fontSize: 12, color: '#0369a1', fontWeight: '700', marginBottom: 8 }}>
+                Stop: {selectedAssignment.pickupStoppage} • Travel: {Number(selectedAssignment.stoppageTravelMinutes) || 15} mins
+                {startTime ? ` • ETA: ${computeEtaPreview(startTime, selectedAssignment.stoppageTravelMinutes)}` : ''}
+              </Text>
+            ) : null}
+            <Text style={styles.label}>Guest Bus Number *</Text>
+            <TextInput
+              style={styles.input}
+              value={busNumber}
+              onChangeText={(t) => setBusNumber(t.toUpperCase())}
+              placeholder="e.g. RJ 21 PA 1234"
+            />
+            <Text style={styles.label}>Bus Name (Optional)</Text>
+            <TextInput
+              style={styles.input}
+              value={busName}
+              onChangeText={setBusName}
+              placeholder="e.g. Churu Express"
+            />
+            <Text style={styles.label}>Bus Driver / Conductor Mobile *</Text>
             <TextInput
               style={styles.input}
               keyboardType="phone-pad"
               value={driverNumber}
               onChangeText={setDriverNumber}
               placeholder="10-digit driver number"
+            />
+            <Text style={styles.label}>Bus Start Time (HH:MM) *</Text>
+            <TextInput
+              style={styles.input}
+              value={startTime}
+              onChangeText={setStartTime}
+              placeholder="e.g. 16:30"
             />
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <TouchableOpacity style={[styles.uploadBtn, { flex: 1 }]} onPress={() => handlePickHandoverPhoto(true)} disabled={uploading}>
