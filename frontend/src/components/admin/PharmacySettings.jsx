@@ -309,6 +309,35 @@ const PharmacySettings = () => {
                                 <small>Shown after hours to set expectations.</small>
                             </div>
                         </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginTop: '18px', paddingTop: '16px', borderTop: '1px dashed #cbd5e1' }}>
+                            <div className="input-group">
+                                <label>Order by Phone — Start Time</label>
+                                <select
+                                    value={config.phoneOrderStartHour ?? 9}
+                                    onChange={(e) => setConfig({ ...config, phoneOrderStartHour: Number(e.target.value) })}
+                                >
+                                    {Array.from({ length: 24 }, (_, h) => {
+                                        const label = h === 0 ? '12:00 AM' : h < 12 ? `${h}:00 AM` : h === 12 ? '12:00 PM' : `${h - 12}:00 PM`;
+                                        return <option key={h} value={h}>{label}</option>;
+                                    })}
+                                </select>
+                                <small>Call option becomes visible from this hour.</small>
+                            </div>
+                            <div className="input-group">
+                                <label>Order by Phone — End Time</label>
+                                <select
+                                    value={config.phoneOrderEndHour ?? 19}
+                                    onChange={(e) => setConfig({ ...config, phoneOrderEndHour: Number(e.target.value) })}
+                                >
+                                    {Array.from({ length: 24 }, (_, h) => {
+                                        const label = h === 0 ? '12:00 AM' : h < 12 ? `${h}:00 AM` : h === 12 ? '12:00 PM' : `${h - 12}:00 PM`;
+                                        return <option key={h} value={h}>{label}</option>;
+                                    })}
+                                </select>
+                                <small>After this hour, the Order by Phone option is hidden.</small>
+                            </div>
+                        </div>
                     </div>
                 </div>
 

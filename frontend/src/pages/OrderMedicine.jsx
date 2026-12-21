@@ -1828,7 +1828,10 @@ const OrderMedicine = () => {
                                                 {/* Two Equal Size Ordering Cards (Phone Call vs Prescription Upload) */}
                                                 {(() => {
                                                     const h = new Date().getHours();
-                                                    const isServiceHours = h >= 9 && h < 19;
+                                                    const startH = Number(pharmacyConfig?.phoneOrderStartHour ?? 9);
+                                                    const endH = Number(pharmacyConfig?.phoneOrderEndHour ?? 19);
+                                                    const isServiceHours = startH <= endH ? (h >= startH && h < endH) : (h >= startH || h < endH);
+                                                    const fmtHour = (hr) => (hr === 0 ? '12 AM' : hr < 12 ? `${hr} AM` : hr === 12 ? '12 PM' : `${hr - 12} PM`);
 
                                                     return (
                                                         <div style={{
@@ -1837,115 +1840,100 @@ const OrderMedicine = () => {
                                                             gap: '12px',
                                                             marginBottom: '16px'
                                                         }}>
-                                                            {/* Card 1: Order by Phone */}
-                                                            <div style={{
-                                                                borderRadius: '16px',
-                                                                background: isServiceHours ? 'linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)' : '#fffbeb',
-                                                                border: `1.5px solid ${isServiceHours ? '#86efac' : '#fde68a'}`,
-                                                                padding: '20px 16px',
-                                                                display: 'flex',
-                                                                flexDirection: 'column',
-                                                                alignItems: 'center',
-                                                                justifyContent: 'space-between',
-                                                                textAlign: 'center',
-                                                                boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
-                                                                minHeight: '160px'
-                                                            }}>
-                                                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+                                                            {isServiceHours && (
+                                                                <>
+                                                                    {/* Card 1: Order by Phone */}
                                                                     <div style={{
-                                                                        width: '46px',
-                                                                        height: '46px',
-                                                                        borderRadius: '50%',
-                                                                        background: isServiceHours ? '#dcfce7' : '#fef3c7',
-                                                                        color: isServiceHours ? '#16a34a' : '#d97706',
+                                                                        borderRadius: '16px',
+                                                                        background: 'linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)',
+                                                                        border: '1.5px solid #86efac',
+                                                                        padding: '20px 16px',
                                                                         display: 'flex',
+                                                                        flexDirection: 'column',
                                                                         alignItems: 'center',
-                                                                        justifyContent: 'center',
-                                                                        marginBottom: '10px',
-                                                                        boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                                                                        justifyContent: 'space-between',
+                                                                        textAlign: 'center',
+                                                                        boxShadow: '0 2px 8px rgba(0,0,0,0.03)',
+                                                                        minHeight: '160px'
                                                                     }}>
-                                                                        <Phone size={22} />
-                                                                    </div>
-                                                                    <div style={{ fontWeight: '700', fontSize: '15px', color: '#0f172a', marginBottom: '4px' }}>
-                                                                        {isHindi ? 'फोन पर दवाई ऑर्डर करें' : 'Order Medicine by Phone'}
-                                                                    </div>
-                                                                    <div style={{ fontSize: '12px', color: '#475569', lineHeight: '1.4', marginBottom: '12px' }}>
-                                                                        {isServiceHours 
-                                                                            ? (isHindi ? 'फार्मासिस्ट उपलब्ध हैं (सुबह 9 AM - शाम 7 PM)' : 'Pharmacists available now (9 AM - 7 PM)')
-                                                                            : (isHindi ? 'उपलब्ध समय: सुबह 9 AM - शाम 7 PM' : 'Service Hours: 9 AM - 7 PM')
-                                                                        }
-                                                                    </div>
-                                                                </div>
-
-                                                                <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
-                                                                    {isServiceHours ? (
-                                                                        <a
-                                                                            href={`tel:${(contactPhone || '8306305569').replace(/\s+/g, '')}`}
-                                                                            style={{
-                                                                                display: 'inline-flex',
+                                                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+                                                                            <div style={{
+                                                                                width: '46px',
+                                                                                height: '46px',
+                                                                                borderRadius: '50%',
+                                                                                background: '#dcfce7',
+                                                                                color: '#16a34a',
+                                                                                display: 'flex',
                                                                                 alignItems: 'center',
                                                                                 justifyContent: 'center',
-                                                                                gap: '8px',
-                                                                                background: '#16a34a',
-                                                                                color: 'white',
-                                                                                padding: '9px 18px',
-                                                                                borderRadius: '10px',
-                                                                                fontWeight: '700',
-                                                                                fontSize: '13px',
-                                                                                textDecoration: 'none',
-                                                                                width: '100%',
-                                                                                maxWidth: '240px',
-                                                                                boxShadow: '0 3px 10px rgba(22, 163, 74, 0.25)',
-                                                                                transition: 'all 0.2s ease'
-                                                                            }}
-                                                                        >
-                                                                            <Phone size={14} /> {isHindi ? 'कॉल करें: ' : 'Call: '}{contactPhone || '8306305569'}
-                                                                        </a>
-                                                                    ) : (
-                                                                        <div style={{
-                                                                            display: 'inline-flex',
-                                                                            alignItems: 'center',
-                                                                            justifyContent: 'center',
-                                                                            gap: '6px',
-                                                                            background: '#fef3c7',
-                                                                            color: '#92400e',
-                                                                            border: '1px solid #fde68a',
-                                                                            padding: '8px 16px',
-                                                                            borderRadius: '10px',
-                                                                            fontWeight: '700',
-                                                                            fontSize: '12px'
-                                                                        }}>
-                                                                            <Clock size={14} /> {isHindi ? 'समय: 9 AM - 7 PM' : 'Hours: 9 AM - 7 PM'}
+                                                                                marginBottom: '10px',
+                                                                                boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                                                                            }}>
+                                                                                <Phone size={22} />
+                                                                            </div>
+                                                                            <div style={{ fontWeight: '700', fontSize: '15px', color: '#0f172a', marginBottom: '4px' }}>
+                                                                                {isHindi ? 'फोन पर दवाई ऑर्डर करें' : 'Order Medicine by Phone'}
+                                                                            </div>
+                                                                            <div style={{ fontSize: '12px', color: '#475569', lineHeight: '1.4', marginBottom: '12px' }}>
+                                                                                {isHindi
+                                                                                    ? `फार्मासिस्ट उपलब्ध हैं (${fmtHour(startH)} - ${fmtHour(endH)})`
+                                                                                    : `Pharmacists available now (${fmtHour(startH)} - ${fmtHour(endH)})`}
+                                                                            </div>
                                                                         </div>
-                                                                    )}
-                                                                </div>
-                                                            </div>
 
-                                                            {/* Divider: ----- OR ----- */}
-                                                            <div style={{
-                                                                display: 'flex',
-                                                                alignItems: 'center',
-                                                                width: '100%',
-                                                                margin: '2px 0',
-                                                                userSelect: 'none'
-                                                            }}>
-                                                                <div style={{ flex: 1, height: '1.5px', background: 'linear-gradient(to right, transparent, #cbd5e1)' }} />
-                                                                <span style={{
-                                                                    padding: '4px 16px',
-                                                                    fontSize: '12px',
-                                                                    fontWeight: '800',
-                                                                    color: '#64748b',
-                                                                    background: '#f8fafc',
-                                                                    border: '1px solid #e2e8f0',
-                                                                    borderRadius: '20px',
-                                                                    textTransform: 'uppercase',
-                                                                    letterSpacing: '0.8px',
-                                                                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
-                                                                }}>
-                                                                    {isHindi ? 'या / OR' : 'OR'}
-                                                                </span>
-                                                                <div style={{ flex: 1, height: '1.5px', background: 'linear-gradient(to left, transparent, #cbd5e1)' }} />
-                                                            </div>
+                                                                        <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
+                                                                            <a
+                                                                                href={`tel:${(contactPhone || '8306305569').replace(/\s+/g, '')}`}
+                                                                                style={{
+                                                                                    display: 'inline-flex',
+                                                                                    alignItems: 'center',
+                                                                                    justifyContent: 'center',
+                                                                                    gap: '8px',
+                                                                                    background: '#16a34a',
+                                                                                    color: 'white',
+                                                                                    padding: '9px 18px',
+                                                                                    borderRadius: '10px',
+                                                                                    fontWeight: '700',
+                                                                                    fontSize: '13px',
+                                                                                    textDecoration: 'none',
+                                                                                    width: '100%',
+                                                                                    maxWidth: '240px',
+                                                                                    boxShadow: '0 3px 10px rgba(22, 163, 74, 0.25)',
+                                                                                    transition: 'all 0.2s ease'
+                                                                                }}
+                                                                            >
+                                                                                <Phone size={14} /> {isHindi ? 'कॉल करें: ' : 'Call: '}{contactPhone || '8306305569'}
+                                                                            </a>
+                                                                        </div>
+                                                                    </div>
+
+                                                                    {/* Divider: ----- OR ----- */}
+                                                                    <div style={{
+                                                                        display: 'flex',
+                                                                        alignItems: 'center',
+                                                                        width: '100%',
+                                                                        margin: '2px 0',
+                                                                        userSelect: 'none'
+                                                                    }}>
+                                                                        <div style={{ flex: 1, height: '1.5px', background: 'linear-gradient(to right, transparent, #cbd5e1)' }} />
+                                                                        <span style={{
+                                                                            padding: '4px 16px',
+                                                                            fontSize: '12px',
+                                                                            fontWeight: '800',
+                                                                            color: '#64748b',
+                                                                            background: '#f8fafc',
+                                                                            border: '1px solid #e2e8f0',
+                                                                            borderRadius: '20px',
+                                                                            textTransform: 'uppercase',
+                                                                            letterSpacing: '0.8px',
+                                                                            boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
+                                                                        }}>
+                                                                            {isHindi ? 'या / OR' : 'OR'}
+                                                                        </span>
+                                                                        <div style={{ flex: 1, height: '1.5px', background: 'linear-gradient(to left, transparent, #cbd5e1)' }} />
+                                                                    </div>
+                                                                </>
+                                                            )}
 
                                                             {/* Card 2: Upload Prescription */}
                                                             <div

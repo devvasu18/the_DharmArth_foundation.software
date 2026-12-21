@@ -997,19 +997,24 @@ export default function OrderMedicineScreen() {
                     {isHindi ? `2. डॉक्टर की पर्ची अपलोड करें (${pickedImages.length}/3)` : `2. Upload Prescription (${pickedImages.length}/3)`}
                   </Text>
 
-                  {/* Order Medicine by Phone Card */}
+                  {/* Order Medicine by Phone Card (hidden outside admin-configured service hours) */}
                   {(() => {
                     const h = new Date().getHours();
-                    const isServiceHours = h >= 9 && h < 19;
+                    const startH = Number(pharmacyConfig?.phoneOrderStartHour ?? 9);
+                    const endH = Number(pharmacyConfig?.phoneOrderEndHour ?? 19);
+                    const isServiceHours = startH <= endH ? (h >= startH && h < endH) : (h >= startH || h < endH);
+                    if (!isServiceHours) return null;
+
+                    const fmtHour = (hr) => (hr === 0 ? '12 AM' : hr < 12 ? `${hr} AM` : hr === 12 ? '12 PM' : `${hr - 12} PM`);
                     const dialNumber = String(contactPhone || '8306305569').replace(/\s+/g, '');
                     return (
                       <View style={{ marginBottom: 14 }}>
                         <View
                           style={{
                             borderRadius: 14,
-                            backgroundColor: isServiceHours ? '#f0fdf4' : '#fffbeb',
+                            backgroundColor: '#f0fdf4',
                             borderWidth: 1.5,
-                            borderColor: isServiceHours ? '#86efac' : '#fde68a',
+                            borderColor: '#86efac',
                             padding: 14,
                             alignItems: 'center'
                           }}
@@ -1019,63 +1024,41 @@ export default function OrderMedicineScreen() {
                               width: 40,
                               height: 40,
                               borderRadius: 20,
-                              backgroundColor: isServiceHours ? '#dcfce7' : '#fef3c7',
+                              backgroundColor: '#dcfce7',
                               alignItems: 'center',
                               justifyContent: 'center',
                               marginBottom: 8
                             }}
                           >
-                            <Ionicons name="call" size={20} color={isServiceHours ? '#16a34a' : '#d97706'} />
+                            <Ionicons name="call" size={20} color="#16a34a" />
                           </View>
                           <Text style={{ fontWeight: '800', fontSize: 15, color: '#0f172a', marginBottom: 3 }}>
                             {isHindi ? 'फोन पर दवाई ऑर्डर करें' : 'Order Medicine by Phone'}
                           </Text>
                           <Text style={{ fontSize: 12, color: '#475569', textAlign: 'center', marginBottom: 10 }}>
-                            {isServiceHours
-                              ? (isHindi ? 'फार्मासिस्ट उपलब्ध हैं (सुबह 9 AM - शाम 7 PM)' : 'Pharmacists available now (9 AM - 7 PM)')
-                              : (isHindi ? 'उपलब्ध समय: सुबह 9 AM - शाम 7 PM' : 'Service Hours: 9 AM - 7 PM')}
+                            {isHindi
+                              ? `फार्मासिस्ट उपलब्ध हैं (${fmtHour(startH)} - ${fmtHour(endH)})`
+                              : `Pharmacists available now (${fmtHour(startH)} - ${fmtHour(endH)})`}
                           </Text>
-                          {isServiceHours ? (
-                            <TouchableOpacity
-                              onPress={() => Linking.openURL(`tel:${dialNumber}`)}
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                backgroundColor: '#16a34a',
-                                paddingVertical: 10,
-                                paddingHorizontal: 18,
-                                borderRadius: 10,
-                                width: '100%'
-                              }}
-                            >
-                              <Ionicons name="call" size={16} color="#fff" />
-                              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
-                                {isHindi ? `कॉल करें: ${contactPhone || '8306305569'}` : `Call: ${contactPhone || '8306305569'}`}
-                              </Text>
-                            </TouchableOpacity>
-                          ) : (
-                            <View
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                backgroundColor: '#fef3c7',
-                                borderWidth: 1,
-                                borderColor: '#fde68a',
-                                paddingVertical: 8,
-                                paddingHorizontal: 14,
-                                borderRadius: 10
-                              }}
-                            >
-                              <Ionicons name="time-outline" size={15} color="#92400e" />
-                              <Text style={{ color: '#92400e', fontWeight: '700', fontSize: 12 }}>
-                                {isHindi ? 'समय: 9 AM - 7 PM' : 'Hours: 9 AM - 7 PM'}
-                              </Text>
-                            </View>
-                          )}
+                          <TouchableOpacity
+                            onPress={() => Linking.openURL(`tel:${dialNumber}`)}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 6,
+                              backgroundColor: '#16a34a',
+                              paddingVertical: 10,
+                              paddingHorizontal: 18,
+                              borderRadius: 10,
+                              width: '100%'
+                            }}
+                          >
+                            <Ionicons name="call" size={16} color="#fff" />
+                            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+                              {isHindi ? `कॉल करें: ${contactPhone || '8306305569'}` : `Call: ${contactPhone || '8306305569'}`}
+                            </Text>
+                          </TouchableOpacity>
                         </View>
 
                         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 10 }}>
