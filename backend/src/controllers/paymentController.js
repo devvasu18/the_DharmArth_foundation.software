@@ -48,7 +48,7 @@ exports.createOrder = async (req, res) => {
             const shortlistedAdvance = Number((shortlistedTotal * 0.5).toFixed(2));
             const payableSubtotal = inStockSubtotal + shortlistedAdvance;
 
-            const { getPharmacyConfig } = require('./settingsController');
+            const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('./settingsController');
             const config = await getPharmacyConfig();
 
             const gst = 0; // GST is already inclusive in medicine MRP
@@ -72,13 +72,7 @@ exports.createOrder = async (req, res) => {
                 });
                 deliveryCharge = Number(rate.charge) || 0;
             } else if (payableSubtotal > 0) {
-                if (config.deliveryChargeType === 'flat') {
-                    deliveryCharge = config.flatDeliveryCharge || 0;
-                } else if (payableSubtotal < config.percentDeliveryThreshold) {
-                    deliveryCharge = payableSubtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
-                } else {
-                    deliveryCharge = payableSubtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
-                }
+                deliveryCharge = resolveStoppageDeliveryCharge(config, effectiveAddr, payableSubtotal);
             }
 
             // For advance orders, delivery charge is collected in the 2nd (pending) payment after restock

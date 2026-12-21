@@ -298,7 +298,7 @@ router.post('/staff', protect, async (req, res) => {
         }
     }
 
-    const { name, mobile, email, password, roleId, assignedVillage, assignedShopName } = req.body;
+    const { name, mobile, email, password, roleId, assignedVillage, assignedShopName, address, doctorSignature } = req.body;
     console.log("Creating staff:", { name, mobile, email, roleId, assignedVillage, assignedShopName });
 
     try {
@@ -322,7 +322,9 @@ router.post('/staff', protect, async (req, res) => {
             password,
             roles: [roleId],
             assignedVillage: assignedVillage || undefined,
-            assignedShopName: assignedShopName || undefined
+            assignedShopName: assignedShopName || undefined,
+            address: address ? String(address).trim() : undefined,
+            doctorSignature: doctorSignature || undefined
         });
 
         // Create Wallet for new staff
@@ -348,7 +350,7 @@ router.put('/staff/:id', protect, async (req, res) => {
         }
     }
 
-    const { name, mobile, email, roleId, assignedVillage, assignedShopName } = req.body;
+    const { name, mobile, email, roleId, assignedVillage, assignedShopName, address, doctorSignature } = req.body;
     try {
         const user = await User.findById(req.params.id);
         if (!user) return res.status(404).json({ message: 'Staff member not found' });
@@ -376,6 +378,12 @@ router.put('/staff/:id', protect, async (req, res) => {
         if (roleId) user.roles = [roleId];
         user.assignedVillage = assignedVillage ? assignedVillage.trim() : undefined;
         user.assignedShopName = assignedShopName ? assignedShopName.trim() : undefined;
+        if (address !== undefined) {
+            user.address = address ? String(address).trim() : undefined;
+        }
+        if (doctorSignature !== undefined) {
+            user.doctorSignature = doctorSignature ? String(doctorSignature).trim() : undefined;
+        }
 
         await user.save();
         const updated = await User.findById(user._id).select('-password').populate('roles', 'name');

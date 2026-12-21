@@ -137,42 +137,73 @@ export default function OrderMedicineScreen() {
   const [payingOrderId, setPayingOrderId] = useState(null);
   const [streetSuggestions, setStreetSuggestions] = useState([]);
   const [isDetecting, setIsDetecting] = useState(false);
+  const [contactPhone, setContactPhone] = useState('8306305569');
   const streetDebounceRef = useRef(null);
 
   const loadInitialData = useCallback(async () => {
-    try {
-      const cfgRes = await api.get('/settings/pharmacy/public');
-      setPharmacyConfig(cfgRes.data);
-    } catch (e) {
-      console.error('Failed to fetch pharmacy config:', e.message);
-    }
-
-    try {
-      const storedGuest = await AsyncStorage.getItem('guestMobile');
+    // 1. Instantly hydrate from local AsyncStorage in parallel (0ms network wait)
+    const localPromise = Promise.all([
+      AsyncStorage.getItem('guestMobile'),
+      AsyncStorage.getItem('savedAddresses'),
+      AsyncStorage.getItem('pharmacyConfigCache')
+    ]).then(([storedGuest, storedAddr, cachedCfg]) => {
       if (storedGuest && !guestMobile) setGuestMobile(storedGuest);
-
-      const storedAddr = await AsyncStorage.getItem('savedAddresses');
-      if (storedAddr) {
-        const parsed = JSON.parse(storedAddr);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setSavedAddresses(parsed);
-          setShipping(prev => (prev.zip ? prev : { ...prev, ...parsed[0] }));
-        }
-      }
-
-      if (user) {
-        setShipping(prev => ({ ...prev, phone: prev.phone || user.mobile || '' }));
+      if (cachedCfg) {
         try {
-          const prof = await api.get('/users/profile');
-          if (Array.isArray(prof.data?.savedAddresses) && prof.data.savedAddresses.length > 0) {
-            setSavedAddresses(prof.data.savedAddresses);
-            setShipping(prev => (prev.zip ? prev : { ...prev, ...prof.data.savedAddresses[0] }));
-          }
-        } catch (_) { }
+          const parsedCfg = JSON.parse(cachedCfg);
+          if (parsedCfg) setPharmacyConfig(prev => prev || parsedCfg);
+        } catch (_) {}
       }
-    } catch (e) {
-      console.error('Failed to load local addresses:', e.message);
+      if (storedAddr) {
+        try {
+          const parsed = JSON.parse(storedAddr);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setSavedAddresses(parsed);
+            setShipping(prev => (prev.zip ? prev : { ...prev, ...parsed[0] }));
+          }
+        } catch (_) {}
+      }
+    }).catch((e) => console.error('Failed to load local cache:', e.message));
+
+    if (user) {
+      setShipping(prev => ({ ...prev, phone: prev.phone || user.mobile || '' }));
+      if (Array.isArray(user.savedAddresses) && user.savedAddresses.length > 0) {
+        setSavedAddresses(user.savedAddresses);
+        setShipping(prev => (prev.zip ? prev : { ...prev, ...user.savedAddresses[0] }));
+      }
     }
+
+    // 2. Refresh pharmacy config and user profile in parallel (no waterfall)
+    const cfgPromise = api.get('/settings/pharmacy/public')
+      .then((cfgRes) => {
+        if (cfgRes?.data) {
+          setPharmacyConfig(cfgRes.data);
+          AsyncStorage.setItem('pharmacyConfigCache', JSON.stringify(cfgRes.data)).catch(() => {});
+        }
+      })
+      .catch((e) => console.error('Failed to fetch pharmacy config:', e.message));
+
+    const contentCfgPromise = api.get('/content/settings')
+      .then((cRes) => {
+        if (cRes?.data?.contact_phone) {
+          setContactPhone(cRes.data.contact_phone);
+        }
+      })
+      .catch(() => {});
+
+    const profilePromise = user
+      ? api.get('/users/profile')
+          .then((prof) => {
+            if (Array.isArray(prof.data?.savedAddresses) && prof.data.savedAddresses.length > 0) {
+              setSavedAddresses(prof.data.savedAddresses);
+              setShipping(prev => (prev.zip ? prev : { ...prev, ...prof.data.savedAddresses[0] }));
+              AsyncStorage.setItem('savedAddresses', JSON.stringify(prof.data.savedAddresses)).catch(() => {});
+            }
+          })
+          .catch(() => {})
+      : Promise.resolve();
+
+    await Promise.all([localPromise, cfgPromise, contentCfgPromise, profilePromise]);
   }, [user]);
 
   const fetchHistory = useCallback(async () => {
@@ -215,14 +246,14 @@ export default function OrderMedicineScreen() {
     : (pharmacyConfig?.pincodeVillages || []).map(m => String(m.pincode || '').trim()).filter(Boolean);
 
   const pvList = Array.isArray(pharmacyConfig?.pincodeVillages) ? pharmacyConfig.pincodeVillages : [];
-  const matchedPinMapping = isSixDigitPin
-    ? pvList.find(m => String(m.pincode || '').trim() === cleanZip)
-    : null;
+  const matchedPinRows = isSixDigitPin
+    ? pvList.filter(m => String(m.pincode || '').trim() === cleanZip)
+    : [];
 
   const pinVillageOptions = !isSixDigitPin
     ? []
-    : matchedPinMapping
-      ? String(matchedPinMapping.villages || '').split(',').map(v => v.trim()).filter(Boolean)
+    : matchedPinRows.length > 0
+      ? [...new Set(matchedPinRows.flatMap(m => String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean)))]
       : pvList.length === 0 && pharmacyConfig?.serviceableVillages
         ? String(pharmacyConfig.serviceableVillages).split(',').map(v => v.trim()).filter(Boolean)
         : [];
@@ -235,10 +266,10 @@ export default function OrderMedicineScreen() {
     const cleanDetectedZip = String(zip || '').replace(/\D/g, '').slice(0, 6);
     let matchedVillage = city || '';
     if (/^\d{6}$/.test(cleanDetectedZip)) {
-      const m = (pharmacyConfig?.pincodeVillages || []).find(
+      const pinRows = (pharmacyConfig?.pincodeVillages || []).filter(
         pv => String(pv.pincode || '').trim() === cleanDetectedZip
       );
-      const vList = m ? String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean) : [];
+      const vList = [...new Set(pinRows.flatMap(m => String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean)))];
       if (vList.length > 0) {
         const found = vList.find(
           v => (city || '').toLowerCase().includes(v.toLowerCase()) || v.toLowerCase().includes((city || '').toLowerCase())
@@ -460,8 +491,10 @@ export default function OrderMedicineScreen() {
       Alert.alert(isHindi ? 'पर्ची अपलोड करें' : 'Prescription Required', isHindi ? 'कृपया डॉक्टर की पर्ची की फोटो अपलोड करें।' : 'Please upload a prescription photo.');
       return;
     }
-    if (!user && (!guestName.trim() || !/^\d{10}$/.test(guestMobile.trim()))) {
-      Alert.alert(isHindi ? 'जानकारी आवश्यक' : 'Details Required', isHindi ? 'कृपया अपना नाम और 10 अंकों का मोबाइल नंबर लिखें।' : 'Please enter your name and 10-digit mobile number.');
+    const effectiveGuestMobile = guestMobile.trim() || shipping.phone.trim();
+    const effectiveGuestName = guestName.trim() || 'Guest Patient';
+    if (!user && !/^\d{10}$/.test(effectiveGuestMobile)) {
+      Alert.alert(isHindi ? 'मोबाइल नंबर आवश्यक' : 'Mobile Required', isHindi ? 'कृपया पते में 10 अंकों का मोबाइल नंबर लिखें।' : 'Please enter a valid 10-digit mobile number in the Address step.');
       return;
     }
     if (pharmacyConfig?.faqs?.length > 0) {
@@ -494,7 +527,7 @@ export default function OrderMedicineScreen() {
         .map(f => ({ question: f.question, answer: faqAnswers[f.id] }));
       if (ansArr.length > 0) formData.append('faqAnswers', JSON.stringify(ansArr));
 
-      const finalPhone = shipping.phone.trim() || user?.mobile || guestMobile.trim();
+      const finalPhone = shipping.phone.trim() || user?.mobile || effectiveGuestMobile;
       const finalShipping = {
         ...shipping,
         city: shipping.city || shipping.villageName,
@@ -503,9 +536,9 @@ export default function OrderMedicineScreen() {
       formData.append('shippingAddress', JSON.stringify(finalShipping));
 
       if (!user) {
-        formData.append('guestName', guestName.trim());
-        formData.append('guestMobile', guestMobile.trim());
-        await AsyncStorage.setItem('guestMobile', guestMobile.trim());
+        formData.append('guestName', effectiveGuestName);
+        formData.append('guestMobile', effectiveGuestMobile);
+        await AsyncStorage.setItem('guestMobile', effectiveGuestMobile);
       } else {
         api.post('/users/profile/addresses', finalShipping).catch(() => { });
       }
@@ -550,7 +583,24 @@ export default function OrderMedicineScreen() {
       if (rx?.deliveryMode === 'Home Delivery') {
         dFee = delhiveryQuote.estimatedCharge !== null ? Number(delhiveryQuote.estimatedCharge) : 0;
       } else if (pharmacyConfig) {
-        if (pharmacyConfig.deliveryChargeType === 'flat') {
+        const addr = rx?.pendingShippingAddress?.street ? rx.pendingShippingAddress : shipping;
+        const targetPin = String(addr?.zip || '').trim();
+        const targetVillage = String(addr?.villageName || addr?.city || '').trim().toLowerCase();
+        const rowHasVillage = (row, vilLower) =>
+          Boolean(vilLower) && String(row?.villages || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean).includes(vilLower);
+        const hasValidCharge = (row) =>
+          row && row.deliveryCharge !== undefined && row.deliveryCharge !== null && row.deliveryCharge !== '' && !Number.isNaN(Number(row.deliveryCharge));
+        let matched = targetPin && targetVillage
+          ? pvList.find(r => String(r?.pincode || '').trim() === targetPin && rowHasVillage(r, targetVillage) && hasValidCharge(r))
+          : null;
+        if (!matched && targetVillage) matched = pvList.find(r => rowHasVillage(r, targetVillage) && hasValidCharge(r));
+        if (!matched && targetPin) {
+          const pinRows = pvList.filter(r => String(r?.pincode || '').trim() === targetPin && hasValidCharge(r));
+          if (pinRows.length === 1) matched = pinRows[0];
+        }
+        if (matched) {
+          dFee = Number(matched.deliveryCharge);
+        } else if (pharmacyConfig.deliveryChargeType === 'flat') {
           dFee = Number(pharmacyConfig.flatDeliveryCharge) || 0;
         } else if (sub < (pharmacyConfig.percentDeliveryThreshold || 0)) {
           dFee = sub * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
@@ -790,7 +840,7 @@ export default function OrderMedicineScreen() {
             <View style={styles.card}>
               {/* Step Indicator */}
               <View style={styles.stepBar}>
-                {[1, 2, 3, 4].map(s => (
+                {[1, 2, 3, 4, 5].map(s => (
                   <View key={s} style={[styles.stepDot, step >= s && styles.stepDotActive]}>
                     <Text style={[styles.stepDotText, step >= s && { color: '#fff' }]}>{s}</Text>
                   </View>
@@ -870,14 +920,17 @@ export default function OrderMedicineScreen() {
                     style={styles.input}
                     keyboardType="number-pad"
                     maxLength={6}
+                    autoComplete="off"
+                    importantForAutofill="no"
+                    textContentType="none"
                     value={shipping.zip}
                     onChangeText={(val) => {
                       const nextZip = val.replace(/\D/g, '').slice(0, 6);
                       let autoVillage = '';
                       if (/^\d{6}$/.test(nextZip)) {
-                        const m = pvList.find(pv => String(pv.pincode || '').trim() === nextZip);
-                        const vList = m
-                          ? String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean)
+                        const pinRows = pvList.filter(pv => String(pv.pincode || '').trim() === nextZip);
+                        const vList = pinRows.length > 0
+                          ? [...new Set(pinRows.flatMap(m => String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean)))]
                           : pvList.length === 0 && pharmacyConfig?.serviceableVillages
                             ? String(pharmacyConfig.serviceableVillages).split(',').map(v => v.trim()).filter(Boolean)
                             : [];
@@ -918,11 +971,14 @@ export default function OrderMedicineScreen() {
                     </View>
                   )}
 
-                  <Text style={styles.label}>{isHindi ? 'डिलीवरी मोबाइल नंबर *' : 'Delivery Mobile Number *'}</Text>
+                  <Text style={styles.label}>{isHindi ? ' आपके मोबाइल नंबर *' : 'Your Mobile Number *'}</Text>
                   <TextInput
                     style={styles.input}
                     keyboardType="phone-pad"
                     maxLength={10}
+                    autoComplete="off"
+                    importantForAutofill="no"
+                    textContentType="none"
                     value={shipping.phone}
                     onChangeText={(val) => setShipping(prev => ({ ...prev, phone: val.replace(/\D/g, '') }))}
                     placeholder="10-digit mobile"
@@ -940,6 +996,99 @@ export default function OrderMedicineScreen() {
                   <Text style={styles.stepTitle}>
                     {isHindi ? `2. डॉक्टर की पर्ची अपलोड करें (${pickedImages.length}/3)` : `2. Upload Prescription (${pickedImages.length}/3)`}
                   </Text>
+
+                  {/* Order Medicine by Phone Card */}
+                  {(() => {
+                    const h = new Date().getHours();
+                    const isServiceHours = h >= 9 && h < 19;
+                    const dialNumber = String(contactPhone || '8306305569').replace(/\s+/g, '');
+                    return (
+                      <View style={{ marginBottom: 14 }}>
+                        <View
+                          style={{
+                            borderRadius: 14,
+                            backgroundColor: isServiceHours ? '#f0fdf4' : '#fffbeb',
+                            borderWidth: 1.5,
+                            borderColor: isServiceHours ? '#86efac' : '#fde68a',
+                            padding: 14,
+                            alignItems: 'center'
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 40,
+                              height: 40,
+                              borderRadius: 20,
+                              backgroundColor: isServiceHours ? '#dcfce7' : '#fef3c7',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              marginBottom: 8
+                            }}
+                          >
+                            <Ionicons name="call" size={20} color={isServiceHours ? '#16a34a' : '#d97706'} />
+                          </View>
+                          <Text style={{ fontWeight: '800', fontSize: 15, color: '#0f172a', marginBottom: 3 }}>
+                            {isHindi ? 'फोन पर दवाई ऑर्डर करें' : 'Order Medicine by Phone'}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: '#475569', textAlign: 'center', marginBottom: 10 }}>
+                            {isServiceHours
+                              ? (isHindi ? 'फार्मासिस्ट उपलब्ध हैं (सुबह 9 AM - शाम 7 PM)' : 'Pharmacists available now (9 AM - 7 PM)')
+                              : (isHindi ? 'उपलब्ध समय: सुबह 9 AM - शाम 7 PM' : 'Service Hours: 9 AM - 7 PM')}
+                          </Text>
+                          {isServiceHours ? (
+                            <TouchableOpacity
+                              onPress={() => Linking.openURL(`tel:${dialNumber}`)}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 6,
+                                backgroundColor: '#16a34a',
+                                paddingVertical: 10,
+                                paddingHorizontal: 18,
+                                borderRadius: 10,
+                                width: '100%'
+                              }}
+                            >
+                              <Ionicons name="call" size={16} color="#fff" />
+                              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+                                {isHindi ? `कॉल करें: ${contactPhone || '8306305569'}` : `Call: ${contactPhone || '8306305569'}`}
+                              </Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <View
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 6,
+                                backgroundColor: '#fef3c7',
+                                borderWidth: 1,
+                                borderColor: '#fde68a',
+                                paddingVertical: 8,
+                                paddingHorizontal: 14,
+                                borderRadius: 10
+                              }}
+                            >
+                              <Ionicons name="time-outline" size={15} color="#92400e" />
+                              <Text style={{ color: '#92400e', fontWeight: '700', fontSize: 12 }}>
+                                {isHindi ? 'समय: 9 AM - 7 PM' : 'Hours: 9 AM - 7 PM'}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 10 }}>
+                          <View style={{ flex: 1, height: 1, backgroundColor: '#e2e8f0' }} />
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#94a3b8' }}>
+                            {isHindi ? 'या (OR)' : 'OR'}
+                          </Text>
+                          <View style={{ flex: 1, height: 1, backgroundColor: '#e2e8f0' }} />
+                        </View>
+                      </View>
+                    );
+                  })()}
+
                   <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
                     <TouchableOpacity style={[styles.uploadBtn, { flex: 1 }]} onPress={() => pickImage(true)}>
                       <Ionicons name="camera" size={22} color="#0284c7" />
@@ -1020,6 +1169,12 @@ export default function OrderMedicineScreen() {
                           ? `${isHindi ? 'पार्टनर दुकान पिकअप:' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''}`
                           : (isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared')}
                       </Text>
+                      {villagePartnerInfo.hasPartner && villagePartnerInfo.partner?.address ? (
+                        <Text style={{ fontSize: 12, color: '#047857', marginTop: 4 }}>
+                          {isHindi ? 'दुकान का पता: ' : 'Store Address: '}
+                          {villagePartnerInfo.partner.address}
+                        </Text>
+                      ) : null}
                     </View>
                   )}
 
@@ -1090,6 +1245,25 @@ export default function OrderMedicineScreen() {
                     placeholder={isHindi ? 'या दिन लिखें (जैसे: 10, 45)' : 'Or enter custom days (e.g. 10, 45)'}
                   />
 
+                  <View style={styles.rowBtns}>
+                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(2)}>
+                      <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { flex: 1 }]}
+                      onPress={() => setStep(4)}
+                    >
+                      <Text style={styles.primaryBtnText}>{isHindi ? 'आगे बढ़ें' : 'Next'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {/* STEP 4: DELIVERY MODE */}
+              {step === 4 && (
+                <View>
+                  <Text style={styles.stepTitle}>{isHindi ? '4. डिलीवरी का माध्यम' : '4. Delivery Mode'}</Text>
+
                   <View style={{ marginBottom: 14 }}>
                     <Text style={styles.label}>
                       {isHindi ? 'डिलीवरी का माध्यम चुनें (Mode of Delivery):' : 'Mode of Delivery:'}
@@ -1145,6 +1319,25 @@ export default function OrderMedicineScreen() {
                         </Text>
                       </View>
                     )}
+
+                    <View style={{ marginTop: 10, padding: 11, borderRadius: 10, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 3 }}>
+                        {isHindi ? 'ℹ️ यह कैसे काम करता है:' : 'ℹ️ How it works:'}
+                      </Text>
+                      <Text style={{ fontSize: 12, color: '#475569', lineHeight: 18 }}>
+                        {shipping.deliveryMode === 'Home Delivery'
+                          ? (isHindi
+                              ? 'आपकी दवाई Delhivery कूरियर द्वारा भेजी जाएगी और 3–5 दिनों में आपके घर पर डिलीवर होगी।'
+                              : 'Your medicine will be dispatched via Delhivery courier and delivered to your doorstep in 3–5 days.')
+                          : villagePartnerInfo.hasPartner
+                            ? (isHindi
+                                ? 'आपका पार्सल बस द्वारा भेजा जाएगा और हमारे शॉप पार्टनर उसे बस से प्राप्त करेंगे। आप 12–24 घंटे के भीतर कभी भी उनकी दुकान पर जाकर अपनी दवाई ले सकते हैं (WhatsApp और ऐप में पिकअप OTP मिलेगा)।'
+                                : 'Your parcel will be sent by bus and collected by our Shop Partner. You can visit their store anytime within 12–24 hours to pick up your medicine (Pickup OTP will be shared on WhatsApp and in-app).')
+                            : (isHindi
+                                ? 'यहाँ कोई गाँव पार्टनर दुकान नहीं है — आपका पार्सल 12–24 घंटे में सीधे आपके बस स्टॉप पर भेजा जाएगा। बस की जानकारी (बस नंबर, ड्राइवर मोबाइल व आने का समय) आपको WhatsApp और ऐप में भेजी जाएगी।'
+                                : 'No Village Partner shop is available for this location — your parcel will be sent to the direct bus stop within 12–24 hours. Bus details (bus number, driver mobile & arrival time) will be shared on WhatsApp and in-app.')}
+                      </Text>
+                    </View>
                   </View>
 
                   {shipping.deliveryMode !== 'Home Delivery' && (shipping.villageName || shipping.city) && (
@@ -1154,11 +1347,17 @@ export default function OrderMedicineScreen() {
                           ? `${isHindi ? 'पार्टनर दुकान पिकअप:' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''}`
                           : (isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared')}
                       </Text>
+                      {villagePartnerInfo.hasPartner && villagePartnerInfo.partner?.address ? (
+                        <Text style={{ fontSize: 12, color: '#047857', marginTop: 4 }}>
+                          {isHindi ? 'दुकान का पता: ' : 'Store Address: '}
+                          {villagePartnerInfo.partner.address}
+                        </Text>
+                      ) : null}
                     </View>
                   )}
 
                   <View style={styles.rowBtns}>
-                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(2)}>
+                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(3)}>
                       <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -1181,7 +1380,7 @@ export default function OrderMedicineScreen() {
                             return;
                           }
                         }
-                        setStep(4);
+                        setStep(5);
                       }}
                     >
                       <Text style={styles.primaryBtnText}>{isHindi ? 'आगे बढ़ें' : 'Next'}</Text>
@@ -1190,31 +1389,10 @@ export default function OrderMedicineScreen() {
                 </View>
               )}
 
-              {/* STEP 4: NOTES, FAQS & SUBMIT */}
-              {step === 4 && (
+              {/* STEP 5: NOTES, FAQS & SUBMIT */}
+              {step === 5 && (
                 <View>
-                  <Text style={styles.stepTitle}>{isHindi ? '4. अंतिम पुष्टि' : '4. Final Details'}</Text>
-
-                  {!user && (
-                    <View style={{ marginBottom: 12 }}>
-                      <Text style={styles.label}>{isHindi ? 'मरीज / आपका नाम *' : 'Your Name *'}</Text>
-                      <TextInput
-                        style={styles.input}
-                        value={guestName}
-                        onChangeText={setGuestName}
-                        placeholder={isHindi ? 'पूरा नाम' : 'Full Name'}
-                      />
-                      <Text style={styles.label}>{isHindi ? 'मोबाइल नंबर *' : 'Mobile Number *'}</Text>
-                      <TextInput
-                        style={styles.input}
-                        keyboardType="phone-pad"
-                        maxLength={10}
-                        value={guestMobile}
-                        onChangeText={(v) => setGuestMobile(v.replace(/\D/g, ''))}
-                        placeholder="10-digit mobile"
-                      />
-                    </View>
-                  )}
+                  <Text style={styles.stepTitle}>{isHindi ? '5. अंतिम पुष्टि' : '5. Final Details'}</Text>
 
                   <Text style={styles.label}>{isHindi ? 'विशेष नोट (वैकल्पिक)' : 'Notes / Specific Medicine Names (Optional)'}</Text>
                   <TextInput
@@ -1237,18 +1415,8 @@ export default function OrderMedicineScreen() {
                     </View>
                   ))}
 
-                  {shipping.deliveryMode !== 'Home Delivery' && (shipping.villageName || shipping.city) && (
-                    <View style={{ marginBottom: 14, backgroundColor: villagePartnerInfo.hasPartner ? '#ecfdf5' : '#eff6ff', padding: 12, borderRadius: 12, borderWidth: 1, borderColor: villagePartnerInfo.hasPartner ? '#a7f3d0' : '#bfdbfe' }}>
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: villagePartnerInfo.hasPartner ? '#065f46' : '#1e40af' }}>
-                        {villagePartnerInfo.hasPartner
-                          ? `${isHindi ? 'पार्टनर दुकान पिकअप:' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''}`
-                          : (isHindi ? 'सीधे बस से पिकअप: बस नंबर, ड्राइवर मोबाइल व समय भेजा जाएगा' : 'Direct Bus Pickup: Bus number, driver mobile & arrival time will be shared')}
-                      </Text>
-                    </View>
-                  )}
-
                   <View style={styles.rowBtns}>
-                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(3)}>
+                    <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(4)}>
                       <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -1291,9 +1459,7 @@ export default function OrderMedicineScreen() {
             <Ionicons name="checkmark-circle" size={54} color="#16a34a" style={{ alignSelf: 'center' }} />
             <Text style={styles.modalTitle}>{isHindi ? 'पर्ची सफलतापूर्वक अपलोड हुई!' : 'Prescription Uploaded!'}</Text>
             <Text style={styles.modalDesc}>
-              {isHindi
-                ? 'हमारे फार्मासिस्ट आपकी पर्ची की जांच कर रहे हैं। बिल तैयार होते ही आपको सूचना मिलेगी।'
-                : 'Our pharmacist is reviewing your prescription. You will be notified as soon as your bill is ready.'}
+              {getContactTiming().text}
             </Text>
             <TouchableOpacity
               style={styles.primaryBtn}

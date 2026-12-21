@@ -463,6 +463,17 @@ const AdminPharmacyOrders = () => {
                                                 {selectedOrder.doctorConsultation.consultedAt && (
                                                     <div><strong>Decided At:</strong> {new Date(selectedOrder.doctorConsultation.consultedAt).toLocaleString()}</div>
                                                 )}
+                                                {(selectedOrder.doctorConsultation?.status === 'Approved' || selectedOrder.prescription?.doctorConsultation?.status === 'Approved') && (
+                                                    <div style={{ marginTop: '6px' }}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => window.open(`${API_BASE_URL}/api/orders/public/${selectedOrder._id}/doctor-prescription`, '_blank', 'noopener,noreferrer')}
+                                                            style={{ background: '#4f46e5', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
+                                                        >
+                                                            Download Doctor Prescription PDF
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </div>
                                         </section>
                                     )}

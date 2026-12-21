@@ -7,7 +7,7 @@ const User = require('../models/User');
 const getMyOrders = async (req, res) => {
     try {
         const orders = await Order.find({ user: req.user._id })
-            .populate('prescription', 'image')
+            .populate('prescription', 'image doctorConsultation')
             .populate('dispatchDetails.busId')
             .sort({ createdAt: -1 });
 
@@ -42,7 +42,7 @@ const getOrderById = async (req, res) => {
     try {
         const order = await Order.findById(req.params.id)
             .populate('user', 'name mobile')
-            .populate('prescription', 'image')
+            .populate('prescription', 'image doctorConsultation')
             .populate('dispatchDetails.busId');
         
         if (!order) {
@@ -123,6 +123,7 @@ const getAllOrders = async (req, res) => {
         
         const orders = await Order.find(query)
             .populate('user', 'name mobile')
+            .populate('prescription', 'image doctorConsultation')
             .populate('doctorConsultation.doctorId', 'name mobile email')
             .populate('dispatchDetails.busId')
             .sort({ createdAt: -1 })
@@ -340,6 +341,59 @@ const downloadInvoice = async (req, res) => {
     }
 };
 
+// @desc    Download Doctor Consultation Prescription PDF for an Order
+// @route   GET /api/orders/:id/doctor-prescription (and /public/:id/doctor-prescription)
+// @access  Public / Private
+const downloadDoctorPrescription = async (req, res) => {
+    try {
+        const order = await Order.findById(req.params.id)
+            .populate('user', 'name email mobile')
+            .populate('doctorConsultation.doctorId', 'name doctorSignature')
+            .populate({
+                path: 'prescription',
+                select: 'doctorConsultation verifiedItems courseDays recipientDetails guestName guestMobile',
+                populate: { path: 'doctorConsultation.doctorId', select: 'name doctorSignature' }
+            });
+
+        if (!order) return res.status(404).json({ message: 'Order not found' });
+
+        const orderDoc = order.doctorConsultation || {};
+        const rxDoc = order.prescription?.doctorConsultation || {};
+        const isApproved = orderDoc.status === 'Approved' || rxDoc.status === 'Approved';
+
+        if (!isApproved) {
+            return res.status(404).json({ message: 'Doctor prescription PDF is not available for this order' });
+        }
+
+        const doctorObj = (orderDoc.doctorId && typeof orderDoc.doctorId === 'object' ? orderDoc.doctorId : null)
+            || (rxDoc.doctorId && typeof rxDoc.doctorId === 'object' ? rxDoc.doctorId : null);
+
+        const pdfService = require('../services/doctorPrescriptionPdfService');
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename=Doctor_Prescription_${order._id.toString().slice(-6).toUpperCase()}.pdf`);
+
+        await pdfService.generatePrescriptionPdf({
+            refId: order._id,
+            patientName: orderDoc.patientName || rxDoc.patientName || order.recipientDetails?.patientName || order.prescription?.recipientDetails?.patientName || order.user?.name,
+            patientAge: orderDoc.patientAge || rxDoc.patientAge || '',
+            patientMobile: orderDoc.patientMobile || rxDoc.patientMobile || order.recipientDetails?.patientPhone || order.shippingAddress?.phone || order.user?.mobile,
+            diagnosis: orderDoc.diagnosis || rxDoc.diagnosis || '',
+            consultationDate: orderDoc.consultationDate || rxDoc.consultationDate || orderDoc.consultedAt || rxDoc.decidedAt || order.createdAt,
+            doctorName: orderDoc.doctorName || rxDoc.doctorName || doctorObj?.name || 'Medical Officer',
+            signatureUrl: orderDoc.signatureUrl || rxDoc.signatureUrl || doctorObj?.doctorSignature || '',
+            notes: orderDoc.decisionNotes || rxDoc.notes || '',
+            items: (order.items && order.items.length > 0) ? order.items : (order.prescription?.verifiedItems || []),
+            courseDays: order.courseDays || order.prescription?.courseDays
+        }, res);
+    } catch (error) {
+        console.error('Doctor Prescription PDF Error:', error);
+        if (!res.headersSent) {
+            res.status(500).json({ message: 'Failed to generate doctor prescription PDF' });
+        }
+    }
+};
+
 // @desc    Get guest orders history
 // @route   GET /api/orders/guest-history/:mobile
 // @access  Public
@@ -354,7 +408,7 @@ const getGuestOrders = async (req, res) => {
 
 
         const orders = await Order.find({ user: user._id })
-            .populate('prescription', 'image')
+            .populate('prescription', 'image doctorConsultation')
             .populate('dispatchDetails.busId')
             .sort({ createdAt: -1 });
 
@@ -912,17 +966,11 @@ const updateOrderDeliveryMode = async (req, res) => {
             });
             newDeliveryCharge = Number(rate.charge) || 0;
         } else {
-            const { getPharmacyConfig } = require('./settingsController');
+            const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('./settingsController');
             const config = await getPharmacyConfig();
             const subtotal = Number(order.financials?.subtotal || 0);
             if (subtotal > 0) {
-                if (config.deliveryChargeType === 'flat') {
-                    newDeliveryCharge = Number(config.flatDeliveryCharge) || 0;
-                } else if (subtotal < (config.percentDeliveryThreshold || 0)) {
-                    newDeliveryCharge = subtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
-                } else {
-                    newDeliveryCharge = subtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
-                }
+                newDeliveryCharge = resolveStoppageDeliveryCharge(config, order.shippingAddress, subtotal);
             }
             newDeliveryCharge = Number(newDeliveryCharge.toFixed(2));
         }
@@ -1025,6 +1073,7 @@ module.exports = {
     updateOrderStatus,
     updateOrderDeliveryMode,
     downloadInvoice,
+    downloadDoctorPrescription,
     getGuestOrders,
     getAdvanceOrders,
     getRestockedAdvanceOrders,

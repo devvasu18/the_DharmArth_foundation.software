@@ -411,8 +411,30 @@ const SharedCheckout = () => {
             return delhiveryQuote.estimatedCharge !== null ? Number(delhiveryQuote.estimatedCharge) : 0;
         }
         if (!pharmacyConfig) return 0;
+
+        const pvList = Array.isArray(pharmacyConfig.pincodeVillages) ? pharmacyConfig.pincodeVillages : [];
+        const addr = prescription?.pendingShippingAddress || shippingDetails || {};
+        const targetPin = String(addr?.zip || '').trim();
+        const targetVillage = String(addr?.villageName || addr?.city || '').trim().toLowerCase();
+        const rowHasVillage = (row, vilLower) =>
+            Boolean(vilLower) && String(row?.villages || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean).includes(vilLower);
+        const hasValidCharge = (row) =>
+            row && row.deliveryCharge !== undefined && row.deliveryCharge !== null && row.deliveryCharge !== '' && !Number.isNaN(Number(row.deliveryCharge));
+
+        let matched = targetPin && targetVillage
+            ? pvList.find(r => String(r?.pincode || '').trim() === targetPin && rowHasVillage(r, targetVillage) && hasValidCharge(r))
+            : null;
+        if (!matched && targetVillage) {
+            matched = pvList.find(r => rowHasVillage(r, targetVillage) && hasValidCharge(r));
+        }
+        if (!matched && targetPin) {
+            const pinRows = pvList.filter(r => String(r?.pincode || '').trim() === targetPin && hasValidCharge(r));
+            if (pinRows.length === 1) matched = pinRows[0];
+        }
+        if (matched) return Number(matched.deliveryCharge);
+
         if (pharmacyConfig.deliveryChargeType === 'flat') {
-            return pharmacyConfig.flatDeliveryCharge;
+            return Number(pharmacyConfig.flatDeliveryCharge) || 0;
         } else {
             if (subtotal < pharmacyConfig.percentDeliveryThreshold) {
                 return subtotal * (pharmacyConfig.percentDeliveryBelowThreshold / 100);

@@ -7,6 +7,7 @@ const {
     updateOrderStatus,
     updateOrderDeliveryMode,
     downloadInvoice,
+    downloadDoctorPrescription,
     getGuestOrders,
     getAdvanceOrders,
     getRestockedAdvanceOrders,
@@ -35,9 +36,11 @@ router.post('/:id/refund-advance', protect, refundAdvanceOrder);
 router.post('/:id/recalculate-price', protect, recalculateRestockedPrice);
 router.post('/:id/push-marg', protect, checkPermission('Order Management', 'edit'), pushOrderToMarg);
 router.get('/public/:id/invoice', downloadInvoice); // Publicly accessible via tracking link
+router.get('/public/:id/doctor-prescription', downloadDoctorPrescription); // Publicly accessible via tracking link
 router.post('/public/:id/balance-partner-cod', selectBalancePartnerCod);
 router.get('/public/:id', getOrderById); // Added for shareable tracking links
 router.get('/:id/invoice', protect, downloadInvoice);
+router.get('/:id/doctor-prescription', protect, downloadDoctorPrescription);
 router.get('/:id', protect, getOrderById);
 router.get('/', protect, checkPermission('Order Management', 'view'), getAllOrders);
 router.patch('/:id/status', protect, checkPermission('Order Management', 'edit'), updateOrderStatus);

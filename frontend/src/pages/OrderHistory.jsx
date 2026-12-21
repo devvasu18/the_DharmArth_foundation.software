@@ -29,7 +29,8 @@ import Footer from '../components/layout/Footer';
 import { useTranslation } from 'react-i18next';
 
 const OrderHistory = () => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const isHindi = i18n.language === 'hi';
     const navigate = useNavigate();
     const { showAlert } = useConfirm();
     const [historyTab, setHistoryTab] = useState('prescriptions');
@@ -223,6 +224,24 @@ const OrderHistory = () => {
                                                         >
                                                             <Share2 size={16} />
                                                         </button>
+                                                        {p.doctorConsultation?.status === 'Approved' && (
+                                                            <button
+                                                                className="btn-action-secondary"
+                                                                style={{ background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.get(`/doctor/consultations/${p._id}/pdf`, { responseType: 'blob' });
+                                                                        const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                                                                        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                                                                    } catch (err) {
+                                                                        toast.error(err.response?.data?.message || 'Failed to download Doctor Prescription PDF');
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <FileText size={16} />
+                                                                {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF' : 'Doctor Rx PDF'}
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 ) : (
                                                     <div className="status-msg-box">
@@ -233,6 +252,24 @@ const OrderHistory = () => {
                                                                     p.status === 'Ordered' ? t('orderHistory.orderedMsg') :
                                                                         t('orderHistory.underReviewMsg')}
                                                         </p>
+                                                        {p.doctorConsultation?.status === 'Approved' && (
+                                                            <button
+                                                                className="btn-action-secondary"
+                                                                style={{ marginTop: '8px', background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '8px', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
+                                                                onClick={async () => {
+                                                                    try {
+                                                                        const res = await api.get(`/doctor/consultations/${p._id}/pdf`, { responseType: 'blob' });
+                                                                        const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                                                                        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                                                                    } catch (err) {
+                                                                        toast.error(err.response?.data?.message || 'Failed to download Doctor Prescription PDF');
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <FileText size={15} />
+                                                                {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Prescription PDF'}
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
@@ -301,6 +338,16 @@ const OrderHistory = () => {
                                                 >
                                                     {t('orderHistory.trackOrder')} <ExternalLink size={16} />
                                                 </button>
+                                                {(order.doctorConsultation?.status === 'Approved' || order.prescription?.doctorConsultation?.status === 'Approved') && (
+                                                    <button
+                                                        className="btn-action-secondary"
+                                                        style={{ background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                                        onClick={() => window.open(`${API_BASE_URL}/api/orders/public/${order._id}/doctor-prescription`, '_blank', 'noopener,noreferrer')}
+                                                    >
+                                                        <FileText size={16} />
+                                                        {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF' : 'Doctor Rx PDF'}
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -352,6 +399,32 @@ const OrderHistory = () => {
                                     {formatShippingAddress(selectedOrder.shippingAddress, { includeVillage: true, fallback: 'N/A' })}
                                 </p>
                             </div>
+
+                            {(selectedOrder.doctorConsultation?.status === 'Approved' || selectedOrder.prescription?.doctorConsultation?.status === 'Approved') && (
+                                <button
+                                    type="button"
+                                    onClick={() => window.open(`${API_BASE_URL}/api/orders/public/${selectedOrder._id}/doctor-prescription`, '_blank', 'noopener,noreferrer')}
+                                    style={{
+                                        width: '100%',
+                                        marginTop: '14px',
+                                        padding: '12px',
+                                        borderRadius: '12px',
+                                        background: '#4f46e5',
+                                        color: '#fff',
+                                        border: 'none',
+                                        fontWeight: '700',
+                                        fontSize: '13px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: '8px',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    <FileText size={16} />
+                                    {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Prescription PDF'}
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>

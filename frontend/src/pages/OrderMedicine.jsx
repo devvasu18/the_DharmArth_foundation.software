@@ -322,9 +322,9 @@ const OrderMedicine = () => {
         const pin = (pincodeValue || '').trim();
         if (!/^\d{6}$/.test(pin)) return [];
         const pvList = pharmacyConfig?.pincodeVillages || [];
-        const match = pvList.find(pv => (pv.pincode || '').trim() === pin);
-        if (match) {
-            return String(match.villages || '').split(',').map(v => v.trim()).filter(Boolean);
+        const matches = pvList.filter(pv => (pv.pincode || '').trim() === pin);
+        if (matches.length > 0) {
+            return [...new Set(matches.flatMap(m => String(m.villages || '').split(',').map(v => v.trim()).filter(Boolean)))];
         }
         if (pvList.length > 0) {
             return [];
@@ -1267,6 +1267,27 @@ const OrderMedicine = () => {
             return delhiveryQuote.estimatedCharge !== null ? Number(delhiveryQuote.estimatedCharge) : 0;
         }
         if (!pharmacyConfig) return 0;
+
+        const pvList = Array.isArray(pharmacyConfig.pincodeVillages) ? pharmacyConfig.pincodeVillages : [];
+        const targetPin = String(shippingDetails?.zip || '').trim();
+        const targetVillage = String(shippingDetails?.villageName || shippingDetails?.city || '').trim().toLowerCase();
+        const rowHasVillage = (row, vilLower) =>
+            Boolean(vilLower) && String(row?.villages || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean).includes(vilLower);
+        const hasValidCharge = (row) =>
+            row && row.deliveryCharge !== undefined && row.deliveryCharge !== null && row.deliveryCharge !== '' && !Number.isNaN(Number(row.deliveryCharge));
+
+        let matched = targetPin && targetVillage
+            ? pvList.find(r => String(r?.pincode || '').trim() === targetPin && rowHasVillage(r, targetVillage) && hasValidCharge(r))
+            : null;
+        if (!matched && targetVillage) {
+            matched = pvList.find(r => rowHasVillage(r, targetVillage) && hasValidCharge(r));
+        }
+        if (!matched && targetPin) {
+            const pinRows = pvList.filter(r => String(r?.pincode || '').trim() === targetPin && hasValidCharge(r));
+            if (pinRows.length === 1) matched = pinRows[0];
+        }
+        if (matched) return Number(matched.deliveryCharge);
+
         if (pharmacyConfig.deliveryChargeType === 'flat') {
             return Number(pharmacyConfig.flatDeliveryCharge) || 0;
         }
@@ -2513,7 +2534,17 @@ const OrderMedicine = () => {
                                             {deliveryMode === 'Bus / Partner Shop Pickup' && (shippingDetails.villageName || shippingDetails.city) && (
                                                 <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: villagePartnerInfo.hasPartner ? '#ecfdf5' : '#eff6ff', border: villagePartnerInfo.hasPartner ? '1px solid #a7f3d0' : '1px solid #bfdbfe', fontSize: '12px', fontWeight: '700', color: villagePartnerInfo.hasPartner ? '#065f46' : '#1e40af' }}>
                                                     {villagePartnerInfo.hasPartner
-                                                        ? `🏪 ${isHindi ? 'पिकअप स्थान (पार्टनर दुकान):' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''} (${villagePartnerInfo.partner?.village || shippingDetails.villageName})`
+                                                        ? (
+                                                            <>
+                                                                <div>{`🏪 ${isHindi ? 'पिकअप स्थान (पार्टनर दुकान):' : 'Partner Shop Pickup:'} ${villagePartnerInfo.partner?.shopName || ''} (${villagePartnerInfo.partner?.village || shippingDetails.villageName})`}</div>
+                                                                {villagePartnerInfo.partner?.address && (
+                                                                    <div style={{ fontWeight: '600', marginTop: '4px', color: '#047857' }}>
+                                                                        {isHindi ? 'दुकान का पता: ' : 'Store Address: '}
+                                                                        {villagePartnerInfo.partner.address}
+                                                                    </div>
+                                                                )}
+                                                            </>
+                                                        )
                                                         : `🚌 ${isHindi ? 'सीधे बस से पिकअप: कोई पार्टनर उपलब्ध नहीं है, बस नंबर व समय भेजा जाएगा' : 'Direct Bus Pickup (No Village Partner here): Bus number, driver mobile & arrival time will be shared'}`
                                                     }
                                                 </div>
@@ -3363,6 +3394,31 @@ const OrderMedicine = () => {
                                                     <FileText size={16} />
                                                     {t('pharmacy.downloadInvoice')}
                                                 </button>
+
+                                                {(selectedTrackOrder.doctorConsultation?.status === 'Approved' || selectedTrackOrder.prescription?.doctorConsultation?.status === 'Approved') && (
+                                                    <button
+                                                        onClick={() => window.open(`${API_BASE_URL}/api/orders/public/${selectedTrackOrder._id}/doctor-prescription`, '_blank')}
+                                                        style={{
+                                                            width: '100%',
+                                                            marginTop: '10px',
+                                                            padding: '12px',
+                                                            borderRadius: '12px',
+                                                            background: '#4f46e5',
+                                                            border: 'none',
+                                                            color: '#fff',
+                                                            fontWeight: '700',
+                                                            fontSize: '12px',
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            justifyContent: 'center',
+                                                            gap: '8px',
+                                                            cursor: 'pointer'
+                                                        }}
+                                                    >
+                                                        <FileText size={16} />
+                                                        {i18n.language === 'hi' ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Prescription PDF'}
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     </div>

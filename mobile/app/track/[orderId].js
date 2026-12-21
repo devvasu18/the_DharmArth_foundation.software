@@ -459,6 +459,17 @@ export default function SharedTrackerScreen() {
           >
             <Text style={styles.secondaryBtnText}>{isHindi ? 'रसीद डाउनलोड करें' : 'Download Receipt'}</Text>
           </TouchableOpacity>
+
+          {(order.doctorConsultation?.status === 'Approved' || order.prescription?.doctorConsultation?.status === 'Approved') && (
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 8, backgroundColor: '#4f46e5' }]}
+              onPress={() => Linking.openURL(`${API_BASE_URL}/api/orders/public/${order._id}/doctor-prescription`)}
+            >
+              <Text style={styles.primaryBtnText}>
+                {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Prescription PDF'}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       </ScrollView>
 

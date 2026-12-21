@@ -75,6 +75,7 @@ const userSchema = new mongoose.Schema({
     state: String,
     assignedVillage: String,
     assignedShopName: String,
+    doctorSignature: String, // Cloudinary URL for Doctor's digital signature image
     profileImage: String, // Cloudinary URL
     work: { type: String, maxlength: 100 }, // Designation/Profession
     bio: { type: String, maxlength: 500 }, // Short personal bio

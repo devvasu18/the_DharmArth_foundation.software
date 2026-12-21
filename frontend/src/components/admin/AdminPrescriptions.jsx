@@ -45,6 +45,10 @@ const AdminPrescriptions = () => {
     const [isSearching, setIsSearching] = useState(false);
     const [statusFilter, setStatusFilter] = useState('Pending'); // 'Pending', 'Verified', 'All'
     const [customerSearch, setCustomerSearch] = useState('');
+    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [totalCount, setTotalCount] = useState(0);
     const [doctors, setDoctors] = useState([]);
     const [selectedDoctorId, setSelectedDoctorId] = useState('');
     const [showDoctorPicker, setShowDoctorPicker] = useState(false);
@@ -63,8 +67,11 @@ const AdminPrescriptions = () => {
     };
 
     useEffect(() => {
-        fetchPrescriptions();
-    }, [statusFilter]);
+        const timer = setTimeout(() => {
+            fetchPrescriptions();
+        }, customerSearch.trim() ? 300 : 0);
+        return () => clearTimeout(timer);
+    }, [statusFilter, customerSearch]);
 
     useEffect(() => {
         const socket = io(API_BASE_URL, { withCredentials: true });
@@ -105,16 +112,26 @@ const AdminPrescriptions = () => {
         setShowDoctorPicker(false);
     }, [selected]);
 
-    const fetchPrescriptions = async () => {
-        setLoading(true);
+    const fetchPrescriptions = async (targetPage = 1, append = false) => {
+        if (append) {
+            setLoadingMore(true);
+        } else {
+            setLoading(true);
+        }
         try {
-            const res = await api.get(`/prescriptions?limit=100&status=${statusFilter}`);
-            const allPrescriptions = res.data.prescriptions || res.data;
-            // Filter out 'Ordered' as they have moved to the Order Management system
-            const activeQueue = allPrescriptions.filter(p => p.status !== 'Ordered');
-            
+            const searchParam = customerSearch.trim() ? `&search=${encodeURIComponent(customerSearch.trim())}` : '';
+            const res = await api.get(`/prescriptions?page=${targetPage}&limit=30&status=${statusFilter}${searchParam}`);
+            const allPrescriptions = res.data.prescriptions || res.data || [];
+            const totalPages = Number(res.data.totalPages) || 1;
+            const total = Number(res.data.total) || allPrescriptions.length;
+
+            // Keep all statuses when viewing 'All' tab or searching; otherwise filter out 'Ordered'
+            const activeQueue = (statusFilter === 'All' || customerSearch.trim())
+                ? allPrescriptions
+                : allPrescriptions.filter(p => p.status !== 'Ordered');
+
             // Check if new pending prescriptions arrived to trigger audible screen alarm
-            if (activeQueue.length > prescriptions.length && statusFilter === 'Pending') {
+            if (!append && activeQueue.length > prescriptions.length && statusFilter === 'Pending') {
                 try {
                     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
                     const osc = audioCtx.createOscillator();
@@ -132,11 +149,32 @@ const AdminPrescriptions = () => {
                 }
             }
 
-            setPrescriptions(activeQueue);
-            setLoading(false);
+            setPage(targetPage);
+            setTotalCount(total);
+            setHasMore(targetPage < totalPages);
+
+            if (append) {
+                setPrescriptions(prev => {
+                    const seen = new Set(prev.map(item => String(item._id)));
+                    const next = activeQueue.filter(item => !seen.has(String(item._id)));
+                    return [...prev, ...next];
+                });
+            } else {
+                setPrescriptions(activeQueue);
+            }
         } catch (err) {
             console.error(err);
+        } finally {
             setLoading(false);
+            setLoadingMore(false);
+        }
+    };
+
+    const handleQueueScroll = (e) => {
+        const el = e.currentTarget;
+        if (!hasMore || loading || loadingMore) return;
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
+            fetchPrescriptions(page + 1, true);
         }
     };
 
@@ -399,7 +437,7 @@ const AdminPrescriptions = () => {
                 </div>
                 <div className="stats-pills">
                     <div className="stat-pill">
-                        <span className="count">{prescriptions.length}</span>
+                        <span className="count">{totalCount || prescriptions.length}</span>
                         <span className="lbl">{statusFilter} Queue</span>
                     </div>
                 </div>
@@ -412,7 +450,7 @@ const AdminPrescriptions = () => {
                         <Search size={16} />
                         <input
                             type="text"
-                            placeholder="Search customer..."
+                            placeholder="Search name, mobile or ID (#5F58CFBD)..."
                             value={customerSearch}
                             onChange={(e) => setCustomerSearch(e.target.value)}
                         />
@@ -436,7 +474,7 @@ const AdminPrescriptions = () => {
                         ))}
                     </div>
                     
-                    <div className="queue-list">
+                    <div className="queue-list" onScroll={handleQueueScroll}>
                         {loading ? (
                             <div className="side-loading">
                                 <div className="dot-spin"></div>
@@ -450,10 +488,11 @@ const AdminPrescriptions = () => {
                             const filteredPrescriptions = prescriptions.filter(p => {
                                 if (!customerSearch.trim()) return true;
                                 const q = customerSearch.toLowerCase().trim();
-                                const customerName = (p.user?.name || p.guestName || '').toLowerCase();
-                                const customerMobile = (p.user?.mobile || p.guestMobile || '').toLowerCase();
+                                const cleanQ = q.replace(/^#/, '');
+                                const customerName = (p.user?.name || p.guestName || p.recipientDetails?.patientName || '').toLowerCase();
+                                const customerMobile = (p.user?.mobile || p.guestMobile || p.recipientDetails?.patientPhone || '').toLowerCase();
                                 const id = (p._id || '').toLowerCase();
-                                return customerName.includes(q) || customerMobile.includes(q) || id.includes(q);
+                                return customerName.includes(q) || customerMobile.includes(q) || id.includes(cleanQ);
                             });
 
                             if (filteredPrescriptions.length === 0) {
@@ -465,7 +504,9 @@ const AdminPrescriptions = () => {
                                 );
                             }
 
-                            return filteredPrescriptions.map(p => (
+                            return (
+                                <>
+                                    {filteredPrescriptions.map(p => (
                                 <div key={p._id} className={`queue-card ${selected?._id === p._id ? 'active' : ''}`} onClick={() => setSelected(p)}>
                                     <div className="thumb">
                                         {p.image ? (
@@ -536,7 +577,28 @@ const AdminPrescriptions = () => {
                                         )}
                                     </div>
                                 </div>
-                            ));
+                            ))}
+                                    {loadingMore && (
+                                        <div style={{ padding: '12px', textAlign: 'center', fontSize: '12px', color: '#64748b', fontWeight: '600' }}>
+                                            Loading more...
+                                        </div>
+                                    )}
+                                    {!loadingMore && hasMore && (
+                                        <button
+                                            type="button"
+                                            onClick={() => fetchPrescriptions(page + 1, true)}
+                                            style={{ width: '100%', padding: '10px', border: 'none', background: '#f8fafc', color: '#2563eb', fontSize: '12px', fontWeight: '700', cursor: 'pointer', borderRadius: '8px', marginTop: '6px' }}
+                                        >
+                                            Load more ({prescriptions.length} / {totalCount})
+                                        </button>
+                                    )}
+                                    {!hasMore && filteredPrescriptions.length > 0 && (
+                                        <div style={{ padding: '10px', textAlign: 'center', fontSize: '11px', color: '#94a3b8' }}>
+                                            Showing all {filteredPrescriptions.length} items
+                                        </div>
+                                    )}
+                                </>
+                            );
                         })()}
                     </div>
                 </aside>
@@ -609,6 +671,25 @@ const AdminPrescriptions = () => {
                                     {selected.doctorConsultation.decidedAt && (
                                         <div style={{ fontSize: '12px', color: '#475569' }}>
                                             <strong>Decided At:</strong> {new Date(selected.doctorConsultation.decidedAt).toLocaleString()}
+                                        </div>
+                                    )}
+                                    {selected.doctorConsultation.status === 'Approved' && (
+                                        <div style={{ marginTop: '6px' }}>
+                                            <button
+                                                type="button"
+                                                onClick={async () => {
+                                                    try {
+                                                        const res = await api.get(`/doctor/consultations/${selected._id}/pdf`, { responseType: 'blob' });
+                                                        const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                                                        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                                                    } catch (err) {
+                                                        toast.error(err.response?.data?.message || 'Failed to download Doctor Prescription PDF');
+                                                    }
+                                                }}
+                                                style={{ background: '#4f46e5', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
+                                            >
+                                                Download Doctor Prescription PDF
+                                            </button>
                                         </div>
                                     )}
                                 </div>

@@ -43,10 +43,30 @@ const AdminLayout = () => {
     const notificationRef = useRef(null);
     const audioRef = useRef(null);
 
-    // Initialize audio on mount
+    // Initialize audio on mount & unlock on first user gesture
     useEffect(() => {
         audioRef.current = new Audio(NOTIFICATION_SOUND);
         audioRef.current.loop = true;
+
+        const unlockAudio = () => {
+            if (!audioRef.current) return;
+            audioRef.current.muted = true;
+            audioRef.current.play().then(() => {
+                audioRef.current.pause();
+                audioRef.current.currentTime = 0;
+                audioRef.current.muted = false;
+            }).catch(() => {
+                if (audioRef.current) audioRef.current.muted = false;
+            });
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+        };
+        window.addEventListener('pointerdown', unlockAudio, { once: true });
+        window.addEventListener('keydown', unlockAudio, { once: true });
+        return () => {
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+        };
     }, []);
 
     const fetchNotifications = async () => {
@@ -76,17 +96,54 @@ const AdminLayout = () => {
         setIsRinging(false);
     };
 
+    const playFallbackBeep = () => {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, ctx.currentTime);
+            gain.gain.setValueAtTime(0.15, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.6);
+        } catch {
+            // ignore WebAudio errors
+        }
+    };
+
     useEffect(() => {
         // Initialize Socket
         socketRef.current = io(API_BASE_URL, {
-            withCredentials: true
+            withCredentials: true,
+            reconnection: true
         });
 
-        socketRef.current.emit('join_admin_notifications');
+        const joinAndSync = () => {
+            socketRef.current?.emit('join_admin_notifications');
+            fetchNotifications();
+        };
+
+        socketRef.current.on('connect', joinAndSync);
+        if (socketRef.current.connected) {
+            joinAndSync();
+        }
 
         const playAlert = () => {
             setIsRinging(true);
-            audioRef.current.play().catch(e => console.log('Audio play failed', e));
+            if (audioRef.current) {
+                audioRef.current.muted = false;
+                audioRef.current.play().catch((e) => {
+                    console.log('Audio play failed, using fallback chime', e);
+                    playFallbackBeep();
+                });
+            } else {
+                playFallbackBeep();
+            }
         };
 
         socketRef.current.on('new_donation', (newNotification) => {

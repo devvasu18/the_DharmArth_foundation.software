@@ -39,7 +39,25 @@ export const calcRxTotals = (rx, pharmacyConfig, delhiveryChargeOverride = null)
     if (rx?.deliveryMode === 'Home Delivery') {
       dFee = delhiveryChargeOverride !== null && delhiveryChargeOverride !== undefined ? Number(delhiveryChargeOverride) : 0;
     } else if (pharmacyConfig) {
-      if (pharmacyConfig.deliveryChargeType === 'flat') {
+      const pvList = Array.isArray(pharmacyConfig.pincodeVillages) ? pharmacyConfig.pincodeVillages : [];
+      const addr = rx?.pendingShippingAddress || {};
+      const targetPin = String(addr?.zip || '').trim();
+      const targetVillage = String(addr?.villageName || addr?.city || '').trim().toLowerCase();
+      const rowHasVillage = (row, vilLower) =>
+        Boolean(vilLower) && String(row?.villages || '').split(',').map(v => v.trim().toLowerCase()).filter(Boolean).includes(vilLower);
+      const hasValidCharge = (row) =>
+        row && row.deliveryCharge !== undefined && row.deliveryCharge !== null && row.deliveryCharge !== '' && !Number.isNaN(Number(row.deliveryCharge));
+      let matched = targetPin && targetVillage
+        ? pvList.find(r => String(r?.pincode || '').trim() === targetPin && rowHasVillage(r, targetVillage) && hasValidCharge(r))
+        : null;
+      if (!matched && targetVillage) matched = pvList.find(r => rowHasVillage(r, targetVillage) && hasValidCharge(r));
+      if (!matched && targetPin) {
+        const pinRows = pvList.filter(r => String(r?.pincode || '').trim() === targetPin && hasValidCharge(r));
+        if (pinRows.length === 1) matched = pinRows[0];
+      }
+      if (matched) {
+        dFee = Number(matched.deliveryCharge);
+      } else if (pharmacyConfig.deliveryChargeType === 'flat') {
         dFee = Number(pharmacyConfig.flatDeliveryCharge) || 0;
       } else if (sub < (pharmacyConfig.percentDeliveryThreshold || 0)) {
         dFee = sub * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
@@ -202,7 +220,7 @@ export default function OrderHistoryView({
           onPress={() => setHistoryTab('prescriptions')}
         >
           <Text style={[styles.subTabText, historyTab === 'prescriptions' && styles.subTabTextActive]}>
-            {isHindi ? `पर्चियां (${prescriptions.length})` : `Prescriptions (${prescriptions.length})`}
+            {isHindi ? `अपूर्ण ऑर्डर (${prescriptions.length})` : `Uncompleted Orders (${prescriptions.length})`}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -210,7 +228,7 @@ export default function OrderHistoryView({
           onPress={() => setHistoryTab('orders')}
         >
           <Text style={[styles.subTabText, historyTab === 'orders' && styles.subTabTextActive]}>
-            {isHindi ? `ऑर्डर (${orders.length})` : `Orders (${orders.length})`}
+            {isHindi ? `पूर्ण ऑर्डर (${orders.length})` : `Completed Orders (${orders.length})`}
           </Text>
         </TouchableOpacity>
       </View>

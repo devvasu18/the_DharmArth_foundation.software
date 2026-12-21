@@ -54,8 +54,11 @@ const AdminCreateDeliveryBoy = () => {
         password: '',
         portalRole: 'Doctor',
         assignedVillage: '',
-        assignedShopName: ''
+        assignedShopName: '',
+        address: '',
+        doctorSignature: ''
     });
+    const [uploadingSig, setUploadingSig] = useState(false);
 
     const [statusModal, setStatusModal] = useState({ show: false, staffId: null, isCurrentlySuspended: false });
     const [resetModal, setResetModal] = useState({ show: false, staffId: null, staffName: '', newPassword: '' });
@@ -68,7 +71,9 @@ const AdminCreateDeliveryBoy = () => {
         email: '',
         portalRole: 'Doctor',
         assignedVillage: '',
-        assignedShopName: ''
+        assignedShopName: '',
+        address: '',
+        doctorSignature: ''
     });
     const [villageOptions, setVillageOptions] = useState([]);
 
@@ -117,6 +122,30 @@ const AdminCreateDeliveryBoy = () => {
         }
     };
 
+    const handleSignatureUpload = async (file, target = 'create') => {
+        if (!file) return;
+        setUploadingSig(true);
+        try {
+            const fd = new FormData();
+            fd.append('image', file);
+            const res = await api.post('/upload', fd, {
+                headers: { 'Content-Type': 'multipart/form-data' }
+            });
+            const url = res.data?.imageUrl;
+            if (!url) throw new Error('No image URL returned');
+            if (target === 'edit') {
+                setEditModal(prev => ({ ...prev, doctorSignature: url }));
+            } else {
+                setFormData(prev => ({ ...prev, doctorSignature: url }));
+            }
+            toast.success('Doctor signature uploaded!');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to upload signature');
+        } finally {
+            setUploadingSig(false);
+        }
+    };
+
     const handleChange = (e) => {
         if (e.target.name === 'mobile') {
             const val = e.target.value.replace(/\D/g, '');
@@ -161,7 +190,9 @@ const AdminCreateDeliveryBoy = () => {
                 password: formData.password,
                 roleId: targetRole._id,
                 assignedVillage: formData.portalRole === 'Village Partner' ? formData.assignedVillage.trim() : undefined,
-                assignedShopName: formData.portalRole === 'Village Partner' ? formData.assignedShopName.trim() : undefined
+                assignedShopName: formData.portalRole === 'Village Partner' ? formData.assignedShopName.trim() : undefined,
+                address: formData.portalRole === 'Village Partner' ? formData.address.trim() : undefined,
+                doctorSignature: formData.portalRole === 'Doctor' ? formData.doctorSignature : undefined
             });
 
             toast.success(`${roleMeta.key} account created successfully!`);
@@ -172,7 +203,9 @@ const AdminCreateDeliveryBoy = () => {
                 password: '',
                 portalRole: formData.portalRole,
                 assignedVillage: '',
-                assignedShopName: ''
+                assignedShopName: '',
+                address: '',
+                doctorSignature: ''
             });
             setIsCreating(false);
             fetchStaff();
@@ -242,7 +275,9 @@ const AdminCreateDeliveryBoy = () => {
             email: staff.email || '',
             portalRole: matchedRole ? matchedRole.key : 'Doctor',
             assignedVillage: staff.assignedVillage || '',
-            assignedShopName: staff.assignedShopName || ''
+            assignedShopName: staff.assignedShopName || '',
+            address: staff.address || '',
+            doctorSignature: staff.doctorSignature || ''
         });
     };
 
@@ -275,7 +310,9 @@ const AdminCreateDeliveryBoy = () => {
                 email: editModal.email.trim(),
                 roleId: targetRole._id,
                 assignedVillage: editModal.portalRole === 'Village Partner' ? editModal.assignedVillage.trim() : '',
-                assignedShopName: editModal.portalRole === 'Village Partner' ? editModal.assignedShopName.trim() : ''
+                assignedShopName: editModal.portalRole === 'Village Partner' ? editModal.assignedShopName.trim() : '',
+                address: editModal.portalRole === 'Village Partner' ? editModal.address.trim() : '',
+                doctorSignature: editModal.portalRole === 'Doctor' ? editModal.doctorSignature : ''
             });
 
             toast.success('Staff account updated successfully!');
@@ -429,7 +466,45 @@ const AdminCreateDeliveryBoy = () => {
                                             placeholder="e.g. Chhapar Medical Store"
                                         />
                                     </div>
+                                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                                        <label className="form-label">Shop Address (Shown to Customer)</label>
+                                        <input
+                                            className="form-input"
+                                            name="address"
+                                            value={formData.address}
+                                            onChange={handleChange}
+                                            placeholder="e.g. Main Bus Stand Road, Near Temple, Chhapar"
+                                        />
+                                    </div>
                                 </>
+                            )}
+
+                            {formData.portalRole === 'Doctor' && (
+                                <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                                    <label className="form-label">Doctor Signature Image (Auto-applied on Prescription PDF)</label>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={(e) => handleSignatureUpload(e.target.files?.[0], 'create')}
+                                            disabled={uploadingSig}
+                                            style={{ fontSize: '13px' }}
+                                        />
+                                        {uploadingSig && <span style={{ fontSize: '12px', color: '#64748b' }}>Uploading signature...</span>}
+                                        {formData.doctorSignature && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                                                <img src={formData.doctorSignature} alt="Signature Preview" style={{ height: '38px', maxWidth: '140px', objectFit: 'contain' }} />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFormData(prev => ({ ...prev, doctorSignature: '' }))}
+                                                    style={{ border: 'none', background: '#fee2e2', color: '#dc2626', borderRadius: '6px', padding: '4px 8px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                                                >
+                                                    Remove
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
                             )}
                         </div>
 
@@ -665,7 +740,43 @@ const AdminCreateDeliveryBoy = () => {
                                             onChange={(e) => setEditModal({ ...editModal, assignedShopName: e.target.value })}
                                         />
                                     </div>
+                                    <div>
+                                        <label className="form-label">Shop Address (Shown to Customer)</label>
+                                        <input
+                                            className="form-input"
+                                            value={editModal.address}
+                                            onChange={(e) => setEditModal({ ...editModal, address: e.target.value })}
+                                            placeholder="e.g. Main Bus Stand Road, Chhapar"
+                                        />
+                                    </div>
                                 </>
+                            )}
+                            {editModal.portalRole === 'Doctor' && (
+                                <div>
+                                    <label className="form-label">Doctor Signature Image (Auto-applied on Prescription PDF)</label>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            onChange={(e) => handleSignatureUpload(e.target.files?.[0], 'edit')}
+                                            disabled={uploadingSig}
+                                            style={{ fontSize: '13px' }}
+                                        />
+                                        {uploadingSig && <span style={{ fontSize: '12px', color: '#64748b' }}>Uploading...</span>}
+                                        {editModal.doctorSignature && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                                                <img src={editModal.doctorSignature} alt="Signature Preview" style={{ height: '38px', maxWidth: '140px', objectFit: 'contain' }} />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEditModal(prev => ({ ...prev, doctorSignature: '' }))}
+                                                    style={{ border: 'none', background: '#fee2e2', color: '#dc2626', borderRadius: '6px', padding: '4px 8px', fontSize: '11px', fontWeight: '700', cursor: 'pointer' }}
+                                                >
+                                                    Remove
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
                             )}
                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
                                 <button

@@ -582,6 +582,31 @@ const SharedTracker = () => {
                                             Download Digital Invoice
                                         </button>
 
+                                        {(order.doctorConsultation?.status === 'Approved' || order.prescription?.doctorConsultation?.status === 'Approved') && (
+                                            <button
+                                                onClick={() => window.open(`${API_BASE_URL}/api/orders/public/${order._id}/doctor-prescription`, '_blank')}
+                                                style={{
+                                                    width: '100%',
+                                                    marginTop: '10px',
+                                                    padding: '12px',
+                                                    borderRadius: '12px',
+                                                    background: '#4f46e5',
+                                                    border: 'none',
+                                                    color: '#fff',
+                                                    fontWeight: '700',
+                                                    fontSize: '12px',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    gap: '8px',
+                                                    cursor: 'pointer'
+                                                }}
+                                            >
+                                                <FileText size={16} />
+                                                Download Doctor Prescription PDF
+                                            </button>
+                                        )}
+
                                         {/* Post-Delivery Customer Feedback / Suggestion Box */}
                                         {order.status === 'Delivered' && (
                                             <div style={{ marginTop: '20px', padding: '16px', borderRadius: '12px', background: '#f0fdf4', border: '1px solid #bbf7d0', textAlign: 'center' }}>

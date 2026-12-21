@@ -84,7 +84,14 @@ const orderSchema = new mongoose.Schema({
         doctorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         status: { type: String, enum: ['Not Required', 'Pending', 'Approved', 'Rejected'], default: 'Not Required' },
         decisionNotes: String,
-        consultedAt: Date
+        consultedAt: Date,
+        patientName: String,
+        patientAge: String,
+        patientMobile: String,
+        diagnosis: String,
+        consultationDate: Date,
+        doctorName: String,
+        signatureUrl: String
     },
     status: {
         type: String,

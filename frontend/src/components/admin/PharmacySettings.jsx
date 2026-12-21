@@ -12,6 +12,7 @@ const PharmacySettings = () => {
     const [newVillageInput, setNewVillageInput] = useState('');
     const [newPincode, setNewPincode] = useState('');
     const [newPinVillages, setNewPinVillages] = useState('');
+    const [newPinCharge, setNewPinCharge] = useState('');
     const [config, setConfig] = useState({
         platformFeePercent: 2,
         deliveryChargeType: 'flat',
@@ -106,6 +107,15 @@ const PharmacySettings = () => {
         setConfig(prev => ({ ...prev, ...syncFromPincodeMappings(updated, prev) }));
     };
 
+    const handleUpdateChargeForPin = (index, value) => {
+        const updated = [...(config.pincodeVillages || [])];
+        updated[index] = {
+            ...updated[index],
+            deliveryCharge: value === '' ? '' : Math.max(0, Number(value) || 0)
+        };
+        setConfig(prev => ({ ...prev, pincodeVillages: updated }));
+    };
+
     const handleRemovePincodeMapping = (index) => {
         const updated = (config.pincodeVillages || []).filter((_, i) => i !== index);
         setConfig(prev => ({ ...prev, ...syncFromPincodeMappings(updated, prev) }));
@@ -114,14 +124,19 @@ const PharmacySettings = () => {
 
     const handleAddPincodeMapping = () => {
         if (!newPincode.trim() || !newPinVillages.trim()) {
-            toast.error("Please enter both PIN Code and Village names");
+            toast.error("Please enter both PIN Code and Stoppage / Village name");
             return;
         }
-        const updated = [...(config.pincodeVillages || []), { pincode: newPincode.trim(), villages: newPinVillages.trim() }];
+        const chargeVal = newPinCharge === '' ? (Number(config.flatDeliveryCharge) || 0) : Math.max(0, Number(newPinCharge) || 0);
+        const updated = [
+            ...(config.pincodeVillages || []),
+            { pincode: newPincode.trim(), villages: newPinVillages.trim(), deliveryCharge: chargeVal }
+        ];
         setConfig(prev => ({ ...prev, ...syncFromPincodeMappings(updated, prev) }));
         setNewPincode('');
         setNewPinVillages('');
-        toast.success(`PIN ${newPincode.trim()} mapped to ${newPinVillages.trim()}`);
+        setNewPinCharge('');
+        toast.success(`Stoppage ${newPinVillages.trim()} (${newPincode.trim()}) added with ₹${chargeVal} delivery charge`);
     };
 
     const getPartnerCodLocList = () =>
@@ -245,67 +260,6 @@ const PharmacySettings = () => {
                             />
                             <small>Government taxes applied to medicines.</small>
                         </div> */}
-                    </div>
-                </div>
-
-                {/* Delivery Charges */}
-                <div className="settings-card glass-card">
-                    <div className="card-header">
-                        <Truck size={20} color="#38a169" />
-                        <h3>Delivery Charge Configuration</h3>
-                    </div>
-                    <div className="card-body">
-                        <div className="input-group">
-                            <label>Charge Type</label>
-                            <select 
-                                value={config.deliveryChargeType} 
-                                onChange={(e) => setConfig({...config, deliveryChargeType: e.target.value})}
-                            >
-                                <option value="flat">Flat Fee</option>
-                                <option value="percent">Percentage Based</option>
-                            </select>
-                        </div>
-
-                        {config.deliveryChargeType === 'flat' ? (
-                            <div className="input-group">
-                                <label>Flat Delivery Fee (₹)</label>
-                                <input 
-                                    type="number" 
-                                    value={config.flatDeliveryCharge} 
-                                    onChange={(e) => setConfig({...config, flatDeliveryCharge: Number(e.target.value)})}
-                                />
-                            </div>
-                        ) : (
-                            <div className="percent-config-area">
-                                <div className="input-group">
-                                    <label>Threshold Amount (₹)</label>
-                                    <input 
-                                        type="number" 
-                                        value={config.percentDeliveryThreshold} 
-                                        onChange={(e) => setConfig({...config, percentDeliveryThreshold: Number(e.target.value)})}
-                                    />
-                                    <small>The subtotal amount to switch percentage rates.</small>
-                                </div>
-                                <div className="dual-inputs">
-                                    <div className="input-group">
-                                        <label>Below Threshold (%)</label>
-                                        <input 
-                                            type="number" 
-                                            value={config.percentDeliveryBelowThreshold} 
-                                            onChange={(e) => setConfig({...config, percentDeliveryBelowThreshold: Number(e.target.value)})}
-                                        />
-                                    </div>
-                                    <div className="input-group">
-                                        <label>Above Threshold (%)</label>
-                                        <input 
-                                            type="number" 
-                                            value={config.percentDeliveryAboveThreshold} 
-                                            onChange={(e) => setConfig({...config, percentDeliveryAboveThreshold: Number(e.target.value)})}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        )}
                     </div>
                 </div>
 
@@ -488,11 +442,11 @@ const PharmacySettings = () => {
                                 </p>
                             </div>
 
-                            {/* Table of PIN to Village Mappings */}
+                            {/* Table of PIN to Stoppage + Delivery Charge Mappings */}
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
                                 {(config.pincodeVillages || []).map((mapping, idx) => (
-                                    <div key={idx} style={{ display: 'flex', gap: '10px', alignItems: 'center', background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
-                                        <div style={{ width: '130px' }}>
+                                    <div key={idx} style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                                        <div style={{ width: '120px' }}>
                                             <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', display: 'block', marginBottom: '2px' }}>PIN Code</span>
                                             <input 
                                                 type="text" 
@@ -502,21 +456,32 @@ const PharmacySettings = () => {
                                                 style={{ width: '100%', padding: '6px 8px', fontSize: '13px', fontWeight: '700', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                                             />
                                         </div>
-                                        <div style={{ flex: 1 }}>
-                                            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', display: 'block', marginBottom: '2px' }}>Villages / Cities in this PIN (Dropdown options - Comma Separated)</span>
+                                        <div style={{ flex: 1, minWidth: '180px' }}>
+                                            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', display: 'block', marginBottom: '2px' }}>Stoppage / Village Name</span>
                                             <input 
                                                 type="text" 
                                                 value={mapping.villages} 
                                                 onChange={(e) => handleUpdateVillagesForPin(idx, e.target.value)}
-                                                placeholder="e.g. छापर, रामपुरा"
+                                                placeholder="e.g. छापर"
                                                 style={{ width: '100%', padding: '6px 8px', fontSize: '13px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                            />
+                                        </div>
+                                        <div style={{ width: '140px' }}>
+                                            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', display: 'block', marginBottom: '2px' }}>Delivery Charge (₹)</span>
+                                            <input 
+                                                type="number" 
+                                                min="0"
+                                                value={mapping.deliveryCharge ?? ''} 
+                                                onChange={(e) => handleUpdateChargeForPin(idx, e.target.value)}
+                                                placeholder="e.g. 20"
+                                                style={{ width: '100%', padding: '6px 8px', fontSize: '13px', fontWeight: '700', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                                             />
                                         </div>
                                         <button
                                             type="button"
                                             onClick={() => handleRemovePincodeMapping(idx)}
                                             style={{ background: '#fee2e2', border: 'none', color: '#dc2626', padding: '8px', borderRadius: '6px', cursor: 'pointer', marginTop: '16px' }}
-                                            title="Delete this PIN mapping"
+                                            title="Delete this stoppage"
                                         >
                                             <Trash2 size={16} />
                                         </button>
@@ -524,9 +489,9 @@ const PharmacySettings = () => {
                                 ))}
                             </div>
 
-                            {/* Add New PIN -> Villages Mapping Row */}
-                            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', background: '#ffffff', padding: '12px', borderRadius: '8px', border: '1px dashed #86efac' }}>
-                                <div style={{ width: '130px' }}>
+                            {/* Add New Stoppage Mapping Row */}
+                            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap', background: '#ffffff', padding: '12px', borderRadius: '8px', border: '1px dashed #86efac' }}>
+                                <div style={{ width: '120px' }}>
                                     <label style={{ fontSize: '11px', fontWeight: '700', color: '#166534', display: 'block', marginBottom: '4px' }}>New PIN Code</label>
                                     <input 
                                         type="text" 
@@ -536,13 +501,24 @@ const PharmacySettings = () => {
                                         style={{ width: '100%', padding: '6px 8px', fontSize: '13px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                                     />
                                 </div>
-                                <div style={{ flex: 1 }}>
-                                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#166534', display: 'block', marginBottom: '4px' }}>Villages (Comma Separated)</label>
+                                <div style={{ flex: 1, minWidth: '180px' }}>
+                                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#166534', display: 'block', marginBottom: '4px' }}>Stoppage / Village Name</label>
                                     <input 
                                         type="text" 
                                         value={newPinVillages} 
                                         onChange={(e) => setNewPinVillages(e.target.value)}
-                                        placeholder="e.g. छापर, रामपुर"
+                                        placeholder="e.g. छापर"
+                                        style={{ width: '100%', padding: '6px 8px', fontSize: '13px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                                    />
+                                </div>
+                                <div style={{ width: '140px' }}>
+                                    <label style={{ fontSize: '11px', fontWeight: '700', color: '#166534', display: 'block', marginBottom: '4px' }}>Delivery Charge (₹)</label>
+                                    <input 
+                                        type="number" 
+                                        min="0"
+                                        value={newPinCharge} 
+                                        onChange={(e) => setNewPinCharge(e.target.value)}
+                                        placeholder="e.g. 20"
                                         style={{ width: '100%', padding: '6px 8px', fontSize: '13px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                                     />
                                 </div>
@@ -551,7 +527,7 @@ const PharmacySettings = () => {
                                     onClick={handleAddPincodeMapping}
                                     style={{ padding: '8px 14px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: '6px', fontWeight: '700', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', height: '34px' }}
                                 >
-                                    <Plus size={14} /> Add PIN Mapping
+                                    <Plus size={14} /> Add Stoppage
                                 </button>
                             </div>
                         </div>

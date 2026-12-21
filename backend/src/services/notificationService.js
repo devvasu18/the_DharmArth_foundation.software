@@ -344,8 +344,25 @@ class NotificationService {
     }
 
     /**
-     * Specialized: Prescription Order Paid Alert for Admin
+     * Specialized: Prescription Order Paid / Placed Alert for Admin
      */
+    async notifyOrderPaidAdmin(order, user, io) {
+        if (!order) return;
+        const shortId = order._id.toString().slice(-6).toUpperCase();
+        const custName = order.recipientDetails?.patientName || user?.name || 'Customer';
+        const custPhone = order.shippingAddress?.phone || user?.mobile || '';
+        const payLabel = order.paymentDetails?.method === 'PARTNER_COD' ? 'Partner COD' : 'Paid';
+        const msg = `💰 New Order #${shortId} (${payLabel}: ₹${Number(order.totalAmount || 0).toFixed(2)}) from ${custName}${custPhone ? ` (${custPhone})` : ''}.`;
+        return await this.notify({
+            userId: null, // For admins
+            type: 'ORDER_PAID',
+            message: msg,
+            referenceId: order._id,
+            onModel: 'Order',
+            io
+        });
+    }
+
     /**
      * Specialized: Order Payment Confirmed (Online / COD / Wallet)
      */

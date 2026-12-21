@@ -78,7 +78,7 @@ exports.uploadPrescription = async (req, res) => {
 
         // Validate Pincode if configured
         if (parsedShippingAddress && parsedShippingAddress.zip) {
-            const { getPharmacyConfig } = require('./settingsController');
+            const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('./settingsController');
             const config = await getPharmacyConfig();
             const fromAccepted = String(config.acceptedPincodes || '').split(',').map(pin => pin.trim()).filter(Boolean);
             const fromMappings = (config.pincodeVillages || []).map(pv => String(pv?.pincode || '').trim()).filter(Boolean);
@@ -147,12 +147,51 @@ exports.getMyPrescriptions = async (req, res) => {
 // @access  Private/Admin
 exports.getAllPrescriptions = async (req, res) => {
     try {
-        const { page = 1, limit = 20, status } = req.query;
+        const { page = 1, limit = 20, status, search } = req.query;
         const skip = (parseInt(page) - 1) * parseInt(limit);
 
         const query = {};
         if (status && status !== 'All') {
             query.status = status;
+        }
+
+        if (search && String(search).trim()) {
+            const rawSearch = String(search).trim();
+            const cleanHex = rawSearch.replace(/^#/, '');
+            const User = require('../models/User');
+            const matchedUsers = await User.find({
+                $or: [
+                    { name: { $regex: rawSearch, $options: 'i' } },
+                    { mobile: { $regex: rawSearch, $options: 'i' } }
+                ]
+            }).select('_id');
+            const userIds = matchedUsers.map(u => u._id);
+
+            const orClauses = [
+                { user: { $in: userIds } },
+                { guestName: { $regex: rawSearch, $options: 'i' } },
+                { guestMobile: { $regex: rawSearch, $options: 'i' } },
+                { 'recipientDetails.patientName': { $regex: rawSearch, $options: 'i' } },
+                { 'recipientDetails.patientPhone': { $regex: rawSearch, $options: 'i' } }
+            ];
+
+            if (/^[0-9a-fA-F]{4,24}$/.test(cleanHex)) {
+                if (cleanHex.length === 24) {
+                    orClauses.push({ _id: cleanHex });
+                } else {
+                    orClauses.push({
+                        $expr: {
+                            $regexMatch: {
+                                input: { $toString: '$_id' },
+                                regex: cleanHex,
+                                options: 'i'
+                            }
+                        }
+                    });
+                }
+            }
+
+            query.$or = orClauses;
         }
 
         const total = await Prescription.countDocuments(query);
@@ -360,7 +399,7 @@ exports.approveAndCreateOrder = async (req, res) => {
         const fullSubtotal = inStockSubtotal + shortlistedTotal;
 
         // Financial Calculations
-        const { getPharmacyConfig } = require('./settingsController');
+        const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('./settingsController');
         const config = await getPharmacyConfig();
 
         const gst = 0; // GST is already inclusive in medicine MRP
@@ -388,13 +427,7 @@ exports.approveAndCreateOrder = async (req, res) => {
                 });
             }
         } else if (payableSubtotal > 0) {
-            if (config.deliveryChargeType === 'flat') {
-                deliveryCharge = config.flatDeliveryCharge || 0;
-            } else if (payableSubtotal < config.percentDeliveryThreshold) {
-                deliveryCharge = payableSubtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
-            } else {
-                deliveryCharge = payableSubtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
-            }
+            deliveryCharge = resolveStoppageDeliveryCharge(config, shippingAddress, payableSubtotal);
         }
 
         // For advance orders, delivery charge is deferred to the 2nd (pending) payment after restock
@@ -527,6 +560,7 @@ exports.approveAndCreateOrder = async (req, res) => {
                     ? await uQuery.select('name mobile email')
                     : await uQuery;
                 await notificationService.notifyOrderPaymentConfirmed(order, orderUser, io);
+                await notificationService.notifyOrderPaidAdmin(order, orderUser, io);
             } catch (notifyErr) {
                 console.error('Order confirmation notification failed:', notifyErr?.message || notifyErr);
             }
@@ -760,7 +794,7 @@ exports.createAdminOrder = async (req, res) => {
 
         // Validate Pincode
         if (shippingAddress && shippingAddress.zip) {
-            const { getPharmacyConfig } = require('./settingsController');
+            const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('./settingsController');
             const config = await getPharmacyConfig();
             if (config.acceptedPincodes && config.acceptedPincodes.trim() !== '') {
                 const allowedPincodes = config.acceptedPincodes.split(',').map(pin => pin.trim());

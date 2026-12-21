@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Prescription = require('../models/Prescription');
 const Order = require('../models/Order');
+const User = require('../models/User');
 const { protect, requirePortalRole } = require('../middlewares/authMiddleware');
 const requireDoctor = requirePortalRole(['doctor']);
 
@@ -78,12 +79,21 @@ router.get('/consultations', protect, requireDoctor, async (req, res) => {
  */
 router.post('/consultations/:id/decision', protect, requireDoctor, async (req, res) => {
     try {
-        const { decision, notes, endorsedMedicines } = req.body; // decision: 'Approved' | 'Rejected'
+        const {
+            decision,
+            notes,
+            endorsedMedicines,
+            patientName,
+            patientAge,
+            patientMobile,
+            diagnosis,
+            consultationDate
+        } = req.body; // decision: 'Approved' | 'Rejected'
         if (!['Approved', 'Rejected'].includes(decision)) {
             return res.status(400).json({ message: 'Decision must be Approved or Rejected' });
         }
 
-        const prescription = await Prescription.findById(req.params.id);
+        const prescription = await Prescription.findById(req.params.id).populate('user', 'name mobile');
         if (!prescription) {
             return res.status(404).json({ message: 'Prescription record not found' });
         }
@@ -93,10 +103,26 @@ router.post('/consultations/:id/decision', protect, requireDoctor, async (req, r
             return res.status(403).json({ message: 'Access denied: This consultation is assigned to another doctor' });
         }
 
+        const doctorRecord = await User.findById(req.user._id).select('name doctorSignature');
+        const resolvedDoctorName = doctorRecord?.name || req.user.name || 'Medical Officer';
+        const resolvedSignatureUrl = doctorRecord?.doctorSignature || '';
+        const resolvedPatientName = (patientName || '').trim() || prescription.recipientDetails?.patientName || prescription.guestName || prescription.user?.name || 'Patient';
+        const resolvedPatientMobile = (patientMobile || '').trim() || prescription.recipientDetails?.patientPhone || prescription.guestMobile || prescription.user?.mobile || '';
+        const resolvedPatientAge = (patientAge || '').trim();
+        const resolvedDiagnosis = (diagnosis || '').trim();
+        const resolvedDate = consultationDate ? new Date(consultationDate) : new Date();
+
         prescription.doctorConsultation.status = decision;
         prescription.doctorConsultation.doctorId = req.user._id;
         prescription.doctorConsultation.notes = notes || '';
         prescription.doctorConsultation.decidedAt = new Date();
+        prescription.doctorConsultation.patientName = resolvedPatientName;
+        prescription.doctorConsultation.patientAge = resolvedPatientAge;
+        prescription.doctorConsultation.patientMobile = resolvedPatientMobile;
+        prescription.doctorConsultation.diagnosis = resolvedDiagnosis;
+        prescription.doctorConsultation.consultationDate = resolvedDate;
+        prescription.doctorConsultation.doctorName = resolvedDoctorName;
+        prescription.doctorConsultation.signatureUrl = resolvedSignatureUrl;
 
         if (decision === 'Approved') {
             prescription.status = 'Verified';
@@ -141,6 +167,13 @@ router.post('/consultations/:id/decision', protect, requireDoctor, async (req, r
             linkedOrder.doctorConsultation.doctorId = req.user._id;
             linkedOrder.doctorConsultation.decisionNotes = notes || '';
             linkedOrder.doctorConsultation.consultedAt = new Date();
+            linkedOrder.doctorConsultation.patientName = resolvedPatientName;
+            linkedOrder.doctorConsultation.patientAge = resolvedPatientAge;
+            linkedOrder.doctorConsultation.patientMobile = resolvedPatientMobile;
+            linkedOrder.doctorConsultation.diagnosis = resolvedDiagnosis;
+            linkedOrder.doctorConsultation.consultationDate = resolvedDate;
+            linkedOrder.doctorConsultation.doctorName = resolvedDoctorName;
+            linkedOrder.doctorConsultation.signatureUrl = resolvedSignatureUrl;
             if (decision === 'Approved') {
                 linkedOrder.status = 'Ready for Packing';
             } else {
@@ -153,6 +186,53 @@ router.post('/consultations/:id/decision', protect, requireDoctor, async (req, r
     } catch (error) {
         console.error('Error recording doctor decision:', error);
         res.status(500).json({ message: 'Failed to record decision' });
+    }
+});
+
+/**
+ * @desc    Download Doctor Consultation Prescription PDF (by Prescription ID)
+ * @route   GET /api/doctor/consultations/:id/pdf
+ * @access  Private (Doctor / Admin / Owner)
+ */
+router.get('/consultations/:id/pdf', protect, async (req, res) => {
+    try {
+        const prescription = await Prescription.findById(req.params.id)
+            .populate('user', 'name mobile')
+            .populate('doctorConsultation.doctorId', 'name doctorSignature');
+
+        if (!prescription) {
+            return res.status(404).json({ message: 'Prescription record not found' });
+        }
+
+        const docMeta = prescription.doctorConsultation || {};
+        if (docMeta.status !== 'Approved') {
+            return res.status(400).json({ message: 'Doctor prescription PDF is available only after doctor approval' });
+        }
+
+        const pdfService = require('../services/doctorPrescriptionPdfService');
+        const doctorObj = docMeta.doctorId && typeof docMeta.doctorId === 'object' ? docMeta.doctorId : null;
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename=Doctor_Prescription_${prescription._id.toString().slice(-6).toUpperCase()}.pdf`);
+
+        await pdfService.generatePrescriptionPdf({
+            refId: prescription._id,
+            patientName: docMeta.patientName || prescription.recipientDetails?.patientName || prescription.guestName || prescription.user?.name,
+            patientAge: docMeta.patientAge || '',
+            patientMobile: docMeta.patientMobile || prescription.recipientDetails?.patientPhone || prescription.guestMobile || prescription.user?.mobile,
+            diagnosis: docMeta.diagnosis || '',
+            consultationDate: docMeta.consultationDate || docMeta.decidedAt || prescription.updatedAt,
+            doctorName: docMeta.doctorName || doctorObj?.name || 'Medical Officer',
+            signatureUrl: docMeta.signatureUrl || doctorObj?.doctorSignature || '',
+            notes: docMeta.notes || '',
+            items: prescription.verifiedItems || [],
+            courseDays: prescription.courseDays
+        }, res);
+    } catch (error) {
+        console.error('Error generating doctor prescription PDF:', error);
+        if (!res.headersSent) {
+            res.status(500).json({ message: 'Failed to generate prescription PDF' });
+        }
     }
 });
 

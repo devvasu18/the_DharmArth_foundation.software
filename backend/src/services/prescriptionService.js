@@ -62,7 +62,7 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         const payableSubtotal = inStockSubtotal + shortlistedAdvance;
         const fullSubtotal = inStockSubtotal + shortlistedTotal;
 
-        const { getPharmacyConfig } = require('../controllers/settingsController');
+        const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('../controllers/settingsController');
         const config = await getPharmacyConfig();
 
         const gst = 0; // GST is already inclusive in medicine MRP
@@ -83,13 +83,7 @@ exports.completeOrder = async (orderId, paymentId, io) => {
                 deliveryCharge = Number(rate.charge) || 0;
             }
         } else if (payableSubtotal > 0) {
-            if (config.deliveryChargeType === 'flat') {
-                deliveryCharge = config.flatDeliveryCharge || 0;
-            } else if (payableSubtotal < config.percentDeliveryThreshold) {
-                deliveryCharge = payableSubtotal * ((config.percentDeliveryBelowThreshold || 0) / 100);
-            } else {
-                deliveryCharge = payableSubtotal * ((config.percentDeliveryAboveThreshold || 0) / 100);
-            }
+            deliveryCharge = resolveStoppageDeliveryCharge(config, shippingAddress, payableSubtotal);
         }
 
         // For advance orders, delivery charge is deferred to the 2nd (pending) payment after restock
@@ -150,7 +144,14 @@ exports.completeOrder = async (orderId, paymentId, io) => {
                     doctorId: prescription.doctorConsultation.doctorId,
                     status: prescription.doctorConsultation.status,
                     decisionNotes: prescription.doctorConsultation.notes || '',
-                    consultedAt: prescription.doctorConsultation.decidedAt || undefined
+                    consultedAt: prescription.doctorConsultation.decidedAt || undefined,
+                    patientName: prescription.doctorConsultation.patientName || '',
+                    patientAge: prescription.doctorConsultation.patientAge || '',
+                    patientMobile: prescription.doctorConsultation.patientMobile || '',
+                    diagnosis: prescription.doctorConsultation.diagnosis || '',
+                    consultationDate: prescription.doctorConsultation.consultationDate || prescription.doctorConsultation.decidedAt || undefined,
+                    doctorName: prescription.doctorConsultation.doctorName || '',
+                    signatureUrl: prescription.doctorConsultation.signatureUrl || ''
                 }
             } : {})
         });
