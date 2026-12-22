@@ -9,7 +9,10 @@ import {
   Dimensions,
   Linking,
   ActivityIndicator,
-  Modal
+  Modal,
+  Share,
+  Clipboard,
+  Alert
 } from 'react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTranslation } from '../../src/context/LanguageContext';
@@ -35,7 +38,7 @@ const optimizeSliderUrl = (url) => {
 const SLIDER_CACHE_KEY = 'home_sliders_cache_v1';
 const CROWD_CACHE_KEY = 'home_crowdfunding_cache_v1';
 
-const FAQItem = ({ question, answer, ctaLabel, onCtaPress }) => {
+const FAQItem = ({ question, answer, ctaLabel, ctaIcon = 'heart', onCtaPress, children }) => {
   const [isOpen, setIsOpen] = useState(false);
   return (
     <View style={styles.faqItem}>
@@ -54,6 +57,7 @@ const FAQItem = ({ question, answer, ctaLabel, onCtaPress }) => {
       {isOpen && (
         <View style={styles.faqAnswerContainer}>
           <Text style={styles.faqAnswer}>{answer}</Text>
+          {children}
           {ctaLabel && onCtaPress ? (
             <TouchableOpacity
               onPress={onCtaPress}
@@ -71,7 +75,7 @@ const FAQItem = ({ question, answer, ctaLabel, onCtaPress }) => {
                 alignSelf: 'flex-start'
               }}
             >
-              <Ionicons name="heart" size={16} color="#fff" />
+              <Ionicons name={ctaIcon} size={16} color="#fff" />
               <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>{ctaLabel}</Text>
             </TouchableOpacity>
           ) : null}
@@ -197,7 +201,7 @@ const LandingScreen = () => {
   }, [textSlides.length, isPaused]);
 
   const handleDonate = () => {
-    router.push('/donate');
+    router.push({ pathname: '/(tabs)/donate', params: { mode: 'monthly' } });
   };
 
   const handleJoin = () => {
@@ -281,7 +285,7 @@ const LandingScreen = () => {
                   onPress={() => {
                     const link = textSlides[currentTextIndex].ctaLink || '';
                     if (!link || link === '/donate' || link.endsWith('/donate')) {
-                      router.push('/donate');
+                      router.push({ pathname: '/(tabs)/donate', params: { mode: 'monthly' } });
                     } else if (link === '/events' || link.endsWith('/events')) {
                       router.push('/events');
                     } else if (link.startsWith('/p/')) {
@@ -565,6 +569,80 @@ const LandingScreen = () => {
             ctaLabel={locale === 'hi' ? 'एक बार दान करें (One-Time)' : 'Donate One-Time'}
             onCtaPress={() => router.push({ pathname: '/(tabs)/donate', params: { mode: 'one-time' } })}
           />
+          {(() => {
+            const referralCode = user?.referralCode || user?.mobile || '';
+            const oneTimeShareUrl = referralCode
+              ? `https://thedharmarth.com/donate-one-time?ref=${referralCode}`
+              : 'https://thedharmarth.com/donate-one-time';
+            const handleCopyOneTimeLink = () => {
+              Clipboard.setString(oneTimeShareUrl);
+              Alert.alert(
+                locale === 'hi' ? 'कॉपी हो गया' : 'Copied',
+                locale === 'hi' ? 'एक बार दान का लिंक क्लिपबोर्ड पर कॉपी हो गया है!' : 'One-time donation link copied to clipboard!'
+              );
+            };
+            const handleShareOneTimeLink = async () => {
+              try {
+                const msg = locale === 'hi'
+                  ? `द धर्मार्थ मेडिकल फाउंडेशन में एक बार (One-Time) दान करके इस नेक काम से जुड़ें: ${oneTimeShareUrl}`
+                  : `Support The Dharmarth Medical Foundation with a one-time donation using this link: ${oneTimeShareUrl}`;
+                await Share.share({
+                  title: locale === 'hi' ? 'एक बार दान लिंक साझा करें' : 'Share One-Time Donation Link',
+                  message: msg,
+                  url: oneTimeShareUrl,
+                });
+              } catch (err) {
+                console.error(err);
+              }
+            };
+            return (
+              <FAQItem
+                key="fixed-share-one-time-link-faq"
+                question={
+                  locale === 'hi'
+                    ? 'क्या आप अपने दोस्तों के साथ एक बार (One-Time) दान का लिंक साझा करना चाहते हैं?'
+                    : 'Do you want to share one time donation link to your friends?'
+                }
+                answer={
+                  locale === 'hi'
+                    ? 'नीचे दिए गए लिंक को कॉपी करें या अपने दोस्तों के साथ सीधे साझा करें।'
+                    : 'Copy the one-time donation link below or share it directly with your friends.'
+                }
+                ctaLabel={locale === 'hi' ? 'लिंक साझा करें' : 'Share Link'}
+                ctaIcon="share-social-outline"
+                onCtaPress={handleShareOneTimeLink}
+              >
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#f8fafc',
+                    borderWidth: 1,
+                    borderColor: '#e2e8f0',
+                    borderRadius: 12,
+                    paddingLeft: 12,
+                    paddingRight: 6,
+                    paddingVertical: 6,
+                    marginTop: 10,
+                  }}
+                >
+                  <Text
+                    style={{ flex: 1, fontSize: 12, color: '#334155', fontWeight: '600' }}
+                    numberOfLines={1}
+                  >
+                    {oneTimeShareUrl}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={handleCopyOneTimeLink}
+                    style={{ padding: 8 }}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="copy-outline" size={20} color="#00bfa5" />
+                  </TouchableOpacity>
+                </View>
+              </FAQItem>
+            );
+          })()}
         </View>
 
       </ScrollView>

@@ -92,22 +92,51 @@ router.get('/admin/:id', protect, checkPermission('Events', 'view'), async (req,
     }
 });
 
+const normalizeSlug = (value) => {
+    if (!value || typeof value !== 'string') return '';
+    return value
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+};
+
+const resolveUniqueEventSlug = async (rawSlug, title, excludeId = null) => {
+    const hasCustomSlug = typeof rawSlug === 'string' && rawSlug.trim().length > 0;
+    let baseSlug = normalizeSlug(hasCustomSlug ? rawSlug : title);
+    if (!baseSlug) {
+        baseSlug = `event-${Date.now()}`;
+    }
+
+    const existsQuery = (candidate) => (
+        excludeId ? { slug: candidate, _id: { $ne: excludeId } } : { slug: candidate }
+    );
+
+    const existing = await Event.findOne(existsQuery(baseSlug)).select('_id').lean();
+    if (!existing) return { slug: baseSlug };
+
+    if (hasCustomSlug) {
+        return { conflict: true };
+    }
+
+    let counter = 1;
+    let candidate = `${baseSlug}-${counter}`;
+    while (await Event.findOne(existsQuery(candidate)).select('_id').lean()) {
+        counter += 1;
+        candidate = `${baseSlug}-${counter}`;
+    }
+    return { slug: candidate };
+};
+
 router.post('/', protect, checkPermission('Events', 'create'), async (req, res) => {
     try {
         const { title, slug } = req.body;
-
-        let initialSlug = slug;
-        if (!initialSlug && title) {
-            initialSlug = title.toLowerCase().replace(/ /g, '-').replace(/[^\w-]+/g, '');
-        }
-
-        // Check uniqueness of slug
-        const existingEvent = await Event.findOne({ slug: initialSlug });
-        if (existingEvent) {
+        const resolved = await resolveUniqueEventSlug(slug, title);
+        if (resolved.conflict) {
             return res.status(400).json({ message: 'Slug already exists. Please choose another.' });
         }
 
-        req.body.slug = initialSlug;
+        req.body.slug = resolved.slug;
         req.body.createdBy = req.user._id;
 
         const event = new Event(req.body);
@@ -120,6 +149,19 @@ router.post('/', protect, checkPermission('Events', 'create'), async (req, res) 
 
 router.put('/:id', protect, checkPermission('Events', 'edit'), async (req, res) => {
     try {
+        if (req.body.slug !== undefined) {
+            let fallbackTitle = req.body.title;
+            if (!fallbackTitle) {
+                const existing = await Event.findById(req.params.id).select('title').lean();
+                fallbackTitle = existing?.title;
+            }
+            const resolved = await resolveUniqueEventSlug(req.body.slug, fallbackTitle, req.params.id);
+            if (resolved.conflict) {
+                return res.status(400).json({ message: 'Slug already exists. Please choose another.' });
+            }
+            req.body.slug = resolved.slug;
+        }
+
         const event = await Event.findByIdAndUpdate(req.params.id, req.body, { new: true });
         res.json(event);
     } catch (error) {

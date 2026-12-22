@@ -7,6 +7,15 @@ import {
 import toast from 'react-hot-toast';
 import './EventEditor.css';
 
+const generateEventSlug = (text) => {
+    if (!text || typeof text !== 'string') return '';
+    return text
+        .toLowerCase()
+        .trim()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+};
+
 const getYouTubeVideoId = (url) => {
     if (!url || typeof url !== 'string') return null;
     const regExp = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:[^\/\n\s]+\/\S+\/|(?:v|e(?:mbed)?|shorts)\/|\S*?[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
@@ -23,6 +32,7 @@ const EventEditor = () => {
     const [saving, setSaving] = useState(false);
     const [globalLang, setGlobalLang] = useState('en');
     const [contentLang, setContentLang] = useState('en');
+    const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
 
     const [formData, setFormData] = useState({
         title: '',
@@ -75,9 +85,18 @@ const EventEditor = () => {
 
     const handleInputChange = (e) => {
         const { name, value, type, checked } = e.target;
-        setFormData({
-            ...formData,
-            [name]: type === 'checkbox' ? checked : value
+        const nextValue = type === 'checkbox' ? checked : value;
+
+        if (name === 'slug') {
+            setSlugManuallyEdited(value.trim().length > 0);
+        }
+
+        setFormData(prev => {
+            const updated = { ...prev, [name]: nextValue };
+            if (name === 'title' && !isEditMode && !slugManuallyEdited) {
+                updated.slug = generateEventSlug(value);
+            }
+            return updated;
         });
     };
 
@@ -251,7 +270,7 @@ const EventEditor = () => {
                             <input
                                 type="text" name="slug" className="modern-input"
                                 value={formData.slug} onChange={handleInputChange}
-                                placeholder="auto-generated-url-friendly"
+                                placeholder="Auto-generated from title if empty"
                             />
                         </div>
                         <div className="form-group">

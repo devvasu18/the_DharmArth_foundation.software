@@ -301,6 +301,14 @@ export default function TabLayout() {
             tabBarLabel: t('navbar.donate'),
             tabBarIcon: ({ color }) => <Ionicons name="heart" size={24} color={color} />,
           }}
+          listeners={{
+            tabPress: (e) => {
+              if (pathname !== '/donate' && pathname !== 'donate') {
+                e.preventDefault();
+                router.navigate({ pathname: '/(tabs)/donate', params: { mode: 'monthly' } });
+              }
+            }
+          }}
         />
         <Tabs.Screen
           name="events"
