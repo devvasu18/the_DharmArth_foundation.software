@@ -182,6 +182,8 @@ const OrderMedicine = () => {
     // Client Flowchart Page 1 Requirements
     const [courseDays, setCourseDays] = useState('');
     const [needAllMedicines, setNeedAllMedicines] = useState(true); // true: 'पर्ची की सभी दवाई चाहिए', false: 'पर्ची की कुछ दवाई चाहिए'
+    const [isRghsTid, setIsRghsTid] = useState(false);
+    const [rghsTidId, setRghsTidId] = useState('');
     const [deliveryMode, setDeliveryMode] = useState('Bus / Partner Shop Pickup');
     const [pickupPreference, setPickupPreference] = useState('Partner Shop');
     const [villagePartnerInfo, setVillagePartnerInfo] = useState({ hasPartner: false, partner: null });
@@ -868,6 +870,10 @@ const OrderMedicine = () => {
         if (notes) formData.append('notes', notes);
         formData.append('courseDays', (courseDays && Number(courseDays) > 0) ? Number(courseDays) : 15);
         formData.append('needAllMedicines', needAllMedicines ? 'ALL' : 'PARTIAL');
+        formData.append('isRghsTid', isRghsTid ? 'true' : 'false');
+        if (isRghsTid && rghsTidId.trim()) {
+            formData.append('rghsTidId', rghsTidId.trim());
+        }
         formData.append('deliveryMode', deliveryMode);
         formData.append('pickupPreference', deliveryMode === 'Bus / Partner Shop Pickup' ? pickupPreference : 'Partner Shop');
         if (selectedPastRx) {
@@ -1084,6 +1090,12 @@ const OrderMedicine = () => {
     };
 
     const handleProceedToStep4 = () => {
+        if (isRghsTid && !rghsTidId.trim()) {
+            const msg = isHindi ? 'कृपया अपनी RGHS TID आईडी दर्ज करें।' : 'Please enter your RGHS TID ID.';
+            setError(msg);
+            toast.error(msg);
+            return;
+        }
         setError(null);
         setActiveStep(4);
         window.scrollTo({ top: 150, behavior: 'smooth' });
@@ -1251,18 +1263,35 @@ const OrderMedicine = () => {
     };
 
     const calculateSubtotal = (items) => {
+        if (selectedPrescription?.rghsTid?.isRghsTid) return 0;
         return Number((calculateInStockSubtotal(items) + calculateShortlistedAdvance(items)).toFixed(2));
     };
 
-    const calculatePlatformFee = (subtotal) => {
-        if (!pharmacyConfig || subtotal <= 0) return 0;
+    const calculateRawMedicineSubtotal = (items) => {
+        return Number((calculateInStockSubtotal(items) + calculateShortlistedTotal(items)).toFixed(2));
+    };
+
+    const calculatePlatformFee = (subtotal, items = selectedPrescription?.verifiedItems) => {
+        if (!pharmacyConfig) return 0;
+        if (selectedPrescription?.rghsTid?.isRghsTid) {
+            const feeVal = Number(pharmacyConfig.rghsPlatformFeeValue) || 0;
+            if (pharmacyConfig.rghsPlatformFeeType === 'percent') {
+                const rawSub = calculateRawMedicineSubtotal(items);
+                return rawSub > 0 ? Number((rawSub * (feeVal / 100)).toFixed(2)) : 0;
+            }
+            return Number(feeVal.toFixed(2));
+        }
+        if (subtotal <= 0) return 0;
         return subtotal * ((pharmacyConfig.platformFeePercent || 0) / 100);
     };
 
     const activeCheckoutDeliveryMode = selectedPrescription?.deliveryMode || deliveryMode;
 
-    const calculateDeliveryCharge = (subtotal) => {
-        if (subtotal <= 0) return 0;
+    const calculateDeliveryCharge = (subtotal, items = selectedPrescription?.verifiedItems) => {
+        const isRghs = Boolean(selectedPrescription?.rghsTid?.isRghsTid);
+        const rawSub = calculateRawMedicineSubtotal(items);
+        if (!isRghs && subtotal <= 0) return 0;
+        if (isRghs && rawSub <= 0 && (!items || items.length === 0)) return 0;
         if (activeCheckoutDeliveryMode === 'Home Delivery') {
             return delhiveryQuote.estimatedCharge !== null ? Number(delhiveryQuote.estimatedCharge) : 0;
         }
@@ -1316,10 +1345,11 @@ const OrderMedicine = () => {
     })();
 
     const calculateTotal = (items) => {
+        const isRghs = Boolean(selectedPrescription?.rghsTid?.isRghsTid);
         const subtotal = calculateSubtotal(items);
         const hasShortlisted = calculateShortlistedTotal(items) > 0;
-        const delivery = hasShortlisted ? 0 : calculateDeliveryCharge(subtotal);
-        return Number((subtotal + calculatePlatformFee(subtotal) + delivery).toFixed(2));
+        const delivery = (!isRghs && hasShortlisted) ? 0 : calculateDeliveryCharge(subtotal, items);
+        return Number((subtotal + calculatePlatformFee(subtotal, items) + delivery).toFixed(2));
     };
 
     const loadRazorpay = () => {
@@ -1840,7 +1870,7 @@ const OrderMedicine = () => {
                                                             gap: '12px',
                                                             marginBottom: '16px'
                                                         }}>
-                                                            {isServiceHours && (
+                                                            {isServiceHours ? (
                                                                 <>
                                                                     {/* Card 1: Order by Phone */}
                                                                     <div style={{
@@ -1933,6 +1963,41 @@ const OrderMedicine = () => {
                                                                         <div style={{ flex: 1, height: '1.5px', background: 'linear-gradient(to left, transparent, #cbd5e1)' }} />
                                                                     </div>
                                                                 </>
+                                                            ) : (
+                                                                <div style={{
+                                                                    borderRadius: '14px',
+                                                                    background: '#f8fafc',
+                                                                    border: '1.5px dashed #cbd5e1',
+                                                                    padding: '14px 16px',
+                                                                    display: 'flex',
+                                                                    alignItems: 'center',
+                                                                    gap: '12px',
+                                                                    textAlign: 'left'
+                                                                }}>
+                                                                    <div style={{
+                                                                        width: '38px',
+                                                                        height: '38px',
+                                                                        borderRadius: '50%',
+                                                                        background: '#fef3c7',
+                                                                        color: '#b45309',
+                                                                        display: 'flex',
+                                                                        alignItems: 'center',
+                                                                        justifyContent: 'center',
+                                                                        flexShrink: 0
+                                                                    }}>
+                                                                        <Clock size={18} />
+                                                                    </div>
+                                                                    <div>
+                                                                        <div style={{ fontWeight: '700', fontSize: '13.5px', color: '#1e293b', marginBottom: '2px' }}>
+                                                                            {isHindi ? 'कॉल विकल्प अभी उपलब्ध नहीं है' : 'Call option is not available now'}
+                                                                        </div>
+                                                                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>
+                                                                            {isHindi
+                                                                                ? `उपलब्ध समय: ${fmtHour(startH)} - ${fmtHour(endH)}`
+                                                                                : `Available time: ${fmtHour(startH)} - ${fmtHour(endH)}`}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
                                                             )}
 
                                                             {/* Card 2: Upload Prescription */}
@@ -2334,6 +2399,76 @@ const OrderMedicine = () => {
                                             </div>
                                         </div>
 
+                                        {/* RGHS TID Benefit (Government Employee) */}
+                                        <div style={{
+                                            marginBottom: '18px',
+                                            padding: '14px',
+                                            borderRadius: '12px',
+                                            border: `1.5px solid ${isRghsTid ? '#7c3aed' : '#e2e8f0'}`,
+                                            background: isRghsTid ? '#f5f3ff' : '#f8fafc',
+                                            transition: 'all 0.2s ease'
+                                        }}>
+                                            <label style={{
+                                                display: 'flex',
+                                                alignItems: 'flex-start',
+                                                gap: '10px',
+                                                cursor: 'pointer',
+                                                fontSize: '13.5px',
+                                                fontWeight: '700',
+                                                color: isRghsTid ? '#4c1d95' : '#1e293b',
+                                                margin: 0
+                                            }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={isRghsTid}
+                                                    onChange={(e) => {
+                                                        setIsRghsTid(e.target.checked);
+                                                        if (!e.target.checked) setRghsTidId('');
+                                                        setError(null);
+                                                    }}
+                                                    style={{ width: '18px', height: '18px', marginTop: '2px', accentColor: '#7c3aed', cursor: 'pointer', flexShrink: 0 }}
+                                                />
+                                                <span>
+                                                    {isHindi
+                                                        ? 'क्या आप सरकारी कर्मचारी हैं और RGHS TID का लाभ लेना चाहते हैं?'
+                                                        : 'Are you a government employee and need benefit from RGHS TID?'}
+                                                </span>
+                                            </label>
+
+                                            {isRghsTid && (
+                                                <div style={{ marginTop: '12px' }}>
+                                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#5b21b6', marginBottom: '6px' }}>
+                                                        {isHindi ? 'RGHS TID आईडी दर्ज करें *' : 'Enter RGHS TID ID *'}
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={rghsTidId}
+                                                        onChange={(e) => {
+                                                            setRghsTidId(e.target.value);
+                                                            if (error) setError(null);
+                                                        }}
+                                                        placeholder={isHindi ? 'उदा. RGHS123456' : 'e.g. RGHS123456'}
+                                                        style={{
+                                                            width: '100%',
+                                                            padding: '10px 12px',
+                                                            borderRadius: '10px',
+                                                            border: '1.5px solid #c4b5fd',
+                                                            background: '#ffffff',
+                                                            fontSize: '14px',
+                                                            fontWeight: '600',
+                                                            color: '#0f172a',
+                                                            outline: 'none'
+                                                        }}
+                                                    />
+                                                    <div style={{ fontSize: '11.5px', color: '#6d28d9', marginTop: '6px', fontWeight: '600' }}>
+                                                        {isHindi
+                                                            ? 'RGHS TID पर दवाई की राशि नहीं ली जाएगी। केवल प्लेटफॉर्म व डिलीवरी शुल्क लागू होगा।'
+                                                            : 'Medicine amount will not be charged under RGHS TID. Only platform & delivery charges apply.'}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+
                                         {error && <div className="alert alert-error" style={{ marginBottom: '14px' }}>{error}</div>}
 
                                         {/* Fixed/Sticky Bottom Actions for Step 3 */}
@@ -2721,23 +2856,29 @@ const OrderMedicine = () => {
                                     <VerifiedItemRow key={idx} item={item} />
                                 ))}
                             {(() => {
+                                const isRghs = Boolean(selectedPrescription?.rghsTid?.isRghsTid);
                                 const inStockSub = calculateInStockSubtotal(selectedPrescription.verifiedItems);
                                 const shortlistedTotal = calculateShortlistedTotal(selectedPrescription.verifiedItems);
                                 const shortlistedAdv = calculateShortlistedAdvance(selectedPrescription.verifiedItems);
                                 const sub = calculateSubtotal(selectedPrescription.verifiedItems);
-                                const pFee = calculatePlatformFee(sub);
-                                const dFee = calculateDeliveryCharge(sub);
-                                const firstPaymentDelivery = shortlistedTotal > 0 ? 0 : dFee;
+                                const pFee = calculatePlatformFee(sub, selectedPrescription.verifiedItems);
+                                const dFee = calculateDeliveryCharge(sub, selectedPrescription.verifiedItems);
+                                const firstPaymentDelivery = (!isRghs && shortlistedTotal > 0) ? 0 : dFee;
                                 const grandTotal = sub + pFee + firstPaymentDelivery;
                                 return (
                                     <div style={{ marginTop: '12px', borderTop: '1px dashed #cbd5e0', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                        {inStockSub > 0 && (
+                                        {isRghs && (
+                                            <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '8px', padding: '8px 10px', fontSize: '12px', fontWeight: '700', color: '#5b21b6', marginBottom: '4px' }}>
+                                                RGHS TID Applied (ID: {selectedPrescription.rghsTid.tidNumber || 'N/A'}) — Medicine ₹0.00
+                                            </div>
+                                        )}
+                                        {!isRghs && inStockSub > 0 && (
                                             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
                                                 <span>Subtotal (In-Stock)</span>
                                                 <span>₹{inStockSub.toFixed(2)}</span>
                                             </div>
                                         )}
-                                        {shortlistedTotal > 0 && (
+                                        {!isRghs && shortlistedTotal > 0 && (
                                             <>
                                                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#d97706', fontWeight: '600' }}>
                                                     <span>Shortlisted 50% Advance</span>
@@ -2749,13 +2890,25 @@ const OrderMedicine = () => {
                                                 </div>
                                             </>
                                         )}
+                                        {isRghs && (
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#059669', fontWeight: '700' }}>
+                                                <span>Medicine Amount (RGHS TID)</span>
+                                                <span>₹0.00</span>
+                                            </div>
+                                        )}
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
-                                            <span>Platform Fee ({pharmacyConfig?.platformFeePercent || 0}%)</span>
+                                            <span>
+                                                {isRghs
+                                                    ? (pharmacyConfig?.rghsPlatformFeeType === 'percent'
+                                                        ? `Platform Fee — RGHS TID (${pharmacyConfig?.rghsPlatformFeeValue || 0}%)`
+                                                        : 'Platform Fee (RGHS TID)')
+                                                    : `Platform Fee (${pharmacyConfig?.platformFeePercent || 0}%)`}
+                                            </span>
                                             <span>₹{pFee.toFixed(2)}</span>
                                         </div>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#4a5568' }}>
-                                            <span>Delivery Fee{shortlistedTotal > 0 ? ' (2nd Payment)' : ''}</span>
-                                            <span style={{ color: dFee === 0 ? '#16a34a' : (shortlistedTotal > 0 ? '#64748b' : undefined), fontWeight: dFee === 0 ? '700' : undefined }}>
+                                            <span>Delivery Fee{(!isRghs && shortlistedTotal > 0) ? ' (2nd Payment)' : ''}</span>
+                                            <span style={{ color: dFee === 0 ? '#16a34a' : ((!isRghs && shortlistedTotal > 0) ? '#64748b' : undefined), fontWeight: dFee === 0 ? '700' : undefined }}>
                                                 {dFee === 0 ? 'FREE' : `₹${dFee.toFixed(2)}`}
                                             </span>
                                         </div>

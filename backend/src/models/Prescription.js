@@ -100,6 +100,7 @@ const prescriptionSchema = new mongoose.Schema({
         diagnosis: String,
         consultationDate: Date,
         doctorName: String,
+        doctorRegId: String,
         signatureUrl: String
     },
     rejectionReason: String,
@@ -119,6 +120,10 @@ const prescriptionSchema = new mongoose.Schema({
         altPhone: String,
         villageName: String,
         stoppageName: String
+    },
+    rghsTid: {
+        isRghsTid: { type: Boolean, default: false },
+        tidNumber: { type: String, default: '' }
     }
 }, {
     timestamps: true

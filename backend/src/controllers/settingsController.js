@@ -44,6 +44,8 @@ const getPharmacyConfig = async () => {
         // Return defaults
         return {
             platformFeePercent: 2,
+            rghsPlatformFeeType: 'flat',
+            rghsPlatformFeeValue: 0,
             deliveryChargeType: 'flat',
             flatDeliveryCharge: 50,
             percentDeliveryThreshold: 500,
@@ -54,7 +56,9 @@ const getPharmacyConfig = async () => {
             allowPartnerCod: false,
             partnerCodLocations: '',
             dayTimeContactText: "Pharmacist will contact you in 10-20 minutes",
+            dayTimeContactTextHi: "फार्मासिस्ट आपसे 10-20 मिनट में संपर्क करेगा",
             nightTimeContactText: "Foundation will contact you at 8:30 AM",
+            nightTimeContactTextHi: "फाउंडेशन आपसे सुबह 8:30 बजे संपर्क करेगा",
             phoneOrderStartHour: 9,
             phoneOrderEndHour: 19,
             faqs: [],
@@ -70,11 +74,16 @@ const getPharmacyConfig = async () => {
     }
     // Ensure new fields have defaults if they don't exist in saved config
     const mergedConfig = {
+        platformFeePercent: 2,
+        rghsPlatformFeeType: 'flat',
+        rghsPlatformFeeValue: 0,
         allowOnlinePayment: true,
         allowPartnerCod: false,
         partnerCodLocations: '',
         dayTimeContactText: "Pharmacist will contact you in 10-20 minutes",
+        dayTimeContactTextHi: "फार्मासिस्ट आपसे 10-20 मिनट में संपर्क करेगा",
         nightTimeContactText: "Foundation will contact you at 8:30 AM",
+        nightTimeContactTextHi: "फाउंडेशन आपसे सुबह 8:30 बजे संपर्क करेगा",
         phoneOrderStartHour: 9,
         phoneOrderEndHour: 19,
         faqs: [],
@@ -92,11 +101,28 @@ const getPharmacyConfig = async () => {
 };
 
 /**
+ * Calculate platform fee for either normal orders or RGHS TID benefit orders.
+ */
+const calculatePlatformFeeAmount = (config, payableSubtotal = 0, rawMedicineSubtotal = 0, isRghsTid = false) => {
+    if (!config) return 0;
+    if (isRghsTid) {
+        const feeVal = Number(config.rghsPlatformFeeValue) || 0;
+        if (config.rghsPlatformFeeType === 'percent') {
+            const base = Number(rawMedicineSubtotal) || 0;
+            return base > 0 ? Number((base * (feeVal / 100)).toFixed(2)) : 0;
+        }
+        return Number(feeVal.toFixed(2));
+    }
+    const sub = Number(payableSubtotal) || 0;
+    return sub > 0 ? Number((sub * ((Number(config.platformFeePercent) || 0) / 100)).toFixed(2)) : 0;
+};
+
+/**
  * Resolve Bus / Village Partner Pickup delivery charge for a stoppage/village.
  * Falls back to config.deliveryChargeType (flat / percent) when no stoppage charge is set.
  */
-const resolveStoppageDeliveryCharge = (config, shippingAddress = {}, subtotal = 0) => {
-    if (!config || Number(subtotal) <= 0) return 0;
+const resolveStoppageDeliveryCharge = (config, shippingAddress = {}, subtotal = 0, allowZeroSubtotal = false) => {
+    if (!config || (!allowZeroSubtotal && Number(subtotal) <= 0)) return 0;
 
     const pvList = Array.isArray(config.pincodeVillages) ? config.pincodeVillages : [];
     const targetPin = String(shippingAddress?.zip || '').trim();
@@ -199,6 +225,7 @@ module.exports = {
     getSettings,
     updateSettings,
     getPharmacyConfig,
+    calculatePlatformFeeAmount,
     resolveStoppageDeliveryCharge,
     getPublicPharmacySettings,
     getPublicAppVersionSettings

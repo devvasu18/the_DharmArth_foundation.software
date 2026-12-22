@@ -16,7 +16,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import api from '../src/services/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import api, { API_BASE_URL } from '../src/services/api';
 import { useAuth } from '../src/context/AuthContext';
 import { isDoctorRole, getExclusiveStaffPortalRoute } from '../src/utils/roleHelper';
 
@@ -33,7 +36,24 @@ export default function DoctorConsultationsScreen() {
   const [selectedRx, setSelectedRx] = useState(null);
   const [decisionNotes, setDecisionNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [downloadingPdfId, setDownloadingPdfId] = useState(null);
   const [imageModalSrc, setImageModalSrc] = useState(null);
+  const [doctorProfile, setDoctorProfile] = useState(null);
+  const [rxForm, setRxForm] = useState({
+    patientName: '',
+    patientAge: '',
+    patientMobile: '',
+    diagnosis: '',
+    consultationDate: new Date().toISOString().split('T')[0]
+  });
+
+  useEffect(() => {
+    if (authorized) {
+      api.get('/users/profile')
+        .then((res) => setDoctorProfile(res.data))
+        .catch(() => {});
+    }
+  }, [authorized]);
 
   const fetchConsultations = useCallback(async () => {
     if (!authorized) {
@@ -84,21 +104,94 @@ export default function DoctorConsultationsScreen() {
     );
   }
 
+  const openRxModal = (rx) => {
+    const autoName =
+      rx.doctorConsultation?.patientName ||
+      rx.recipientDetails?.patientName ||
+      rx.guestName ||
+      rx.user?.name ||
+      '';
+    const autoPhone =
+      rx.doctorConsultation?.patientMobile ||
+      rx.recipientDetails?.patientPhone ||
+      rx.guestMobile ||
+      rx.user?.mobile ||
+      '';
+    const autoDate = rx.doctorConsultation?.consultationDate
+      ? new Date(rx.doctorConsultation.consultationDate).toISOString().split('T')[0]
+      : new Date().toISOString().split('T')[0];
+
+    setRxForm({
+      patientName: autoName,
+      patientAge: rx.doctorConsultation?.patientAge || rx.recipientDetails?.age || '',
+      patientMobile: autoPhone,
+      diagnosis: rx.doctorConsultation?.diagnosis || '',
+      consultationDate: autoDate
+    });
+    setDecisionNotes(rx.doctorConsultation?.notes || '');
+    setSelectedRx(rx);
+  };
+
+  const handleDownloadRxPdf = async (prescriptionId) => {
+    if (!prescriptionId) return;
+    setDownloadingPdfId(prescriptionId);
+    try {
+      const storedUser = await AsyncStorage.getItem('user');
+      const token = storedUser ? JSON.parse(storedUser)?.token : user?.token;
+      if (!token) {
+        Alert.alert('Session Expired', 'Please log in again to download the PDF.');
+        return;
+      }
+
+      const url = `${API_BASE_URL}/api/doctor/consultations/${prescriptionId}/pdf`;
+      const localUri = `${FileSystem.cacheDirectory}rx_${String(prescriptionId).slice(-6)}.pdf`;
+      const downloadRes = await FileSystem.downloadAsync(url, localUri, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      if (downloadRes.status !== 200) {
+        throw new Error(`Server returned status ${downloadRes.status}`);
+      }
+
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(downloadRes.uri, {
+          mimeType: 'application/pdf',
+          UTI: 'com.adobe.pdf'
+        });
+      } else {
+        Alert.alert('Downloaded', 'Prescription PDF saved, but sharing is unavailable on this device.');
+      }
+    } catch (e) {
+      Alert.alert('Error', e.message || 'Failed to download Prescription PDF');
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
   const submitDecision = async (decision) => {
     if (!selectedRx) return;
     if (decision === 'Rejected' && !decisionNotes.trim()) {
-      Alert.alert('Reason Required', 'Please enter a reason when rejecting an H1 / prescription request.');
+      Alert.alert('Reason Required', 'Please enter a clinical reason for rejection.');
       return;
     }
     setSubmitting(true);
     try {
-      await api.post(`/doctor/consultations/${selectedRx._id}/decision`, {
+      const res = await api.post(`/doctor/consultations/${selectedRx._id}/decision`, {
         decision,
-        notes: decisionNotes.trim()
+        notes: decisionNotes.trim(),
+        patientName: rxForm.patientName,
+        patientAge: rxForm.patientAge,
+        patientMobile: rxForm.patientMobile,
+        diagnosis: rxForm.diagnosis,
+        consultationDate: rxForm.consultationDate
       });
       Alert.alert('Recorded', `Prescription marked as ${decision}.`);
-      setSelectedRx(null);
-      setDecisionNotes('');
+      if (decision === 'Approved' && res.data?.prescription) {
+        setSelectedRx(res.data.prescription);
+      } else {
+        setSelectedRx(null);
+        setDecisionNotes('');
+      }
       fetchConsultations();
     } catch (e) {
       Alert.alert('Error', e.response?.data?.message || 'Failed to record decision');
@@ -188,7 +281,7 @@ export default function DoctorConsultationsScreen() {
                       <Text style={styles.medBoxTitle}>Medicines for H1 Permission:</Text>
                       {rx.verifiedItems.map((m, i) => (
                         <Text key={i} style={styles.medLine}>
-                          • {m.medicineName} ({m.quantity || 1} units){m.dosage ? ` — ${m.dosage}` : ''}
+                          • {m.medicineName} ({m.quantity || 1} units){(m.dosage || m.frequency) ? ` — ${m.dosage || m.frequency}` : ''}
                         </Text>
                       ))}
                     </View>
@@ -201,17 +294,37 @@ export default function DoctorConsultationsScreen() {
                     </TouchableOpacity>
                   ) : null}
 
-                  {docStatus === 'Pending' && (
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
                     <TouchableOpacity
-                      style={styles.primaryBtn}
-                      onPress={() => {
-                        setSelectedRx(rx);
-                        setDecisionNotes('');
-                      }}
+                      style={[
+                        styles.primaryBtn,
+                        { flex: 1, marginTop: 0 },
+                        docStatus !== 'Pending' && { backgroundColor: '#475569' }
+                      ]}
+                      onPress={() => openRxModal(rx)}
                     >
-                      <Text style={styles.primaryBtnText}>Review & Approve / Reject</Text>
+                      <Text style={styles.primaryBtnText}>
+                        {docStatus === 'Pending' ? 'Review & Approve / Reject' : 'View Rx Details'}
+                      </Text>
                     </TouchableOpacity>
-                  )}
+
+                    {docStatus === 'Approved' && (
+                      <TouchableOpacity
+                        style={[styles.primaryBtn, { backgroundColor: '#4f46e5', paddingHorizontal: 14, marginTop: 0 }]}
+                        onPress={() => handleDownloadRxPdf(rx._id)}
+                        disabled={downloadingPdfId === rx._id}
+                      >
+                        {downloadingPdfId === rx._id ? (
+                          <ActivityIndicator size="small" color="#fff" />
+                        ) : (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                            <Ionicons name="document-text-outline" size={15} color="#fff" />
+                            <Text style={styles.primaryBtnText}>Rx PDF</Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 </View>
               );
             })
@@ -219,38 +332,175 @@ export default function DoctorConsultationsScreen() {
         </ScrollView>
       )}
 
-      {/* Decision Modal */}
+      {/* Decision & Prescription PDF Modal */}
       <Modal visible={Boolean(selectedRx)} transparent animationType="slide">
         <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <Text style={styles.modalTitle}>Doctor H1 Drug Permission</Text>
-            <Text style={styles.modalSub}>Enter clinical notes or rejection reason:</Text>
-            <TextInput
-              style={[styles.input, { height: 85, textAlignVertical: 'top' }]}
-              multiline
-              placeholder="Clinical endorsement notes..."
-              value={decisionNotes}
-              onChangeText={setDecisionNotes}
-            />
-            <View style={styles.btnRow}>
-              <TouchableOpacity
-                style={[styles.primaryBtn, { flex: 1, backgroundColor: '#dc2626', marginTop: 0 }]}
-                onPress={() => submitDecision('Rejected')}
-                disabled={submitting}
-              >
-                <Text style={styles.primaryBtnText}>Reject</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.primaryBtn, { flex: 1, backgroundColor: '#059669', marginTop: 0 }]}
-                onPress={() => submitDecision('Approved')}
-                disabled={submitting}
-              >
-                <Text style={styles.primaryBtnText}>Approve</Text>
-              </TouchableOpacity>
-            </View>
-            <TouchableOpacity style={styles.cancelBtn} onPress={() => setSelectedRx(null)}>
-              <Text style={styles.cancelBtnText}>Cancel</Text>
-            </TouchableOpacity>
+          <View style={[styles.modalBox, { maxHeight: '90%' }]}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {(() => {
+                const docStatus = selectedRx?.doctorConsultation?.status || 'Pending';
+                const isDecided = docStatus === 'Approved' || docStatus === 'Rejected';
+                const sigUrl = selectedRx?.doctorConsultation?.signatureUrl || doctorProfile?.doctorSignature;
+
+                return (
+                  <>
+                    <Text style={styles.modalTitle}>
+                      Prescription PDF Details {isDecided ? '(Finalized)' : '(Call Patient & Fill)'}
+                    </Text>
+
+                    {rxForm.patientMobile ? (
+                      <TouchableOpacity
+                        onPress={() => Linking.openURL(`tel:${rxForm.patientMobile}`)}
+                        style={styles.callBanner}
+                      >
+                        <Ionicons name="call" size={16} color="#0284c7" />
+                        <Text style={styles.callBannerText}>Call Patient: {rxForm.patientMobile}</Text>
+                      </TouchableOpacity>
+                    ) : null}
+
+                    <View style={styles.rxFormCard}>
+                      <Text style={styles.fieldLabel}>Patient Name *</Text>
+                      <TextInput
+                        style={[styles.input, isDecided && styles.inputReadOnly]}
+                        editable={!isDecided}
+                        placeholder="Ask patient name"
+                        value={rxForm.patientName}
+                        onChangeText={(val) => setRxForm((p) => ({ ...p, patientName: val }))}
+                      />
+
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.fieldLabel}>Age</Text>
+                          <TextInput
+                            style={[styles.input, isDecided && styles.inputReadOnly]}
+                            editable={!isDecided}
+                            placeholder="e.g. 34 Yrs"
+                            value={rxForm.patientAge}
+                            onChangeText={(val) => setRxForm((p) => ({ ...p, patientAge: val }))}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.fieldLabel}>Date (Auto-filled)</Text>
+                          <TextInput
+                            style={[styles.input, styles.inputReadOnly]}
+                            editable={!isDecided}
+                            value={rxForm.consultationDate}
+                            onChangeText={(val) => setRxForm((p) => ({ ...p, consultationDate: val }))}
+                          />
+                        </View>
+                      </View>
+
+                      <Text style={styles.fieldLabel}>Mobile No. (Auto-filled)</Text>
+                      <TextInput
+                        style={[styles.input, styles.inputReadOnly]}
+                        editable={!isDecided}
+                        value={rxForm.patientMobile}
+                        onChangeText={(val) => setRxForm((p) => ({ ...p, patientMobile: val }))}
+                      />
+
+                      <Text style={styles.fieldLabel}>Diagnosis (Optional)</Text>
+                      <TextInput
+                        style={[styles.input, isDecided && styles.inputReadOnly, { marginBottom: 8 }]}
+                        editable={!isDecided}
+                        placeholder="Optional clinical diagnosis / chief complaint"
+                        value={rxForm.diagnosis}
+                        onChangeText={(val) => setRxForm((p) => ({ ...p, diagnosis: val }))}
+                      />
+
+                      <View style={styles.sigRow}>
+                        <Text style={styles.fieldLabel}>Doctor Signature (Auto):</Text>
+                        {sigUrl ? (
+                          <Image source={{ uri: sigUrl }} style={styles.sigImg} resizeMode="contain" />
+                        ) : (
+                          <Text style={{ fontSize: 11, color: '#b45309', fontWeight: '600' }}>
+                            Not uploaded yet
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+
+                    <Text style={styles.modalSub}>Doctor's Evaluation & Recommendation:</Text>
+                    <TextInput
+                      style={[
+                        styles.input,
+                        { height: 80, textAlignVertical: 'top' },
+                        isDecided && styles.inputReadOnly
+                      ]}
+                      multiline
+                      editable={!isDecided}
+                      placeholder={isDecided ? 'No clinical notes recorded.' : 'Clinical endorsement notes or rejection reason...'}
+                      value={decisionNotes}
+                      onChangeText={setDecisionNotes}
+                    />
+
+                    {isDecided ? (
+                      <View style={{ gap: 10 }}>
+                        <View
+                          style={[
+                            styles.decidedBanner,
+                            { backgroundColor: docStatus === 'Approved' ? '#dcfce7' : '#fee2e2' }
+                          ]}
+                        >
+                          <Ionicons
+                            name={docStatus === 'Approved' ? 'checkmark-circle' : 'close-circle'}
+                            size={18}
+                            color={docStatus === 'Approved' ? '#166534' : '#991b1b'}
+                          />
+                          <Text
+                            style={{
+                              fontWeight: '800',
+                              fontSize: 13,
+                              color: docStatus === 'Approved' ? '#166534' : '#991b1b',
+                              flex: 1
+                            }}
+                          >
+                            Consultation {docStatus}
+                            {selectedRx?.doctorConsultation?.decidedAt
+                              ? ` on ${new Date(selectedRx.doctorConsultation.decidedAt).toLocaleDateString()}`
+                              : ''}
+                          </Text>
+                        </View>
+
+                        {docStatus === 'Approved' && (
+                          <TouchableOpacity
+                            style={[styles.primaryBtn, { backgroundColor: '#4f46e5', marginTop: 0 }]}
+                            onPress={() => handleDownloadRxPdf(selectedRx._id)}
+                            disabled={downloadingPdfId === selectedRx._id}
+                          >
+                            {downloadingPdfId === selectedRx._id ? (
+                              <ActivityIndicator size="small" color="#fff" />
+                            ) : (
+                              <Text style={styles.primaryBtnText}>Download Rx PDF</Text>
+                            )}
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    ) : (
+                      <View style={styles.btnRow}>
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, { flex: 1, backgroundColor: '#dc2626', marginTop: 0 }]}
+                          onPress={() => submitDecision('Rejected')}
+                          disabled={submitting}
+                        >
+                          <Text style={styles.primaryBtnText}>NO (Reject)</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, { flex: 1, backgroundColor: '#059669', marginTop: 0 }]}
+                          onPress={() => submitDecision('Approved')}
+                          disabled={submitting}
+                        >
+                          <Text style={styles.primaryBtnText}>YES (Approve)</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    <TouchableOpacity style={styles.cancelBtn} onPress={() => setSelectedRx(null)}>
+                      <Text style={styles.cancelBtnText}>{isDecided ? 'Close' : 'Cancel'}</Text>
+                    </TouchableOpacity>
+                  </>
+                );
+              })()}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -307,7 +557,15 @@ const styles = StyleSheet.create({
   modalBox: { backgroundColor: '#fff', borderRadius: 16, padding: 18 },
   modalTitle: { fontSize: 17, fontWeight: '800', color: '#0f172a' },
   modalSub: { fontSize: 13, color: '#475569', marginTop: 6, marginBottom: 10 },
-  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 14, marginBottom: 14 },
+  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, padding: 10, fontSize: 14, marginBottom: 10, backgroundColor: '#fff', color: '#0f172a' },
+  inputReadOnly: { backgroundColor: '#f1f5f9', color: '#334155' },
+  rxFormCard: { backgroundColor: '#f5f3ff', borderWidth: 1, borderColor: '#ddd6fe', borderRadius: 12, padding: 12, marginTop: 10, marginBottom: 10 },
+  fieldLabel: { fontSize: 11, fontWeight: '700', color: '#475569', marginBottom: 4 },
+  callBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#e0f2fe', padding: 10, borderRadius: 10, marginTop: 8 },
+  callBannerText: { fontSize: 13, fontWeight: '800', color: '#0369a1' },
+  sigRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: '#ddd6fe' },
+  sigImg: { width: 100, height: 32, backgroundColor: '#fff', borderRadius: 6, borderWidth: 1, borderColor: '#cbd5e1' },
+  decidedBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 10 },
   btnRow: { flexDirection: 'row', gap: 10 },
   cancelBtn: { paddingVertical: 11, alignItems: 'center', marginTop: 10 },
   cancelBtnText: { fontWeight: '700', color: '#64748b' },

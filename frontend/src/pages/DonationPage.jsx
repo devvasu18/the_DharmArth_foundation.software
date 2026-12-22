@@ -5,7 +5,7 @@ import DonationForm from '../components/donation/DonationForm';
 import DonationExitModal from '../components/donation/DonationExitModal';
 import SEO from '../components/common/SEO';
 
-const DonationPage = () => {
+const DonationPage = ({ forcedMode }) => {
     const [isDonated, setIsDonated] = useState(false);
     const [showModal, setShowModal] = useState(false);
     const location = useLocation();
@@ -61,7 +61,7 @@ const DonationPage = () => {
                 jsonLd={donationSchema}
             />
             <Navbar />
-            <DonationForm onSuccess={() => setIsDonated(true)} />
+            <DonationForm onSuccess={() => setIsDonated(true)} forcedMode={forcedMode} />
 
             <DonationExitModal
                 isOpen={showModal}

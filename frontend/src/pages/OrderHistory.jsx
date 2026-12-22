@@ -232,7 +232,13 @@ const OrderHistory = () => {
                                                                     try {
                                                                         const res = await api.get(`/doctor/consultations/${p._id}/pdf`, { responseType: 'blob' });
                                                                         const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
-                                                                        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                                                                        const link = document.createElement('a');
+                                                                        link.href = blobUrl;
+                                                                        link.download = `Doctor_Rx_${p._id.slice(-6).toUpperCase()}.pdf`;
+                                                                        document.body.appendChild(link);
+                                                                        link.click();
+                                                                        link.remove();
+                                                                        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
                                                                     } catch (err) {
                                                                         toast.error(err.response?.data?.message || 'Failed to download Doctor Prescription PDF');
                                                                     }
@@ -260,7 +266,13 @@ const OrderHistory = () => {
                                                                     try {
                                                                         const res = await api.get(`/doctor/consultations/${p._id}/pdf`, { responseType: 'blob' });
                                                                         const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
-                                                                        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+                                                                        const link = document.createElement('a');
+                                                                        link.href = blobUrl;
+                                                                        link.download = `Doctor_Rx_${p._id.slice(-6).toUpperCase()}.pdf`;
+                                                                        document.body.appendChild(link);
+                                                                        link.click();
+                                                                        link.remove();
+                                                                        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
                                                                     } catch (err) {
                                                                         toast.error(err.response?.data?.message || 'Failed to download Doctor Prescription PDF');
                                                                     }
@@ -342,7 +354,21 @@ const OrderHistory = () => {
                                                     <button
                                                         className="btn-action-secondary"
                                                         style={{ background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                                                        onClick={() => window.open(`${API_BASE_URL}/api/orders/public/${order._id}/doctor-prescription`, '_blank', 'noopener,noreferrer')}
+                                                        onClick={async () => {
+                                                            try {
+                                                                const res = await api.get(`/orders/public/${order._id}/doctor-prescription`, { responseType: 'blob' });
+                                                                const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+                                                                const link = document.createElement('a');
+                                                                link.href = blobUrl;
+                                                                link.download = `Doctor_Rx_${order._id.slice(-6).toUpperCase()}.pdf`;
+                                                                document.body.appendChild(link);
+                                                                link.click();
+                                                                link.remove();
+                                                                setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+                                                            } catch (err) {
+                                                                toast.error(err.response?.data?.message || 'Failed to download Doctor Prescription PDF');
+                                                            }
+                                                        }}
                                                     >
                                                         <FileText size={16} />
                                                         {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF' : 'Doctor Rx PDF'}

@@ -23,7 +23,7 @@ import { isPartnerRole, isDeliveryRole, isDoctorRole, isPackerRole } from '../..
 
 const { width } = Dimensions.get('window');
 
-const FAQItem = ({ question, answer }) => {
+const FAQItem = ({ question, answer, ctaLabel, onCtaPress }) => {
   const [isOpen, setIsOpen] = useState(false);
   return (
     <View style={styles.faqItem}>
@@ -42,6 +42,27 @@ const FAQItem = ({ question, answer }) => {
       {isOpen && (
         <View style={styles.faqAnswerContainer}>
           <Text style={styles.faqAnswer}>{answer}</Text>
+          {ctaLabel && onCtaPress ? (
+            <TouchableOpacity
+              onPress={onCtaPress}
+              activeOpacity={0.85}
+              style={{
+                marginTop: 10,
+                backgroundColor: '#0f766e',
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                borderRadius: 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                alignSelf: 'flex-start'
+              }}
+            >
+              <Ionicons name="heart" size={16} color="#fff" />
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>{ctaLabel}</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       )}
     </View>
@@ -458,18 +479,27 @@ const LandingScreen = () => {
         */}
 
         {/* FAQ Section */}
-        {faqs.length > 0 && (
-          <View style={styles.faqSection}>
-            <Text style={styles.sectionHeading}>{t('home.faqTitle')}</Text>
-            {faqs.map((faq, index) => (
-              <FAQItem
-                key={faq._id || index}
-                question={locale === 'hi' && faq.question_hi ? faq.question_hi : faq.question}
-                answer={locale === 'hi' && faq.answer_hi ? faq.answer_hi : faq.answer}
-              />
-            ))}
-          </View>
-        )}
+        <View style={styles.faqSection}>
+          <Text style={styles.sectionHeading}>{t('home.faqTitle')}</Text>
+          {faqs.map((faq, index) => (
+            <FAQItem
+              key={faq._id || index}
+              question={locale === 'hi' && faq.question_hi ? faq.question_hi : faq.question}
+              answer={locale === 'hi' && faq.answer_hi ? faq.answer_hi : faq.answer}
+            />
+          ))}
+          <FAQItem
+            key="fixed-one-time-donation-faq"
+            question={locale === 'hi' ? 'क्या आप एक बार (One-Time) दान करना चाहते हैं?' : 'Do you want to donate one time?'}
+            answer={
+              locale === 'hi'
+                ? 'यदि आप मासिक सदस्यता के बजाय केवल एक बार दान करना चाहते हैं, तो नीचे दिए गए बटन पर क्लिक करें।'
+                : 'If you prefer to make a single one-time contribution instead of a monthly plan, tap the button below.'
+            }
+            ctaLabel={locale === 'hi' ? 'एक बार दान करें (One-Time)' : 'Donate One-Time'}
+            onCtaPress={() => router.push({ pathname: '/(tabs)/donate', params: { mode: 'one-time' } })}
+          />
+        </View>
 
       </ScrollView>
 

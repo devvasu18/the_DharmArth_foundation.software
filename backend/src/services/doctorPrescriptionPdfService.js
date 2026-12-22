@@ -40,6 +40,7 @@ class DoctorPrescriptionPdfService {
         diagnosis,
         consultationDate,
         doctorName,
+        doctorRegId,
         signatureUrl,
         notes,
         items = [],
@@ -62,37 +63,50 @@ class DoctorPrescriptionPdfService {
                 const left = 32;
                 const right = 563;
                 const width = right - left; // 531
+                const logoPath = path.join(__dirname, '../../public/LOGO.png');
+                const hasLogo = fs.existsSync(logoPath);
 
-                // --- 1. HEADER BANNER ---
+                // --- 1. HEADER BANNER (Dharmarth Teal Brand Tone) ---
                 doc.save();
-                doc.rect(left, 28, width, 74).fill('#1e1b4b');
+                doc.rect(left, 28, width, 74).fill('#0f766e');
                 doc.restore();
 
-                doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(15)
-                    .text('THE DHARMARTH MEDICAL FOUNDATION', left + 16, 40, { width: width - 170 });
-                doc.fillColor('#c7d2fe').font('Helvetica').fontSize(8.5)
-                    .text('Bagadiya Mandir Road, Nayabazar, Sujangarh, Churu (Raj.)', left + 16, 60)
-                    .text('Phone: 8306305569  |  Web: www.thedharmarth.com', left + 16, 73);
+                if (hasLogo) {
+                    try {
+                        doc.save();
+                        doc.roundedRect(left + 12, 37, 56, 56, 8).fill('#ffffff');
+                        doc.restore();
+                        doc.image(logoPath, left + 15, 40, { fit: [50, 50], align: 'center', valign: 'center' });
+                    } catch (logoErr) {
+                        console.warn('[DoctorRxPDF] Could not embed logo:', logoErr.message);
+                    }
+                }
+
+                const titleX = hasLogo ? left + 80 : left + 16;
+                doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(14.5)
+                    .text('THE DHARMARTH MEDICAL FOUNDATION', titleX, 40, { width: width - (hasLogo ? 225 : 170) });
+                doc.fillColor('#ccfbf1').font('Helvetica').fontSize(8.5)
+                    .text('Bagadiya Mandir Road, Nayabazar, Sujangarh, Churu (Raj.)', titleX, 60)
+                    .text('Phone: 8306305569  |  Web: www.thedharmarth.com', titleX, 73);
 
                 // Right badge on header
                 doc.save();
-                doc.roundedRect(right - 145, 42, 130, 44, 6).fill('#312e81');
+                doc.roundedRect(right - 135, 44, 120, 40, 6).fill('#115e59');
                 doc.restore();
-                doc.fillColor('#e0e7ff').font('Helvetica-Bold').fontSize(8)
-                    .text('TELE-CONSULTATION RX', right - 140, 50, { width: 120, align: 'center' });
                 doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(10.5)
-                    .text(`Ref: #${String(refId || '').slice(-6).toUpperCase()}`, right - 140, 64, { width: 120, align: 'center' });
+                    .text(`Ref: #${String(refId || '').slice(-6).toUpperCase()}`, right - 130, 58, { width: 110, align: 'center' });
 
                 // --- 2. DOCTOR & DATE STRIP ---
                 let y = 114;
                 doc.save();
-                doc.rect(left, y, width, 28).fill('#f5f3ff');
+                doc.rect(left, y, width, 28).fill('#f0fdfa');
                 doc.restore();
-                doc.lineWidth(0.8).strokeColor('#c4b5fd').rect(left, y, width, 28).stroke();
+                doc.lineWidth(0.8).strokeColor('#99f6e4').rect(left, y, width, 28).stroke();
 
                 const cleanDocName = String(doctorName || 'Medical Officer').replace(/^Dr\.?\s*/i, '');
-                doc.fillColor('#4c1d95').font(unicodeFontBold).fontSize(10.5)
-                    .text(`Dr. ${cleanDocName}`, left + 12, y + 8, { width: 320 });
+                const docHeaderLabel = doctorRegId ? `Dr. ${cleanDocName}  (Reg. No: ${doctorRegId})` : `Dr. ${cleanDocName}`;
+                doc.fillColor('#0f766e').font(unicodeFontBold).fontSize(10.5)
+                    .text(docHeaderLabel, left + 12, y + 8, { width: 350 });
                 doc.fillColor('#334155').font('Helvetica-Bold').fontSize(9.5)
                     .text(`Date: ${this.formatDate(consultationDate)}`, right - 160, y + 8, { width: 148, align: 'right' });
 
@@ -123,7 +137,7 @@ class DoctorPrescriptionPdfService {
 
                 // --- 4. PRESCRIPTION MEDICINES TABLE ---
                 y += boxH + 18;
-                doc.fillColor('#4c1d95').font('Helvetica-Bold').fontSize(16).text('Rx', left, y);
+                doc.fillColor('#0d9488').font('Helvetica-Bold').fontSize(16).text('Rx', left, y);
                 doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(11).text('Prescribed Medicines & Dosage', left + 26, y + 3);
                 y += 24;
 
@@ -135,12 +149,12 @@ class DoctorPrescriptionPdfService {
                 ];
 
                 doc.save();
-                doc.rect(left, y, width, 22).fill('#ede9fe');
+                doc.rect(left, y, width, 22).fill('#ccfbf1');
                 doc.restore();
                 doc.lineWidth(0.7).strokeColor('#cbd5e1').rect(left, y, width, 22).stroke();
 
                 let cx = left;
-                doc.fillColor('#312e81').font('Helvetica-Bold').fontSize(9);
+                doc.fillColor('#115e59').font('Helvetica-Bold').fontSize(9);
                 for (const col of cols) {
                     doc.text(col.label, cx + 6, y + 6, { width: col.w - 12, align: col.align });
                     cx += col.w;
@@ -229,11 +243,18 @@ class DoctorPrescriptionPdfService {
                 doc.moveTo(sigBoxX, finalSigY + 52).lineTo(right, finalSigY + 52).lineWidth(0.8).strokeColor('#64748b').stroke();
                 doc.fillColor('#0f172a').font(unicodeFontBold).fontSize(9.5)
                     .text(`Dr. ${cleanDocName}`, sigBoxX, finalSigY + 57, { width: 185, align: 'center' });
-                doc.fillColor('#64748b').font('Helvetica').fontSize(8)
-                    .text('Authorized Digital Signature', sigBoxX, finalSigY + 71, { width: 185, align: 'center' });
+                if (doctorRegId) {
+                    doc.fillColor('#475569').font('Helvetica-Bold').fontSize(8)
+                        .text(`Reg. No: ${doctorRegId}`, sigBoxX, finalSigY + 70, { width: 185, align: 'center' });
+                    doc.fillColor('#64748b').font('Helvetica').fontSize(7.5)
+                        .text('Authorized Digital Signature', sigBoxX, finalSigY + 81, { width: 185, align: 'center' });
+                } else {
+                    doc.fillColor('#64748b').font('Helvetica').fontSize(8)
+                        .text('Authorized Digital Signature', sigBoxX, finalSigY + 71, { width: 185, align: 'center' });
+                }
 
                 doc.fillColor('#64748b').font('Helvetica').fontSize(8)
-                    .text('Digitally endorsed via Dharmarth Tele-Consultation Portal.', left, finalSigY + 58, { width: 320 })
+                    .text('Digitally endorsed via The Dharmarth ', left, finalSigY + 58, { width: 320 })
                     .text('Valid for pharmacy dispensing at The Dharmarth Medical Foundation.', left, finalSigY + 70, { width: 320 });
 
                 doc.end();

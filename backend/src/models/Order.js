@@ -58,6 +58,10 @@ const orderSchema = new mongoose.Schema({
         type: Number,
         default: 15
     },
+    rghsTid: {
+        isRghsTid: { type: Boolean, default: false },
+        tidNumber: { type: String, default: '' }
+    },
     deliveryMode: {
         type: String,
         enum: ['Home Delivery', 'Bus / Partner Shop Pickup'],
@@ -91,6 +95,7 @@ const orderSchema = new mongoose.Schema({
         diagnosis: String,
         consultationDate: Date,
         doctorName: String,
+        doctorRegId: String,
         signatureUrl: String
     },
     status: {

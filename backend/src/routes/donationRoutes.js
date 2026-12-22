@@ -229,6 +229,7 @@ router.post('/', donationLimiter, optionalProtect, async (req, res) => {
         // 1. One-time Donation Logic (Create Pending Donation)
         const donation = await Donation.create({
             amount,
+            donationType: 'one-time',
             donorName,
             donorMobile,
             donorEmail,

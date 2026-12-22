@@ -10,7 +10,7 @@ import { validatePAN, validateAadhaar } from '../../utils/validators';
 import DOMPurify from 'dompurify';
 import { useAuth } from '../../context/AuthContext';
 
-const DonationForm = ({ onSuccess }) => {
+const DonationForm = ({ onSuccess, forcedMode }) => {
     const { t, i18n } = useTranslation();
     const location = useLocation();
     const navigate = useNavigate();
@@ -25,7 +25,11 @@ const DonationForm = ({ onSuccess }) => {
     const [need80G, setNeed80G] = useState(false);
     const [isMotivatorLocked, setIsMotivatorLocked] = useState(false);
     const [wasAutoFetched, setWasAutoFetched] = useState(false);
-    const [donationType] = useState('monthly'); // Always monthly now
+    const isOneTimeMode = useMemo(() => {
+        const params = new URLSearchParams(location.search);
+        return forcedMode === 'one-time' || params.get('mode') === 'one-time';
+    }, [forcedMode, location.search]);
+    const donationType = isOneTimeMode ? 'one-time' : 'monthly';
     const [donationLabel, setDonationLabel] = useState('');
     const [donationLabelHi, setDonationLabelHi] = useState('');
     const [donationLabelLink, setDonationLabelLink] = useState('');
@@ -435,7 +439,7 @@ const DonationForm = ({ onSuccess }) => {
                 amount: orderData.amount,
                 currency: orderData.currency,
                 name: "The Dharmarth Medical Foundation",
-                description: "Monthly Donation Subscription",
+                description: isOneTimeMode ? "One-Time Donation" : "Monthly Donation Subscription",
                 order_id: orderData.order_id || null,
                 subscription_id: orderData.subscriptionId || null,
                 handler: async (response) => {
@@ -444,20 +448,28 @@ const DonationForm = ({ onSuccess }) => {
                         setLoading(true);
 
                         let verifyPayload, verifyUrl;
-
-                        verifyUrl = '/payment/verify-subscription';
-                        verifyPayload = {
-                            razorpay_subscription_id: response.razorpay_subscription_id,
-                            razorpay_payment_id: response.razorpay_payment_id,
-                            razorpay_signature: response.razorpay_signature
-                        };
+                        if (orderData.subscriptionId) {
+                            verifyUrl = '/payment/verify-subscription';
+                            verifyPayload = {
+                                razorpay_subscription_id: response.razorpay_subscription_id || orderData.subscriptionId,
+                                razorpay_payment_id: response.razorpay_payment_id,
+                                razorpay_signature: response.razorpay_signature
+                            };
+                        } else {
+                            verifyUrl = '/payment/verify-payment';
+                            verifyPayload = {
+                                razorpay_order_id: response.razorpay_order_id || orderData.order_id,
+                                razorpay_payment_id: response.razorpay_payment_id,
+                                razorpay_signature: response.razorpay_signature
+                            };
+                        }
 
                         const { data: verifyData } = await api.post(verifyUrl, verifyPayload);
 
                         if (verifyData.success) {
-                            toast.success("Subscription Activated!");
+                            toast.success(isOneTimeMode ? "One-Time Donation Successful!" : "Subscription Activated!");
                             setDonationSuccess({
-                                donationId: orderData.subscriptionId || orderData.donationId,
+                                donationId: orderData.subscriptionId || orderData.donationId || orderData.order_id,
                                 amount: finalAmount,
                                 isAlreadyRegistered: orderData.isAlreadyRegistered,
                                 type: donationType
@@ -743,7 +755,9 @@ const DonationForm = ({ onSuccess }) => {
             <div className="donation-container">
                 <h1 className="donation-title">
                     <CreditCard size={28} className="text-primary" />
-                    {t('donatePage.title')}
+                    {isOneTimeMode
+                        ? (i18n.language === 'hi' ? 'एक बार दान (One-Time Donation)' : 'One-Time Donation')
+                        : t('donatePage.title')}
                 </h1>
 
                 {(i18n.language === 'hi' ? donationLabelHi : donationLabel) && (

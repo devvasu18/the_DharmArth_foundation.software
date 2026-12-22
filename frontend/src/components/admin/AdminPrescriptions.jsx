@@ -18,6 +18,7 @@ const AdminPrescriptions = () => {
     const [imageModalSrc, setImageModalSrc] = useState(null);
     const defaultItem = {
         medicineName: '',
+        dosage: '',
         frequency: '',
         time: '',
         foodRelation: '',
@@ -792,6 +793,14 @@ const AdminPrescriptions = () => {
                                                         </div>
                                                     </div>
                                                 )}
+                                                {selected.rghsTid?.isRghsTid && (
+                                                    <div style={{ background: '#f5f3ff', padding: '10px 14px', borderRadius: '8px', border: '1.5px solid #c4b5fd', flex: 1, minWidth: '210px' }}>
+                                                        <div style={{ fontSize: '11px', color: '#6d28d9', fontWeight: '800', textTransform: 'uppercase' }}>RGHS TID Benefit (सरकारी कर्मचारी):</div>
+                                                        <div style={{ fontSize: '14px', fontWeight: '800', marginTop: '4px', color: '#4c1d95' }}>
+                                                            TID ID: {selected.rghsTid.tidNumber || 'N/A'} (Medicine ₹0)
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
                                             {selected.faqAnswers && selected.faqAnswers.length > 0 && (
                                                 <div style={{ marginBottom: selected.notes ? '15px' : '0' }}>
@@ -1168,6 +1177,42 @@ const AdminPrescriptions = () => {
                                                             </option>
                                                         ))}
                                                     </select>
+                                                    <div style={{ background: '#fff', border: '1px solid #ddd6fe', borderRadius: '8px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                                        <div style={{ fontSize: '12px', fontWeight: '800', color: '#4c1d95' }}>
+                                                            Set Dose for Prescription PDF (Optional):
+                                                        </div>
+                                                        {verifiedItems.map((it, mIdx) => it.medicineName?.trim() ? (
+                                                            <div key={mIdx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', borderBottom: '1px dashed #e2e8f0', paddingBottom: '6px' }}>
+                                                                <span style={{ fontSize: '12px', fontWeight: '700', color: '#1e293b', flex: 1, minWidth: '140px' }}>
+                                                                    {it.medicineName}
+                                                                </span>
+                                                                <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                                                                    {['OD', 'BD', 'HS', 'TDS'].map(doseOpt => {
+                                                                        const active = (it.dosage || '').toUpperCase() === doseOpt;
+                                                                        return (
+                                                                            <button
+                                                                                key={doseOpt}
+                                                                                type="button"
+                                                                                onClick={() => handleItemChange(mIdx, 'dosage', active ? '' : doseOpt)}
+                                                                                style={{
+                                                                                    padding: '4px 9px',
+                                                                                    borderRadius: '6px',
+                                                                                    border: active ? '1.5px solid #0d9488' : '1px solid #cbd5e1',
+                                                                                    background: active ? '#ccfbf1' : '#f8fafc',
+                                                                                    color: active ? '#0f766e' : '#475569',
+                                                                                    fontSize: '11px',
+                                                                                    fontWeight: '800',
+                                                                                    cursor: 'pointer'
+                                                                                }}
+                                                                            >
+                                                                                {doseOpt}
+                                                                            </button>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            </div>
+                                                        ) : null)}
+                                                    </div>
                                                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                                                         <button
                                                             type="button"

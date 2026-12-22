@@ -519,21 +519,32 @@ export default function SharedCheckoutScreen() {
                 )}
 
                 <View style={styles.divider} />
+                {totals.isRghsTid && (
+                  <View style={{ backgroundColor: '#f5f3ff', borderWidth: 1, borderColor: '#ddd6fe', borderRadius: 8, padding: 8, marginBottom: 8 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#5b21b6' }}>
+                      RGHS TID Applied (ID: {prescription?.rghsTid?.tidNumber || 'N/A'}) — Medicine ₹0.00
+                    </Text>
+                  </View>
+                )}
                 <View style={styles.feeRow}>
-                  <Text style={styles.feeLabel}>{isHindi ? 'सबटोटल' : 'Subtotal'}</Text>
-                  <Text style={styles.feeVal}>₹{totals.sub.toFixed(2)}</Text>
+                  <Text style={styles.feeLabel}>
+                    {totals.isRghsTid
+                      ? (isHindi ? 'दवाई राशि (RGHS TID)' : 'Medicine Amount (RGHS TID)')
+                      : (isHindi ? 'सबटोटल' : 'Subtotal')}
+                  </Text>
+                  <Text style={[styles.feeVal, totals.isRghsTid && { color: '#059669' }]}>₹{totals.sub.toFixed(2)}</Text>
                 </View>
                 <View style={styles.feeRow}>
-                  <Text style={styles.feeLabel}>Platform Fee</Text>
+                  <Text style={styles.feeLabel}>{totals.isRghsTid ? 'Platform Fee (RGHS TID)' : 'Platform Fee'}</Text>
                   <Text style={styles.feeVal}>₹{totals.pFee.toFixed(2)}</Text>
                 </View>
                 <View style={styles.feeRow}>
                   <Text style={styles.feeLabel}>
-                    Delivery{totals.hasShortlisted ? ' (2nd Payment)' : ''}
+                    Delivery{(!totals.isRghsTid && totals.hasShortlisted) ? ' (2nd Payment)' : ''}
                   </Text>
                   <Text style={styles.feeVal}>₹{totals.dFee.toFixed(2)}</Text>
                 </View>
-                {totals.hasShortlisted && (
+                {!totals.isRghsTid && totals.hasShortlisted && (
                   <View style={styles.feeRow}>
                     <Text style={styles.feeLabel}>{isHindi ? 'आगमन पर शेष' : 'Remaining on Arrival'}</Text>
                     <Text style={styles.feeVal}>₹{totals.remainingOnArrival.toFixed(2)}</Text>

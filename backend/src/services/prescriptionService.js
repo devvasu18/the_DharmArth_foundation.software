@@ -58,15 +58,17 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             .filter(i => i.fulfillmentStatus === 'Shortlisted')
             .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
         const hasShortlistedItems = shortlistedTotal > 0 || orderItems.some(i => i.fulfillmentStatus === 'Shortlisted');
-        const shortlistedAdvance = Number((shortlistedTotal * 0.5).toFixed(2));
-        const payableSubtotal = inStockSubtotal + shortlistedAdvance;
-        const fullSubtotal = inStockSubtotal + shortlistedTotal;
+        const isRghsTid = Boolean(prescription.rghsTid?.isRghsTid);
+        const rawFullSubtotal = inStockSubtotal + shortlistedTotal;
+        const shortlistedAdvance = isRghsTid ? 0 : Number((shortlistedTotal * 0.5).toFixed(2));
+        const payableSubtotal = isRghsTid ? 0 : (inStockSubtotal + shortlistedAdvance);
+        const fullSubtotal = isRghsTid ? 0 : rawFullSubtotal;
 
-        const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('../controllers/settingsController');
+        const { getPharmacyConfig, calculatePlatformFeeAmount, resolveStoppageDeliveryCharge } = require('../controllers/settingsController');
         const config = await getPharmacyConfig();
 
         const gst = 0; // GST is already inclusive in medicine MRP
-        const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
+        const platformFee = calculatePlatformFeeAmount(config, payableSubtotal, rawFullSubtotal, isRghsTid);
 
         const shippingAddress = prescription.pendingShippingAddress || {};
         const effectiveDeliveryMode = prescription.deliveryMode || 'Bus / Partner Shop Pickup';
@@ -82,12 +84,12 @@ exports.completeOrder = async (orderId, paymentId, io) => {
                 });
                 deliveryCharge = Number(rate.charge) || 0;
             }
-        } else if (payableSubtotal > 0) {
-            deliveryCharge = resolveStoppageDeliveryCharge(config, shippingAddress, payableSubtotal);
+        } else if (isRghsTid || payableSubtotal > 0) {
+            deliveryCharge = resolveStoppageDeliveryCharge(config, shippingAddress, rawFullSubtotal, isRghsTid);
         }
 
-        // For advance orders, delivery charge is deferred to the 2nd (pending) payment after restock
-        const balanceDue = Number(Math.max(0, (shortlistedTotal - shortlistedAdvance) + (hasShortlistedItems ? deliveryCharge : 0)).toFixed(2));
+        // For advance orders (non-RGHS), delivery charge is deferred to the 2nd (pending) payment after restock
+        const balanceDue = isRghsTid ? 0 : Number(Math.max(0, (shortlistedTotal - shortlistedAdvance) + (hasShortlistedItems ? deliveryCharge : 0)).toFixed(2));
         const totalAmount = Number((fullSubtotal + platformFee + deliveryCharge).toFixed(2));
 
         const { resolveOrderPartnerAndFinancials } = require('../utils/busDeliveryHelper');
@@ -115,6 +117,7 @@ exports.completeOrder = async (orderId, paymentId, io) => {
             },
             recipientDetails: prescription.recipientDetails || { type: 'Self' },
             courseDays: prescription.courseDays || 15,
+            rghsTid: prescription.rghsTid || { isRghsTid: false, tidNumber: '' },
             advancePaymentDetails: {
                 isAdvanceOrder: hasShortlistedItems,
                 tokenPercentage: 50,
@@ -151,6 +154,7 @@ exports.completeOrder = async (orderId, paymentId, io) => {
                     diagnosis: prescription.doctorConsultation.diagnosis || '',
                     consultationDate: prescription.doctorConsultation.consultationDate || prescription.doctorConsultation.decidedAt || undefined,
                     doctorName: prescription.doctorConsultation.doctorName || '',
+                    doctorRegId: prescription.doctorConsultation.doctorRegId || '',
                     signatureUrl: prescription.doctorConsultation.signatureUrl || ''
                 }
             } : {})

@@ -33,6 +33,8 @@ export default function DonateScreen() {
   const { user: authUser } = useAuth();
   const router = useRouter();
   const routeParams = useLocalSearchParams();
+  const isOneTimeMode = routeParams?.mode === 'one-time';
+  const donationType = isOneTimeMode ? 'one-time' : 'monthly';
 
   // Form State
   const [amount, setAmount] = useState(1000);
@@ -388,7 +390,7 @@ export default function DonateScreen() {
     setSubmitting(true);
 
     if (Platform.OS === 'ios') {
-      const webDonationUrl = `https://thedharmarth.com/donate?name=${encodeURIComponent(fullName)}&mobile=${encodeURIComponent(mobile)}&email=${encodeURIComponent(email)}&amount=${finalAmount}&is80G=${need80G}&pan=${encodeURIComponent(pan)}&aadhaar=${encodeURIComponent(aadhaar)}&ref=${encodeURIComponent(motivatorMobile)}&authToken=${encodeURIComponent(authUser?.token || '')}`;
+      const webDonationUrl = `https://thedharmarth.com/donate?mode=${donationType}&name=${encodeURIComponent(fullName)}&mobile=${encodeURIComponent(mobile)}&email=${encodeURIComponent(email)}&amount=${finalAmount}&is80G=${need80G}&pan=${encodeURIComponent(pan)}&aadhaar=${encodeURIComponent(aadhaar)}&ref=${encodeURIComponent(motivatorMobile)}&authToken=${encodeURIComponent(authUser?.token || '')}`;
 
       Alert.alert(
         'Redirecting to Web Checkout',
@@ -419,13 +421,13 @@ export default function DonateScreen() {
         referralSource: referralSource || null,
         panNumber: need80G ? pan : null,
         aadhaarNumber: need80G ? aadhaar : null,
-        donationType: 'monthly'
+        donationType
       };
 
       const { data } = await api.post('/donate', payload);
 
       const options = {
-        description: 'Monthly Donation',
+        description: isOneTimeMode ? 'One-Time Donation' : 'Monthly Donation',
         image: 'https://res.cloudinary.com/dbe1ykvg8/image/upload/v1783602963/the_dharmarth_foundation/logo.jpg',
         currency: data.currency || 'INR',
         key: process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_live_TlhzLU5ST8XRIt',
@@ -674,7 +676,11 @@ export default function DonateScreen() {
       <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
 
         {/* Amount Selection */}
-        <Text style={styles.sectionTitle}>{locale === 'hi' ? 'मासिक दान राशि चुनें' : 'Select Monthly Donation Amount'}</Text>
+        <Text style={styles.sectionTitle}>
+          {isOneTimeMode
+            ? (locale === 'hi' ? 'एक बार दान राशि चुनें (One-Time)' : 'Select One-Time Donation Amount')
+            : (locale === 'hi' ? 'मासिक दान राशि चुनें' : 'Select Monthly Donation Amount')}
+        </Text>
 
         {!!(locale === 'hi' ? (donationLabelHi || donationLabel) : donationLabel) && (
           <View style={styles.subtitleContainer}>

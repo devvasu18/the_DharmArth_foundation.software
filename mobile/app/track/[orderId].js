@@ -19,7 +19,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import RazorpayCheckout from 'react-native-razorpay';
 import api, { API_BASE_URL } from '../../src/services/api';
 import { useTranslation } from '../../src/context/LanguageContext';
-import { isPartnerCodEligible, resolveImageUrl } from '../../src/components/OrderHistoryView';
+import { isPartnerCodEligible, resolveImageUrl, downloadAndSharePdf } from '../../src/components/OrderHistoryView';
 
 const getStatusIndex = (status) => {
   if (status === 'Awaiting Approval' || status === 'Payment Pending' || status === 'Doctor Consultation Pending') return 0;
@@ -462,9 +462,16 @@ export default function SharedTrackerScreen() {
 
           {(order.doctorConsultation?.status === 'Approved' || order.prescription?.doctorConsultation?.status === 'Approved') && (
             <TouchableOpacity
-              style={[styles.primaryBtn, { marginTop: 8, backgroundColor: '#4f46e5' }]}
-              onPress={() => Linking.openURL(`${API_BASE_URL}/api/orders/public/${order._id}/doctor-prescription`)}
+              style={[styles.primaryBtn, { marginTop: 8, backgroundColor: '#4f46e5', flexDirection: 'row', gap: 6 }]}
+              onPress={() =>
+                downloadAndSharePdf(
+                  `${API_BASE_URL}/api/orders/public/${order._id}/doctor-prescription`,
+                  `Doctor_Rx_${String(order._id).slice(-6).toUpperCase()}.pdf`,
+                  false
+                )
+              }
             >
+              <Ionicons name="download-outline" size={16} color="#fff" />
               <Text style={styles.primaryBtnText}>
                 {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Prescription PDF'}
               </Text>

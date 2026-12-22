@@ -348,11 +348,11 @@ const downloadDoctorPrescription = async (req, res) => {
     try {
         const order = await Order.findById(req.params.id)
             .populate('user', 'name email mobile')
-            .populate('doctorConsultation.doctorId', 'name doctorSignature')
+            .populate('doctorConsultation.doctorId', 'name doctorSignature doctorRegId')
             .populate({
                 path: 'prescription',
                 select: 'doctorConsultation verifiedItems courseDays recipientDetails guestName guestMobile',
-                populate: { path: 'doctorConsultation.doctorId', select: 'name doctorSignature' }
+                populate: { path: 'doctorConsultation.doctorId', select: 'name doctorSignature doctorRegId' }
             });
 
         if (!order) return res.status(404).json({ message: 'Order not found' });
@@ -381,6 +381,7 @@ const downloadDoctorPrescription = async (req, res) => {
             diagnosis: orderDoc.diagnosis || rxDoc.diagnosis || '',
             consultationDate: orderDoc.consultationDate || rxDoc.consultationDate || orderDoc.consultedAt || rxDoc.decidedAt || order.createdAt,
             doctorName: orderDoc.doctorName || rxDoc.doctorName || doctorObj?.name || 'Medical Officer',
+            doctorRegId: orderDoc.doctorRegId || rxDoc.doctorRegId || doctorObj?.doctorRegId || '',
             signatureUrl: orderDoc.signatureUrl || rxDoc.signatureUrl || doctorObj?.doctorSignature || '',
             notes: orderDoc.decisionNotes || rxDoc.notes || '',
             items: (order.items && order.items.length > 0) ? order.items : (order.prescription?.verifiedItems || []),

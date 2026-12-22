@@ -9,11 +9,43 @@ import {
   ActivityIndicator,
   Modal,
   Linking,
-  Share
+  Share,
+  Alert
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { API_BASE_URL } from '../services/api';
+
+export const downloadAndSharePdf = async (url, fileName = 'document.pdf', needsAuth = false) => {
+  try {
+    const options = {};
+    if (needsAuth) {
+      const storedUser = await AsyncStorage.getItem('user');
+      const token = storedUser ? JSON.parse(storedUser)?.token : null;
+      if (token) {
+        options.headers = { Authorization: `Bearer ${token}` };
+      }
+    }
+    const localUri = `${FileSystem.cacheDirectory}${fileName}`;
+    const downloadRes = await FileSystem.downloadAsync(url, localUri, options);
+    if (downloadRes.status !== 200) {
+      throw new Error(`Download failed (status ${downloadRes.status})`);
+    }
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(downloadRes.uri, {
+        mimeType: 'application/pdf',
+        UTI: 'com.adobe.pdf'
+      });
+    } else {
+      Alert.alert('Downloaded', 'PDF downloaded, but sharing is unavailable on this device.');
+    }
+  } catch (err) {
+    Alert.alert('Download Failed', err.message || 'Could not download PDF');
+  }
+};
 
 export const resolveImageUrl = (path) => {
   if (!path) return null;
@@ -29,13 +61,26 @@ export const calcRxTotals = (rx, pharmacyConfig, delhiveryChargeOverride = null)
   const shortlistedTotal = items
     .filter(i => i.fulfillmentStatus === 'Shortlisted' && Number(i.price) > 0)
     .reduce((s, i) => s + (Number(i.price) || 0), 0);
+  const isRghsTid = Boolean(rx?.rghsTid?.isRghsTid);
+  const rawSub = inStockSub + shortlistedTotal;
   const hasShortlisted = shortlistedTotal > 0 || items.some(i => i.fulfillmentStatus === 'Shortlisted');
-  const shortlistedAdv = Number((shortlistedTotal * 0.5).toFixed(2));
-  const sub = inStockSub + shortlistedAdv;
-  const pFee = sub > 0 ? sub * ((pharmacyConfig?.platformFeePercent || 0) / 100) : 0;
+  const shortlistedAdv = isRghsTid ? 0 : Number((shortlistedTotal * 0.5).toFixed(2));
+  const sub = isRghsTid ? 0 : (inStockSub + shortlistedAdv);
+
+  let pFee = 0;
+  if (isRghsTid) {
+    const feeVal = Number(pharmacyConfig?.rghsPlatformFeeValue) || 0;
+    if (pharmacyConfig?.rghsPlatformFeeType === 'percent') {
+      pFee = rawSub > 0 ? Number((rawSub * (feeVal / 100)).toFixed(2)) : 0;
+    } else {
+      pFee = Number(feeVal.toFixed(2));
+    }
+  } else {
+    pFee = sub > 0 ? sub * ((pharmacyConfig?.platformFeePercent || 0) / 100) : 0;
+  }
 
   let dFee = 0;
-  if (sub > 0) {
+  if (isRghsTid || sub > 0) {
     if (rx?.deliveryMode === 'Home Delivery') {
       dFee = delhiveryChargeOverride !== null && delhiveryChargeOverride !== undefined ? Number(delhiveryChargeOverride) : 0;
     } else if (pharmacyConfig) {
@@ -59,18 +104,18 @@ export const calcRxTotals = (rx, pharmacyConfig, delhiveryChargeOverride = null)
         dFee = Number(matched.deliveryCharge);
       } else if (pharmacyConfig.deliveryChargeType === 'flat') {
         dFee = Number(pharmacyConfig.flatDeliveryCharge) || 0;
-      } else if (sub < (pharmacyConfig.percentDeliveryThreshold || 0)) {
-        dFee = sub * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
+      } else if ((isRghsTid ? rawSub : sub) < (pharmacyConfig.percentDeliveryThreshold || 0)) {
+        dFee = (isRghsTid ? rawSub : sub) * ((pharmacyConfig.percentDeliveryBelowThreshold || 0) / 100);
       } else {
-        dFee = sub * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
+        dFee = (isRghsTid ? rawSub : sub) * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
       }
     }
   }
 
-  const firstPaymentDelivery = hasShortlisted ? 0 : dFee;
+  const firstPaymentDelivery = (!isRghsTid && hasShortlisted) ? 0 : dFee;
   const payableNow = Number((sub + pFee + firstPaymentDelivery).toFixed(2));
-  const remainingOnArrival = Number(Math.max(0, (shortlistedTotal - shortlistedAdv) + (hasShortlisted ? dFee : 0)).toFixed(2));
-  return { inStockSub, shortlistedTotal, shortlistedAdv, hasShortlisted, sub, pFee, dFee, payableNow, remainingOnArrival };
+  const remainingOnArrival = isRghsTid ? 0 : Number(Math.max(0, (shortlistedTotal - shortlistedAdv) + (hasShortlisted ? dFee : 0)).toFixed(2));
+  return { inStockSub, shortlistedTotal, shortlistedAdv, hasShortlisted, isRghsTid, sub, pFee, dFee, payableNow, remainingOnArrival };
 };
 
 export const isPartnerCodEligible = (addr, pharmacyConfig, deliveryMode) => {
@@ -136,6 +181,16 @@ export default function OrderHistoryView({
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showTrackerModal, setShowTrackerModal] = useState(false);
   const [imageModalUrls, setImageModalUrls] = useState([]);
+  const [downloadingRxId, setDownloadingRxId] = useState(null);
+
+  const handleDownloadRx = async (id, url, needsAuth = false) => {
+    setDownloadingRxId(id);
+    try {
+      await downloadAndSharePdf(url, `Doctor_Rx_${String(id).slice(-6).toUpperCase()}.pdf`, needsAuth);
+    } finally {
+      setDownloadingRxId(null);
+    }
+  };
 
   const handleShareLink = async (prescriptionId) => {
     try {
@@ -297,22 +352,42 @@ export default function OrderHistoryView({
                   </View>
 
                   {p.status === 'Verified' ? (
-                    <View style={styles.actionRow}>
-                      <TouchableOpacity
-                        style={[styles.primaryBtn, { flex: 1, flexDirection: 'row', gap: 6 }]}
-                        onPress={() => onCheckoutRx && onCheckoutRx(p)}
-                      >
-                        <Ionicons name="flash" size={16} color="#fff" />
-                        <Text style={styles.primaryBtnText}>
-                          {isHindi ? `चेकआउट (₹${totals.payableNow.toFixed(2)})` : `Checkout (₹${totals.payableNow.toFixed(2)})`}
-                        </Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        onPress={() => handleShareLink(p._id)}
-                      >
-                        <Ionicons name="share-social-outline" size={18} color="#334155" />
-                      </TouchableOpacity>
+                    <View style={{ gap: 8 }}>
+                      <View style={styles.actionRow}>
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, { flex: 1, flexDirection: 'row', gap: 6 }]}
+                          onPress={() => onCheckoutRx && onCheckoutRx(p)}
+                        >
+                          <Ionicons name="flash" size={16} color="#fff" />
+                          <Text style={styles.primaryBtnText}>
+                            {isHindi ? `चेकआउट (₹${totals.payableNow.toFixed(2)})` : `Checkout (₹${totals.payableNow.toFixed(2)})`}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={styles.iconActionBtn}
+                          onPress={() => handleShareLink(p._id)}
+                        >
+                          <Ionicons name="share-social-outline" size={18} color="#334155" />
+                        </TouchableOpacity>
+                      </View>
+                      {p.doctorConsultation?.status === 'Approved' && (
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, { backgroundColor: '#4f46e5', flexDirection: 'row', gap: 6 }]}
+                          onPress={() => handleDownloadRx(p._id, `${API_BASE_URL}/api/doctor/consultations/${p._id}/pdf`, true)}
+                          disabled={downloadingRxId === p._id}
+                        >
+                          {downloadingRxId === p._id ? (
+                            <ActivityIndicator size="small" color="#fff" />
+                          ) : (
+                            <>
+                              <Ionicons name="download-outline" size={16} color="#fff" />
+                              <Text style={styles.primaryBtnText}>
+                                {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Rx PDF'}
+                              </Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                      )}
                     </View>
                   ) : (
                     <View style={styles.statusMsgBox}>
@@ -327,6 +402,24 @@ export default function OrderHistoryView({
                                 ? (isHindi ? 'इस पर्ची का ऑर्डर पहले ही दिया जा चुका है।' : 'Order has already been placed for this prescription.')
                                 : (isHindi ? 'समीक्षाधीन है।' : 'Under review.')}
                       </Text>
+                      {p.doctorConsultation?.status === 'Approved' && (
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, { backgroundColor: '#4f46e5', marginTop: 8, flexDirection: 'row', gap: 6 }]}
+                          onPress={() => handleDownloadRx(p._id, `${API_BASE_URL}/api/doctor/consultations/${p._id}/pdf`, true)}
+                          disabled={downloadingRxId === p._id}
+                        >
+                          {downloadingRxId === p._id ? (
+                            <ActivityIndicator size="small" color="#fff" />
+                          ) : (
+                            <>
+                              <Ionicons name="download-outline" size={16} color="#fff" />
+                              <Text style={styles.primaryBtnText}>
+                                {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Rx PDF'}
+                              </Text>
+                            </>
+                          )}
+                        </TouchableOpacity>
+                      )}
                     </View>
                   )}
                 </View>
@@ -447,6 +540,25 @@ export default function OrderHistoryView({
                     <Ionicons name="document-text-outline" size={18} color="#334155" />
                   </TouchableOpacity>
                 </View>
+
+                {(ord.doctorConsultation?.status === 'Approved' || ord.prescription?.doctorConsultation?.status === 'Approved') && (
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { backgroundColor: '#4f46e5', marginTop: 8, flexDirection: 'row', gap: 6 }]}
+                    onPress={() => handleDownloadRx(ord._id, `${API_BASE_URL}/api/orders/public/${ord._id}/doctor-prescription`, false)}
+                    disabled={downloadingRxId === ord._id}
+                  >
+                    {downloadingRxId === ord._id ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <>
+                        <Ionicons name="download-outline" size={16} color="#fff" />
+                        <Text style={styles.primaryBtnText}>
+                          {isHindi ? 'डॉक्टर प्रिस्क्रिप्शन PDF डाउनलोड करें' : 'Download Doctor Rx PDF'}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                )}
               </View>
             );
           })}

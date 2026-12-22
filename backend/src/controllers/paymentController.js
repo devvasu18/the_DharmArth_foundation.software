@@ -45,14 +45,16 @@ exports.createOrder = async (req, res) => {
                 .reduce((acc, item) => acc + (Number(item.price) || 0), 0);
 
             const hasShortlistedItems = shortlistedTotal > 0 || prescription.verifiedItems.some(i => i.fulfillmentStatus === 'Shortlisted');
-            const shortlistedAdvance = Number((shortlistedTotal * 0.5).toFixed(2));
-            const payableSubtotal = inStockSubtotal + shortlistedAdvance;
+            const isRghsTid = Boolean(prescription.rghsTid?.isRghsTid);
+            const rawFullSubtotal = inStockSubtotal + shortlistedTotal;
+            const shortlistedAdvance = isRghsTid ? 0 : Number((shortlistedTotal * 0.5).toFixed(2));
+            const payableSubtotal = isRghsTid ? 0 : (inStockSubtotal + shortlistedAdvance);
 
-            const { getPharmacyConfig, resolveStoppageDeliveryCharge } = require('./settingsController');
+            const { getPharmacyConfig, calculatePlatformFeeAmount, resolveStoppageDeliveryCharge } = require('./settingsController');
             const config = await getPharmacyConfig();
 
             const gst = 0; // GST is already inclusive in medicine MRP
-            const platformFee = payableSubtotal > 0 ? payableSubtotal * ((config.platformFeePercent || 0) / 100) : 0;
+            const platformFee = calculatePlatformFeeAmount(config, payableSubtotal, rawFullSubtotal, isRghsTid);
 
             const effectiveDeliveryMode = deliveryMode || prescription.deliveryMode || 'Bus / Partner Shop Pickup';
             if (deliveryMode && ['Home Delivery', 'Bus / Partner Shop Pickup'].includes(deliveryMode)) {
@@ -71,12 +73,12 @@ exports.createOrder = async (req, res) => {
                     paymentMode: 'Pre-paid'
                 });
                 deliveryCharge = Number(rate.charge) || 0;
-            } else if (payableSubtotal > 0) {
-                deliveryCharge = resolveStoppageDeliveryCharge(config, effectiveAddr, payableSubtotal);
+            } else if (isRghsTid || payableSubtotal > 0) {
+                deliveryCharge = resolveStoppageDeliveryCharge(config, effectiveAddr, rawFullSubtotal, isRghsTid);
             }
 
-            // For advance orders, delivery charge is collected in the 2nd (pending) payment after restock
-            const firstPaymentDelivery = hasShortlistedItems ? 0 : deliveryCharge;
+            // For advance orders (non-RGHS), delivery charge is collected in the 2nd (pending) payment after restock
+            const firstPaymentDelivery = (!isRghsTid && hasShortlistedItems) ? 0 : deliveryCharge;
             amount = Number((payableSubtotal + gst + platformFee + firstPaymentDelivery).toFixed(2));
 
             // Store shipping address in prescription for later completion

@@ -9,6 +9,7 @@ const donationSchema = new mongoose.Schema({
     city: { type: String, maxlength: 100 },
     state: { type: String, maxlength: 100 },
     amount: { type: Number, required: true },
+    donationType: { type: String, enum: ['one-time', 'monthly'], default: 'one-time' },
     status: { type: String, enum: ['pending', 'success', 'failed'], default: 'pending' },
     paymentMethod: { type: String, default: 'online' }, // 'online' (Razorpay/PayU), 'wallet'
 

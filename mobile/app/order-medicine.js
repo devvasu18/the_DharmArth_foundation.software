@@ -118,6 +118,8 @@ export default function OrderMedicineScreen() {
 
   // Step 3: Preference & Course
   const [needAllMedicines, setNeedAllMedicines] = useState(true);
+  const [isRghsTid, setIsRghsTid] = useState(false);
+  const [rghsTidId, setRghsTidId] = useState('');
   const [courseDays, setCourseDays] = useState('15');
 
   // Step 4: Notes, FAQs & Guest
@@ -519,6 +521,10 @@ export default function OrderMedicineScreen() {
       if (notes.trim()) formData.append('notes', notes.trim());
       formData.append('courseDays', String(Number(courseDays) > 0 ? Number(courseDays) : 15));
       formData.append('needAllMedicines', needAllMedicines ? 'ALL' : 'PARTIAL');
+      formData.append('isRghsTid', isRghsTid ? 'true' : 'false');
+      if (isRghsTid && rghsTidId.trim()) {
+        formData.append('rghsTidId', rghsTidId.trim());
+      }
       formData.append('deliveryMode', shipping.deliveryMode || 'Bus / Partner Shop Pickup');
       formData.append('pickupPreference', (shipping.deliveryMode || 'Bus / Partner Shop Pickup') === 'Bus / Partner Shop Pickup' ? pickupPreference : 'Partner Shop');
 
@@ -997,16 +1003,58 @@ export default function OrderMedicineScreen() {
                     {isHindi ? `2. डॉक्टर की पर्ची अपलोड करें (${pickedImages.length}/3)` : `2. Upload Prescription (${pickedImages.length}/3)`}
                   </Text>
 
-                  {/* Order Medicine by Phone Card (hidden outside admin-configured service hours) */}
+                  {/* Order Medicine by Phone Card (shows unavailable notice outside admin-configured service hours) */}
                   {(() => {
                     const h = new Date().getHours();
                     const startH = Number(pharmacyConfig?.phoneOrderStartHour ?? 9);
                     const endH = Number(pharmacyConfig?.phoneOrderEndHour ?? 19);
                     const isServiceHours = startH <= endH ? (h >= startH && h < endH) : (h >= startH || h < endH);
-                    if (!isServiceHours) return null;
-
                     const fmtHour = (hr) => (hr === 0 ? '12 AM' : hr < 12 ? `${hr} AM` : hr === 12 ? '12 PM' : `${hr - 12} PM`);
                     const dialNumber = String(contactPhone || '8306305569').replace(/\s+/g, '');
+
+                    if (!isServiceHours) {
+                      return (
+                        <View style={{ marginBottom: 14 }}>
+                          <View
+                            style={{
+                              borderRadius: 12,
+                              backgroundColor: '#f8fafc',
+                              borderWidth: 1.5,
+                              borderStyle: 'dashed',
+                              borderColor: '#cbd5e1',
+                              padding: 12,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 10
+                            }}
+                          >
+                            <View
+                              style={{
+                                width: 36,
+                                height: 36,
+                                borderRadius: 18,
+                                backgroundColor: '#fef3c7',
+                                alignItems: 'center',
+                                justifyContent: 'center'
+                              }}
+                            >
+                              <Ionicons name="time-outline" size={18} color="#b45309" />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={{ fontWeight: '800', fontSize: 13, color: '#1e293b', marginBottom: 2 }}>
+                                {isHindi ? 'कॉल विकल्प अभी उपलब्ध नहीं है' : 'Call option is not available now'}
+                              </Text>
+                              <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '600' }}>
+                                {isHindi
+                                  ? `उपलब्ध समय: ${fmtHour(startH)} - ${fmtHour(endH)}`
+                                  : `Available time: ${fmtHour(startH)} - ${fmtHour(endH)}`}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                      );
+                    }
+
                     return (
                       <View style={{ marginBottom: 14 }}>
                         <View
@@ -1228,13 +1276,74 @@ export default function OrderMedicineScreen() {
                     placeholder={isHindi ? 'या दिन लिखें (जैसे: 10, 45)' : 'Or enter custom days (e.g. 10, 45)'}
                   />
 
+                  {/* RGHS TID Benefit Checkbox */}
+                  <View
+                    style={{
+                      backgroundColor: isRghsTid ? '#f5f3ff' : '#f8fafc',
+                      borderWidth: 1.5,
+                      borderColor: isRghsTid ? '#7c3aed' : '#e2e8f0',
+                      borderRadius: 12,
+                      padding: 12,
+                      marginTop: 6,
+                      marginBottom: 14
+                    }}
+                  >
+                    <TouchableOpacity
+                      style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+                      onPress={() => {
+                        const nextVal = !isRghsTid;
+                        setIsRghsTid(nextVal);
+                        if (!nextVal) setRghsTidId('');
+                      }}
+                    >
+                      <Ionicons
+                        name={isRghsTid ? 'checkbox' : 'square-outline'}
+                        size={22}
+                        color={isRghsTid ? '#7c3aed' : '#64748b'}
+                      />
+                      <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: isRghsTid ? '#4c1d95' : '#1e293b', lineHeight: 19 }}>
+                        {isHindi
+                          ? 'क्या आप सरकारी कर्मचारी हैं और RGHS TID का लाभ लेना चाहते हैं?'
+                          : 'Are you a government employee and need benefit from RGHS TID?'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    {isRghsTid && (
+                      <View style={{ marginTop: 10 }}>
+                        <Text style={[styles.label, { color: '#5b21b6', marginBottom: 4 }]}>
+                          {isHindi ? 'RGHS TID आईडी दर्ज करें *' : 'Enter RGHS TID ID *'}
+                        </Text>
+                        <TextInput
+                          style={[styles.input, { borderColor: '#c4b5fd', backgroundColor: '#fff', marginBottom: 6 }]}
+                          value={rghsTidId}
+                          onChangeText={setRghsTidId}
+                          placeholder={isHindi ? 'उदा. RGHS123456' : 'e.g. RGHS123456'}
+                        />
+                        <Text style={{ fontSize: 11, color: '#6d28d9', fontWeight: '600' }}>
+                          {isHindi
+                            ? 'RGHS TID पर दवाई की राशि नहीं ली जाएगी। केवल प्लेटफॉर्म व डिलीवरी शुल्क लागू होगा।'
+                            : 'Medicine amount will not be charged under RGHS TID. Only platform & delivery charges apply.'}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+
                   <View style={styles.rowBtns}>
                     <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(2)}>
                       <Text style={styles.secondaryBtnText}>{isHindi ? 'पीछे' : 'Back'}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.primaryBtn, { flex: 1 }]}
-                      onPress={() => setStep(4)}
+                      onPress={() => {
+                        if (isRghsTid && !rghsTidId.trim()) {
+                          Alert.alert(
+                            isHindi ? 'RGHS TID आवश्यक' : 'RGHS TID Required',
+                            isHindi ? 'कृपया अपनी RGHS TID आईडी दर्ज करें।' : 'Please enter your RGHS TID ID.'
+                          );
+                          return;
+                        }
+                        setStep(4);
+                      }}
                     >
                       <Text style={styles.primaryBtnText}>{isHindi ? 'आगे बढ़ें' : 'Next'}</Text>
                     </TouchableOpacity>

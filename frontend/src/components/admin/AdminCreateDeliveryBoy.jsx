@@ -56,7 +56,8 @@ const AdminCreateDeliveryBoy = () => {
         assignedVillage: '',
         assignedShopName: '',
         address: '',
-        doctorSignature: ''
+        doctorSignature: '',
+        doctorRegId: ''
     });
     const [uploadingSig, setUploadingSig] = useState(false);
 
@@ -73,7 +74,8 @@ const AdminCreateDeliveryBoy = () => {
         assignedVillage: '',
         assignedShopName: '',
         address: '',
-        doctorSignature: ''
+        doctorSignature: '',
+        doctorRegId: ''
     });
     const [villageOptions, setVillageOptions] = useState([]);
 
@@ -166,6 +168,9 @@ const AdminCreateDeliveryBoy = () => {
         if (formData.portalRole === 'Village Partner' && !formData.assignedVillage.trim()) {
             return toast.error('Assigned Village is required for Village Partner accounts');
         }
+        if (formData.portalRole === 'Doctor' && !formData.doctorRegId.trim()) {
+            return toast.error('Doctor Registration ID is required for Doctor accounts');
+        }
 
         setLoading(true);
         try {
@@ -192,7 +197,8 @@ const AdminCreateDeliveryBoy = () => {
                 assignedVillage: formData.portalRole === 'Village Partner' ? formData.assignedVillage.trim() : undefined,
                 assignedShopName: formData.portalRole === 'Village Partner' ? formData.assignedShopName.trim() : undefined,
                 address: formData.portalRole === 'Village Partner' ? formData.address.trim() : undefined,
-                doctorSignature: formData.portalRole === 'Doctor' ? formData.doctorSignature : undefined
+                doctorSignature: formData.portalRole === 'Doctor' ? formData.doctorSignature : undefined,
+                doctorRegId: formData.portalRole === 'Doctor' ? formData.doctorRegId.trim() : undefined
             });
 
             toast.success(`${roleMeta.key} account created successfully!`);
@@ -205,7 +211,8 @@ const AdminCreateDeliveryBoy = () => {
                 assignedVillage: '',
                 assignedShopName: '',
                 address: '',
-                doctorSignature: ''
+                doctorSignature: '',
+                doctorRegId: ''
             });
             setIsCreating(false);
             fetchStaff();
@@ -277,7 +284,8 @@ const AdminCreateDeliveryBoy = () => {
             assignedVillage: staff.assignedVillage || '',
             assignedShopName: staff.assignedShopName || '',
             address: staff.address || '',
-            doctorSignature: staff.doctorSignature || ''
+            doctorSignature: staff.doctorSignature || '',
+            doctorRegId: staff.doctorRegId || ''
         });
     };
 
@@ -288,6 +296,9 @@ const AdminCreateDeliveryBoy = () => {
         }
         if (editModal.portalRole === 'Village Partner' && !editModal.assignedVillage.trim()) {
             return toast.error('Assigned Village is required for Village Partner accounts');
+        }
+        if (editModal.portalRole === 'Doctor' && !editModal.doctorRegId.trim()) {
+            return toast.error('Doctor Registration ID is required for Doctor accounts');
         }
         setLoading(true);
         try {
@@ -312,7 +323,8 @@ const AdminCreateDeliveryBoy = () => {
                 assignedVillage: editModal.portalRole === 'Village Partner' ? editModal.assignedVillage.trim() : '',
                 assignedShopName: editModal.portalRole === 'Village Partner' ? editModal.assignedShopName.trim() : '',
                 address: editModal.portalRole === 'Village Partner' ? editModal.address.trim() : '',
-                doctorSignature: editModal.portalRole === 'Doctor' ? editModal.doctorSignature : ''
+                doctorSignature: editModal.portalRole === 'Doctor' ? editModal.doctorSignature : '',
+                doctorRegId: editModal.portalRole === 'Doctor' ? editModal.doctorRegId.trim() : ''
             });
 
             toast.success('Staff account updated successfully!');
@@ -480,7 +492,19 @@ const AdminCreateDeliveryBoy = () => {
                             )}
 
                             {formData.portalRole === 'Doctor' && (
-                                <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                                <>
+                                    <div className="form-group">
+                                        <label className="form-label">Doctor Registration ID *</label>
+                                        <input
+                                            className="form-input"
+                                            name="doctorRegId"
+                                            value={formData.doctorRegId}
+                                            onChange={handleChange}
+                                            placeholder="e.g. RMC-12345"
+                                            required
+                                        />
+                                    </div>
+                                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
                                     <label className="form-label">Doctor Signature Image (Auto-applied on Prescription PDF)</label>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
                                         <input
@@ -505,6 +529,7 @@ const AdminCreateDeliveryBoy = () => {
                                         )}
                                     </div>
                                 </div>
+                                </>
                             )}
                         </div>
 
@@ -752,6 +777,17 @@ const AdminCreateDeliveryBoy = () => {
                                 </>
                             )}
                             {editModal.portalRole === 'Doctor' && (
+                                <>
+                                <div>
+                                    <label className="form-label">Doctor Registration ID *</label>
+                                    <input
+                                        className="form-input"
+                                        value={editModal.doctorRegId}
+                                        onChange={(e) => setEditModal({ ...editModal, doctorRegId: e.target.value })}
+                                        placeholder="e.g. RMC-12345"
+                                        required
+                                    />
+                                </div>
                                 <div>
                                     <label className="form-label">Doctor Signature Image (Auto-applied on Prescription PDF)</label>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -777,6 +813,7 @@ const AdminCreateDeliveryBoy = () => {
                                         )}
                                     </div>
                                 </div>
+                                </>
                             )}
                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
                                 <button

@@ -397,16 +397,31 @@ const SharedCheckout = () => {
     };
 
     const calculateSubtotal = () => {
+        if (prescription?.rghsTid?.isRghsTid) return 0;
         return Number((calculateInStockSubtotal() + calculateShortlistedAdvance()).toFixed(2));
     };
 
+    const calculateRawMedicineSubtotal = () => {
+        return Number((calculateInStockSubtotal() + calculateShortlistedTotal()).toFixed(2));
+    };
+
     const calculatePlatformFee = (subtotal) => {
-        if (!pharmacyConfig || subtotal <= 0) return 0;
+        if (!pharmacyConfig) return 0;
+        if (prescription?.rghsTid?.isRghsTid) {
+            const feeVal = Number(pharmacyConfig.rghsPlatformFeeValue) || 0;
+            if (pharmacyConfig.rghsPlatformFeeType === 'percent') {
+                const rawSub = calculateRawMedicineSubtotal();
+                return rawSub > 0 ? Number((rawSub * (feeVal / 100)).toFixed(2)) : 0;
+            }
+            return Number(feeVal.toFixed(2));
+        }
+        if (subtotal <= 0) return 0;
         return subtotal * (pharmacyConfig.platformFeePercent / 100);
     };
 
     const calculateDeliveryCharge = (subtotal) => {
-        if (subtotal <= 0) return 0;
+        const isRghs = Boolean(prescription?.rghsTid?.isRghsTid);
+        if (!isRghs && subtotal <= 0) return 0;
         if (prescription?.deliveryMode === 'Home Delivery') {
             return delhiveryQuote.estimatedCharge !== null ? Number(delhiveryQuote.estimatedCharge) : 0;
         }
@@ -463,9 +478,10 @@ const SharedCheckout = () => {
     })();
 
     const calculateTotal = () => {
+        const isRghs = Boolean(prescription?.rghsTid?.isRghsTid);
         const subtotal = calculateSubtotal();
         const platformFee = calculatePlatformFee(subtotal);
-        const deliveryCharge = calculateShortlistedTotal() > 0 ? 0 : calculateDeliveryCharge(subtotal);
+        const deliveryCharge = (!isRghs && calculateShortlistedTotal() > 0) ? 0 : calculateDeliveryCharge(subtotal);
         return subtotal + platformFee + deliveryCharge;
     };
 
@@ -805,13 +821,18 @@ const SharedCheckout = () => {
                                         })}
                                     </div>
                                     <div className="order-summary-footer">
-                                        {calculateInStockSubtotal() > 0 && (
+                                        {prescription?.rghsTid?.isRghsTid && (
+                                            <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '8px', padding: '8px 10px', fontSize: '12px', fontWeight: '700', color: '#5b21b6', marginBottom: '8px' }}>
+                                                RGHS TID Applied (ID: {prescription.rghsTid.tidNumber || 'N/A'}) — Medicine ₹0.00
+                                            </div>
+                                        )}
+                                        {!prescription?.rghsTid?.isRghsTid && calculateInStockSubtotal() > 0 && (
                                             <div className="summary-row">
                                                 <span>{t('sharedCheckout.subtotal')}</span>
                                                 <span>₹{calculateInStockSubtotal().toFixed(2)}</span>
                                             </div>
                                         )}
-                                        {calculateShortlistedTotal() > 0 && (
+                                        {!prescription?.rghsTid?.isRghsTid && calculateShortlistedTotal() > 0 && (
                                             <>
                                                 <div className="summary-row" style={{ color: '#d97706', fontWeight: '600' }}>
                                                     <span>{t('sharedCheckout.shortlistedAdvance')}</span>
@@ -823,20 +844,32 @@ const SharedCheckout = () => {
                                                 </div>
                                             </>
                                         )}
+                                        {prescription?.rghsTid?.isRghsTid && (
+                                            <div className="summary-row" style={{ color: '#059669', fontWeight: '700' }}>
+                                                <span>{isHindi ? 'दवाई राशि (RGHS TID)' : 'Medicine Amount (RGHS TID)'}</span>
+                                                <span>₹0.00</span>
+                                            </div>
+                                        )}
                                         <div className="summary-row">
-                                            <span>{t('sharedCheckout.platformFee', { percent: pharmacyConfig?.platformFeePercent || 0 })}</span>
+                                            <span>
+                                                {prescription?.rghsTid?.isRghsTid
+                                                    ? (pharmacyConfig?.rghsPlatformFeeType === 'percent'
+                                                        ? `Platform Fee — RGHS TID (${pharmacyConfig?.rghsPlatformFeeValue || 0}%)`
+                                                        : 'Platform Fee (RGHS TID)')
+                                                    : t('sharedCheckout.platformFee', { percent: pharmacyConfig?.platformFeePercent || 0 })}
+                                            </span>
                                             <span>₹{calculatePlatformFee(calculateSubtotal()).toFixed(2)}</span>
                                         </div>
                                         <div className="summary-row">
                                             <span>
                                                 {t('sharedCheckout.deliveryFee')}
                                                 {prescription?.deliveryMode === 'Home Delivery' ? (isHindi ? ' (Delhivery होम डिलीवरी)' : ' (Delhivery)') : ''}
-                                                {calculateShortlistedTotal() > 0 ? (isHindi ? ' (दूसरा भुगतान)' : ' (2nd Payment)') : ''}
+                                                {(!prescription?.rghsTid?.isRghsTid && calculateShortlistedTotal() > 0) ? (isHindi ? ' (दूसरा भुगतान)' : ' (2nd Payment)') : ''}
                                             </span>
                                             {calculateDeliveryCharge(calculateSubtotal()) === 0 ? (
                                                 <span className="free">{t('sharedCheckout.free')}</span>
                                             ) : (
-                                                <span style={calculateShortlistedTotal() > 0 ? { color: '#64748b' } : undefined}>
+                                                <span style={(!prescription?.rghsTid?.isRghsTid && calculateShortlistedTotal() > 0) ? { color: '#64748b' } : undefined}>
                                                     ₹{calculateDeliveryCharge(calculateSubtotal()).toFixed(2)}
                                                 </span>
                                             )}

@@ -999,9 +999,23 @@ const TransactionManagement = () => {
                                             )}
                                         </td>
                                         <td>
-                                            <span className={`status-badge ${txn.status}`}>
-                                                {txn.status === 'success' ? 'Success' : 'Pending'}
-                                            </span>
+                                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                                                <span className={`status-badge ${txn.status}`}>
+                                                    {txn.status === 'success' ? 'Success' : 'Pending'}
+                                                </span>
+                                                <span style={{
+                                                    fontSize: '10px',
+                                                    fontWeight: '700',
+                                                    padding: '2px 7px',
+                                                    borderRadius: '999px',
+                                                    background: txn.donationType === 'monthly' ? '#eff6ff' : '#f5f3ff',
+                                                    color: txn.donationType === 'monthly' ? '#1d4ed8' : '#6d28d9',
+                                                    border: `1px solid ${txn.donationType === 'monthly' ? '#bfdbfe' : '#ddd6fe'}`,
+                                                    textTransform: 'uppercase'
+                                                }}>
+                                                    {txn.donationType === 'monthly' ? 'monthly' : 'one-time'}
+                                                </span>
+                                            </div>
                                         </td>
                                     </tr>
                                 );

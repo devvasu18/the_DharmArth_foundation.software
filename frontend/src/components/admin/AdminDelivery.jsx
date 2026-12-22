@@ -64,7 +64,6 @@ const AdminDelivery = () => {
 
     const closeModal = () => setModal({ ...modal, isOpen: false });
 
-    const handleAddStop = () => setStops([...stops, { stopName: '', travelMinutes: 0 }]);
 
     const availableVillagesForPin = (() => {
         if (!selectedPin) {
@@ -343,9 +342,6 @@ const AdminDelivery = () => {
                                                 )}
                                             </div>
                                         ))}
-                                        <button type="button" className="btn-add-stop-w" onClick={handleAddStop}>
-                                            <Plus size={16} /> Add Custom Station
-                                        </button>
                                     </div>
                                 </div>
                                 <div className="w-actions">

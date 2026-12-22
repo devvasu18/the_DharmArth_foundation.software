@@ -298,7 +298,7 @@ router.post('/staff', protect, async (req, res) => {
         }
     }
 
-    const { name, mobile, email, password, roleId, assignedVillage, assignedShopName, address, doctorSignature } = req.body;
+    const { name, mobile, email, password, roleId, assignedVillage, assignedShopName, address, doctorSignature, doctorRegId } = req.body;
     console.log("Creating staff:", { name, mobile, email, roleId, assignedVillage, assignedShopName });
 
     try {
@@ -324,7 +324,8 @@ router.post('/staff', protect, async (req, res) => {
             assignedVillage: assignedVillage || undefined,
             assignedShopName: assignedShopName || undefined,
             address: address ? String(address).trim() : undefined,
-            doctorSignature: doctorSignature || undefined
+            doctorSignature: doctorSignature || undefined,
+            doctorRegId: doctorRegId ? String(doctorRegId).trim() : undefined
         });
 
         // Create Wallet for new staff
@@ -350,7 +351,7 @@ router.put('/staff/:id', protect, async (req, res) => {
         }
     }
 
-    const { name, mobile, email, roleId, assignedVillage, assignedShopName, address, doctorSignature } = req.body;
+    const { name, mobile, email, roleId, assignedVillage, assignedShopName, address, doctorSignature, doctorRegId } = req.body;
     try {
         const user = await User.findById(req.params.id);
         if (!user) return res.status(404).json({ message: 'Staff member not found' });
@@ -383,6 +384,9 @@ router.put('/staff/:id', protect, async (req, res) => {
         }
         if (doctorSignature !== undefined) {
             user.doctorSignature = doctorSignature ? String(doctorSignature).trim() : undefined;
+        }
+        if (doctorRegId !== undefined) {
+            user.doctorRegId = doctorRegId ? String(doctorRegId).trim() : undefined;
         }
 
         await user.save();

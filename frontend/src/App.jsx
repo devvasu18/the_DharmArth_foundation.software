@@ -106,6 +106,7 @@ const router = createBrowserRouter(
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/donate" element={<DonationPage />} />
+      <Route path="/donate-one-time" element={<DonationPage forcedMode="one-time" />} />
       <Route path="/start-fundraiser" element={<StartFundraiser />} />
       <Route path="/leaderboard" element={<Leaderboard />} />
       <Route path="/v/:referralCode" element={<PublicVolunteerCard />} />

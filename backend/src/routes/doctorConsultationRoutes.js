@@ -103,8 +103,9 @@ router.post('/consultations/:id/decision', protect, requireDoctor, async (req, r
             return res.status(403).json({ message: 'Access denied: This consultation is assigned to another doctor' });
         }
 
-        const doctorRecord = await User.findById(req.user._id).select('name doctorSignature');
+        const doctorRecord = await User.findById(req.user._id).select('name doctorSignature doctorRegId');
         const resolvedDoctorName = doctorRecord?.name || req.user.name || 'Medical Officer';
+        const resolvedDoctorRegId = doctorRecord?.doctorRegId || '';
         const resolvedSignatureUrl = doctorRecord?.doctorSignature || '';
         const resolvedPatientName = (patientName || '').trim() || prescription.recipientDetails?.patientName || prescription.guestName || prescription.user?.name || 'Patient';
         const resolvedPatientMobile = (patientMobile || '').trim() || prescription.recipientDetails?.patientPhone || prescription.guestMobile || prescription.user?.mobile || '';
@@ -122,6 +123,7 @@ router.post('/consultations/:id/decision', protect, requireDoctor, async (req, r
         prescription.doctorConsultation.diagnosis = resolvedDiagnosis;
         prescription.doctorConsultation.consultationDate = resolvedDate;
         prescription.doctorConsultation.doctorName = resolvedDoctorName;
+        prescription.doctorConsultation.doctorRegId = resolvedDoctorRegId;
         prescription.doctorConsultation.signatureUrl = resolvedSignatureUrl;
 
         if (decision === 'Approved') {
@@ -173,6 +175,7 @@ router.post('/consultations/:id/decision', protect, requireDoctor, async (req, r
             linkedOrder.doctorConsultation.diagnosis = resolvedDiagnosis;
             linkedOrder.doctorConsultation.consultationDate = resolvedDate;
             linkedOrder.doctorConsultation.doctorName = resolvedDoctorName;
+            linkedOrder.doctorConsultation.doctorRegId = resolvedDoctorRegId;
             linkedOrder.doctorConsultation.signatureUrl = resolvedSignatureUrl;
             if (decision === 'Approved') {
                 linkedOrder.status = 'Ready for Packing';
@@ -198,7 +201,7 @@ router.get('/consultations/:id/pdf', protect, async (req, res) => {
     try {
         const prescription = await Prescription.findById(req.params.id)
             .populate('user', 'name mobile')
-            .populate('doctorConsultation.doctorId', 'name doctorSignature');
+            .populate('doctorConsultation.doctorId', 'name doctorSignature doctorRegId');
 
         if (!prescription) {
             return res.status(404).json({ message: 'Prescription record not found' });
@@ -223,6 +226,7 @@ router.get('/consultations/:id/pdf', protect, async (req, res) => {
             diagnosis: docMeta.diagnosis || '',
             consultationDate: docMeta.consultationDate || docMeta.decidedAt || prescription.updatedAt,
             doctorName: docMeta.doctorName || doctorObj?.name || 'Medical Officer',
+            doctorRegId: docMeta.doctorRegId || doctorObj?.doctorRegId || '',
             signatureUrl: docMeta.signatureUrl || doctorObj?.doctorSignature || '',
             notes: docMeta.notes || '',
             items: prescription.verifiedItems || [],
