@@ -93,6 +93,12 @@ exports.uploadPrescription = async (req, res) => {
             }
         }
 
+        const isRghsTidFlag = req.body.isRghsTid === 'true' || req.body.isRghsTid === true;
+        const cleanRghsTidId = String(req.body.rghsTidId || '').replace(/\D/g, '').slice(0, 15);
+        if (isRghsTidFlag && !/^\d{15}$/.test(cleanRghsTidId)) {
+            return res.status(400).json({ message: 'Please enter a valid 15-digit numeric RGHS TID ID.' });
+        }
+
         const prescription = await Prescription.create({
             user: userId,
             image: imagePath,
@@ -831,6 +837,12 @@ exports.createAdminOrder = async (req, res) => {
         await user.save();
 
         const isDocReq = Boolean(requiresDoctorConsultation);
+        const isRghsTidFlag = req.body.isRghsTid === 'true' || req.body.isRghsTid === true;
+        const cleanRghsTidId = String(req.body.rghsTidId || '').replace(/\D/g, '').slice(0, 15);
+        if (isRghsTidFlag && !/^\d{15}$/.test(cleanRghsTidId)) {
+            return res.status(400).json({ message: 'Please enter a valid 15-digit numeric RGHS TID ID.' });
+        }
+
         const prescription = await Prescription.create({
             user: user._id,
             guestName: userName || user.name,

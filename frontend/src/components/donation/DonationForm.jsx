@@ -753,18 +753,18 @@ const DonationForm = ({ onSuccess, forcedMode }) => {
     return (
         <React.Fragment>
             <div className="donation-container">
-                <h1 className="donation-title">
-                    <CreditCard size={28} className="text-primary" />
-                    {isOneTimeMode
-                        ? (i18n.language === 'hi' ? 'एक बार दान (One-Time Donation)' : 'One-Time Donation')
-                        : t('donatePage.title')}
-                </h1>
+                {isOneTimeMode && (
+                    <h1 className="donation-title">
+                        <CreditCard size={28} className="text-primary" />
+                        {i18n.language === 'hi' ? 'एक बार दान (One-Time Donation)' : 'One-Time Donation'}
+                    </h1>
+                )}
 
-                {(i18n.language === 'hi' ? donationLabelHi : donationLabel) && (
+                {!isOneTimeMode && (i18n.language === 'hi' ? donationLabelHi : donationLabel) && (
                     <p className="donation-subtitle" style={{
                         textAlign: 'center',
                         color: 'var(--text-secondary)',
-                        marginTop: '-1rem',
+                        marginTop: '0',
                         marginBottom: '2rem',
                         fontSize: '1.1rem',
                         fontWeight: 500,

@@ -36,6 +36,7 @@ export default function OrderMedicineScreen() {
 
   const [activeTab, setActiveTab] = useState('new'); // 'new' | 'history'
   const [step, setStep] = useState(1); // 1: Address, 2: Prescription, 3: Preference, 4: Notes & FAQs
+  const mainScrollRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -836,10 +837,16 @@ export default function OrderMedicineScreen() {
         </View>
       )}
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 24}
+      >
         <ScrollView
+          ref={mainScrollRef}
           style={{ flex: 1 }}
-          contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 16, paddingBottom: 90 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#00bfa5']} />}
         >
           {activeTab === 'new' ? (
@@ -1311,13 +1318,16 @@ export default function OrderMedicineScreen() {
                     {isRghsTid && (
                       <View style={{ marginTop: 10 }}>
                         <Text style={[styles.label, { color: '#5b21b6', marginBottom: 4 }]}>
-                          {isHindi ? 'RGHS TID आईडी दर्ज करें *' : 'Enter RGHS TID ID *'}
+                          {isHindi ? `RGHS TID आईडी दर्ज करें (15 अंक) * (${rghsTidId.length}/15)` : `Enter 15-Digit RGHS TID ID * (${rghsTidId.length}/15)`}
                         </Text>
                         <TextInput
                           style={[styles.input, { borderColor: '#c4b5fd', backgroundColor: '#fff', marginBottom: 6 }]}
+                          keyboardType="number-pad"
+                          maxLength={15}
                           value={rghsTidId}
-                          onChangeText={setRghsTidId}
-                          placeholder={isHindi ? 'उदा. RGHS123456' : 'e.g. RGHS123456'}
+                          onChangeText={(val) => setRghsTidId(val.replace(/\D/g, '').slice(0, 15))}
+                          onFocus={() => setTimeout(() => mainScrollRef.current?.scrollToEnd({ animated: true }), 250)}
+                          placeholder={isHindi ? '15 अंकों की संख्या दर्ज करें' : 'Enter 15-digit numeric ID'}
                         />
                         <Text style={{ fontSize: 11, color: '#6d28d9', fontWeight: '600' }}>
                           {isHindi
@@ -1335,10 +1345,10 @@ export default function OrderMedicineScreen() {
                     <TouchableOpacity
                       style={[styles.primaryBtn, { flex: 1 }]}
                       onPress={() => {
-                        if (isRghsTid && !rghsTidId.trim()) {
+                        if (isRghsTid && !/^\d{15}$/.test(rghsTidId.trim())) {
                           Alert.alert(
-                            isHindi ? 'RGHS TID आवश्यक' : 'RGHS TID Required',
-                            isHindi ? 'कृपया अपनी RGHS TID आईडी दर्ज करें।' : 'Please enter your RGHS TID ID.'
+                            isHindi ? 'RGHS TID आवश्यक' : 'Invalid RGHS TID',
+                            isHindi ? 'कृपया सही 15 अंकों की RGHS TID संख्या दर्ज करें।' : 'Please enter a valid 15-digit numeric RGHS TID ID.'
                           );
                           return;
                         }

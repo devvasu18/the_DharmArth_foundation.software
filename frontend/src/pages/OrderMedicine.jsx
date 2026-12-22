@@ -1090,8 +1090,8 @@ const OrderMedicine = () => {
     };
 
     const handleProceedToStep4 = () => {
-        if (isRghsTid && !rghsTidId.trim()) {
-            const msg = isHindi ? 'कृपया अपनी RGHS TID आईडी दर्ज करें।' : 'Please enter your RGHS TID ID.';
+        if (isRghsTid && !/^\d{15}$/.test(rghsTidId.trim())) {
+            const msg = isHindi ? 'कृपया सही 15 अंकों की RGHS TID संख्या दर्ज करें।' : 'Please enter a valid 15-digit numeric RGHS TID ID.';
             setError(msg);
             toast.error(msg);
             return;
@@ -2438,16 +2438,18 @@ const OrderMedicine = () => {
                                             {isRghsTid && (
                                                 <div style={{ marginTop: '12px' }}>
                                                     <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#5b21b6', marginBottom: '6px' }}>
-                                                        {isHindi ? 'RGHS TID आईडी दर्ज करें *' : 'Enter RGHS TID ID *'}
+                                                        {isHindi ? `RGHS TID आईडी दर्ज करें (15 अंक) * (${rghsTidId.length}/15)` : `Enter 15-Digit RGHS TID ID * (${rghsTidId.length}/15)`}
                                                     </label>
                                                     <input
                                                         type="text"
+                                                        inputMode="numeric"
+                                                        maxLength={15}
                                                         value={rghsTidId}
                                                         onChange={(e) => {
-                                                            setRghsTidId(e.target.value);
+                                                            setRghsTidId(e.target.value.replace(/\D/g, '').slice(0, 15));
                                                             if (error) setError(null);
                                                         }}
-                                                        placeholder={isHindi ? 'उदा. RGHS123456' : 'e.g. RGHS123456'}
+                                                        placeholder={isHindi ? '15 अंकों की संख्या दर्ज करें' : 'Enter 15-digit numeric ID'}
                                                         style={{
                                                             width: '100%',
                                                             padding: '10px 12px',

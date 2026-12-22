@@ -676,13 +676,13 @@ export default function DonateScreen() {
       <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
 
         {/* Amount Selection */}
-        <Text style={styles.sectionTitle}>
-          {isOneTimeMode
-            ? (locale === 'hi' ? 'एक बार दान राशि चुनें (One-Time)' : 'Select One-Time Donation Amount')
-            : (locale === 'hi' ? 'मासिक दान राशि चुनें' : 'Select Monthly Donation Amount')}
-        </Text>
+        {isOneTimeMode && (
+          <Text style={styles.sectionTitle}>
+            {locale === 'hi' ? 'एक बार दान राशि चुनें (One-Time)' : 'Select One-Time Donation Amount'}
+          </Text>
+        )}
 
-        {!!(locale === 'hi' ? (donationLabelHi || donationLabel) : donationLabel) && (
+        {!isOneTimeMode && !!(locale === 'hi' ? (donationLabelHi || donationLabel) : donationLabel) && (
           <View style={styles.subtitleContainer}>
             <Text style={styles.donationSubtitle}>
               {locale === 'hi' ? (donationLabelHi || donationLabel) : donationLabel}

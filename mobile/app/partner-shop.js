@@ -156,7 +156,13 @@ export default function PartnerShopScreen() {
           <Ionicons name="refresh" size={22} color="#059669" />
         </TouchableOpacity>
         {isExclusiveStaff && (
-          <TouchableOpacity onPress={() => logout()} style={[styles.iconBtn, { marginLeft: 4 }]}>
+          <TouchableOpacity
+            onPress={async () => {
+              await logout();
+              router.replace('/(tabs)');
+            }}
+            style={[styles.iconBtn, { marginLeft: 4 }]}
+          >
             <Ionicons name="log-out-outline" size={22} color="#dc2626" />
           </TouchableOpacity>
         )}

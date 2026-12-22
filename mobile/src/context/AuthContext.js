@@ -11,6 +11,13 @@ export const AuthProvider = ({ children }) => {
 
     const fetchProfile = async () => {
         try {
+            const storedUser = await AsyncStorage.getItem('user');
+            const parsedStored = storedUser ? JSON.parse(storedUser) : null;
+            if (!parsedStored?.token) {
+                setUser(null);
+                return;
+            }
+
             const { data } = await api.get('/users/profile');
             setUser(data);
             if (data && data._id) {
@@ -18,17 +25,7 @@ export const AuthProvider = ({ children }) => {
                 OneSignal.login(String(data._id));
             }
             
-            const storedUser = await AsyncStorage.getItem('user');
-            if (storedUser) {
-                const parsed = JSON.parse(storedUser);
-                if (parsed.token) {
-                    await AsyncStorage.setItem('user', JSON.stringify({ ...data, token: parsed.token }));
-                } else {
-                    await AsyncStorage.setItem('user', JSON.stringify(data));
-                }
-            } else {
-                await AsyncStorage.setItem('user', JSON.stringify(data));
-            }
+            await AsyncStorage.setItem('user', JSON.stringify({ ...data, token: parsedStored.token }));
         } catch (err) {
             setUser(null);
             await AsyncStorage.removeItem('user');
@@ -40,14 +37,21 @@ export const AuthProvider = ({ children }) => {
     useEffect(() => {
         const loadStoredUser = async () => {
             const storedUser = await AsyncStorage.getItem('user');
+            let hasToken = false;
             if (storedUser) {
                 try {
-                    setUser(JSON.parse(storedUser));
+                    const parsed = JSON.parse(storedUser);
+                    setUser(parsed);
+                    hasToken = Boolean(parsed?.token);
                 } catch (e) {
                     await AsyncStorage.removeItem('user');
                 }
             }
-            await fetchProfile();
+            if (hasToken) {
+                await fetchProfile();
+            } else {
+                setLoading(false);
+            }
         };
         loadStoredUser();
     }, []);
