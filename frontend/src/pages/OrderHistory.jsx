@@ -227,7 +227,7 @@ const OrderHistory = () => {
                                                         {p.doctorConsultation?.status === 'Approved' && (
                                                             <button
                                                                 className="btn-action-secondary"
-                                                                style={{ background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                                                style={{ background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', fontWeight: '700', fontSize: '13px', cursor: 'pointer', boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)' }}
                                                                 onClick={async () => {
                                                                     try {
                                                                         const res = await api.get(`/doctor/consultations/${p._id}/pdf`, { responseType: 'blob' });
@@ -261,7 +261,7 @@ const OrderHistory = () => {
                                                         {p.doctorConsultation?.status === 'Approved' && (
                                                             <button
                                                                 className="btn-action-secondary"
-                                                                style={{ marginTop: '8px', background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px', borderRadius: '8px', fontWeight: '700', fontSize: '12px', cursor: 'pointer' }}
+                                                                style={{ marginTop: '8px', background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', fontWeight: '700', fontSize: '13px', cursor: 'pointer', boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)' }}
                                                                 onClick={async () => {
                                                                     try {
                                                                         const res = await api.get(`/doctor/consultations/${p._id}/pdf`, { responseType: 'blob' });
@@ -353,7 +353,7 @@ const OrderHistory = () => {
                                                 {(order.doctorConsultation?.status === 'Approved' || order.prescription?.doctorConsultation?.status === 'Approved') && (
                                                     <button
                                                         className="btn-action-secondary"
-                                                        style={{ background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                                        style={{ background: '#4f46e5', color: '#fff', border: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '9px 14px', borderRadius: '10px', fontWeight: '700', fontSize: '13px', cursor: 'pointer', boxShadow: '0 2px 8px rgba(79, 70, 229, 0.25)' }}
                                                         onClick={async () => {
                                                             try {
                                                                 const res = await api.get(`/orders/public/${order._id}/doctor-prescription`, { responseType: 'blob' });

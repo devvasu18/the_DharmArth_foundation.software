@@ -145,7 +145,10 @@ exports.getMyPrescriptions = async (req, res) => {
             query.createdAt = { $gte: ninetyDaysAgo };
         }
 
-        const prescriptions = await Prescription.find(query).sort({ createdAt: -1 });
+        const prescriptions = await Prescription.find(query)
+            .select('-verificationLog')
+            .sort({ createdAt: -1 })
+            .lean();
         res.json(prescriptions);
     } catch (error) {
         res.status(500).json({ message: error.message });

@@ -16,12 +16,24 @@ import { useTranslation } from '../../src/context/LanguageContext';
 import api from '../../src/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter, useFocusEffect } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import DoctorSvg from '../../src/components/DoctorSvg';
 import CapsuleSvg from '../../src/components/CapsuleSvg';
 import XRaySvg from '../../src/components/XRaySvg';
 import { isPartnerRole, isDeliveryRole, isDoctorRole, isPackerRole } from '../../src/utils/roleHelper';
 
 const { width } = Dimensions.get('window');
+
+const optimizeSliderUrl = (url) => {
+  if (!url || typeof url !== 'string') return url;
+  if (url.includes('res.cloudinary.com') && url.includes('/image/upload/') && !url.includes('/image/upload/w_')) {
+    return url.replace('/image/upload/', '/image/upload/w_900,q_auto,f_auto/');
+  }
+  return url;
+};
+
+const SLIDER_CACHE_KEY = 'home_sliders_cache_v1';
+const CROWD_CACHE_KEY = 'home_crowdfunding_cache_v1';
 
 const FAQItem = ({ question, answer, ctaLabel, onCtaPress }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -83,21 +95,75 @@ const LandingScreen = () => {
   const [isPaused, setIsPaused] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
 
+  const applySliders = (allSlidersRaw = []) => {
+    const allSliders = (allSlidersRaw || []).filter(s => s.isVisible !== false);
+    const images = allSliders
+      .filter(s => s.type === 'image' || !s.type)
+      .sort((a, b) => a.order - b.order)
+      .map(s => ({ ...s, imageUrl: optimizeSliderUrl(s.imageUrl) }));
+    const texts = allSliders.filter(s => s.type === 'text').sort((a, b) => a.order - b.order);
+
+    setVisuals(images);
+    setTextSlides(texts.length > 0 ? texts : images);
+    images.forEach((s) => {
+      if (s.imageUrl) Image.prefetch(s.imageUrl).catch(() => {});
+    });
+  };
+
+  const applyCrowdfunding = (listRaw = []) => {
+    const list = (Array.isArray(listRaw) ? listRaw : []).map((s) => ({
+      ...s,
+      imageUrl: optimizeSliderUrl(s.imageUrl)
+    }));
+    setCrowdfunding(list);
+    list.forEach((s) => {
+      if (s.imageUrl) Image.prefetch(s.imageUrl).catch(() => {});
+    });
+  };
+
+  useEffect(() => {
+    AsyncStorage.getItem(SLIDER_CACHE_KEY)
+      .then((cached) => {
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            applySliders(parsed);
+            setLoading(false);
+          }
+        }
+      })
+      .catch(() => {});
+    AsyncStorage.getItem(CROWD_CACHE_KEY)
+      .then((cached) => {
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            applyCrowdfunding(parsed);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const fetchData = async () => {
     try {
-      const [sliderRes, crowdRes, faqRes] = await Promise.all([
-        api.get('/content/sliders'),
-        api.get('/content/crowdfunding'),
-        api.get('/content/faqs')
-      ]);
-      const allSliders = sliderRes.data.filter(s => s.isVisible !== false);
-      const images = allSliders.filter(s => s.type === 'image' || !s.type).sort((a, b) => a.order - b.order);
-      const texts = allSliders.filter(s => s.type === 'text').sort((a, b) => a.order - b.order);
+      const slidersPromise = api.get('/content/sliders').then((sliderRes) => {
+        const raw = Array.isArray(sliderRes.data) ? sliderRes.data : [];
+        applySliders(raw);
+        setLoading(false);
+        AsyncStorage.setItem(SLIDER_CACHE_KEY, JSON.stringify(raw)).catch(() => {});
+      });
 
-      setVisuals(images);
-      setTextSlides(texts.length > 0 ? texts : images);
-      setCrowdfunding(crowdRes.data);
-      setFaqs(faqRes.data.filter(f => f.isVisible !== false));
+      const othersPromise = Promise.all([
+        api.get('/content/crowdfunding').then(r => {
+          const raw = Array.isArray(r.data) ? r.data : [];
+          applyCrowdfunding(raw);
+          AsyncStorage.setItem(CROWD_CACHE_KEY, JSON.stringify(raw)).catch(() => {});
+        }).catch(() => {}),
+        api.get('/content/faqs').then(r => setFaqs((r.data || []).filter(f => f.isVisible !== false))).catch(() => {})
+      ]);
+
+      await Promise.all([slidersPromise, othersPromise]);
     } catch (error) {
       console.error("Failed to fetch home content", error);
     } finally {
@@ -186,7 +252,7 @@ const LandingScreen = () => {
                       position === 'right' && styles.heroCardRight,
                     ]}
                   >
-                    <Image source={{ uri: slide.imageUrl }} style={styles.heroCardImage} resizeMode="cover" />
+                    <Image source={{ uri: slide.imageUrl }} style={styles.heroCardImage} resizeMode="contain" />
                   </View>
                 );
               })}
@@ -606,7 +672,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   heroDialContainer: {
-    height: 220,
+    height: Math.min(220, Math.round(width * 0.88 * 0.66)),
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
@@ -616,7 +682,7 @@ const styles = StyleSheet.create({
   heroCard: {
     position: 'absolute',
     width: width * 0.88,
-    height: 220,
+    height: Math.min(220, Math.round(width * 0.88 * 0.66)),
     borderRadius: 20,
     overflow: 'hidden',
     backgroundColor: '#fff',

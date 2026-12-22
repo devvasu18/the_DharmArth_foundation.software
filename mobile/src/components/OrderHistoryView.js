@@ -174,7 +174,8 @@ export default function OrderHistoryView({
   onPayPendingBalance,
   onSelectBalanceCod,
   payingOrderId = null,
-  onOrderMedicinePress
+  onOrderMedicinePress,
+  onReorder
 }) {
   const router = useRouter();
   const [historyTab, setHistoryTab] = useState('prescriptions');
@@ -520,10 +521,31 @@ export default function OrderHistoryView({
 
                 <View style={styles.actionRow}>
                   <TouchableOpacity
-                    style={[styles.primaryBtn, { flex: 1, backgroundColor: '#0284c7' }]}
-                    onPress={() => { setSelectedOrder(ord); setShowTrackerModal(true); }}
+                    style={[styles.primaryBtn, { flex: 1, backgroundColor: '#00bfa5', flexDirection: 'row', gap: 5 }]}
+                    onPress={() => {
+                      Alert.alert(
+                        isHindi ? 'दोबारा ऑर्डर करें?' : 'Reorder Medicines?',
+                        isHindi
+                          ? 'क्या आप इस ऑर्डर की दवाइयाँ दोबारा ऑर्डर करना चाहते हैं?'
+                          : 'Do you want to reorder medicines using this order?',
+                        [
+                          { text: isHindi ? 'रद्द करें' : 'Cancel', style: 'cancel' },
+                          {
+                            text: isHindi ? 'हाँ, आगे बढ़ें' : 'Yes, Reorder',
+                            onPress: () => {
+                              if (onReorder) {
+                                onReorder(ord);
+                              } else {
+                                router.push({ pathname: '/order-medicine', params: { reorderOrderId: ord._id } });
+                              }
+                            }
+                          }
+                        ]
+                      );
+                    }}
                   >
-                    <Text style={styles.primaryBtnText}>{isHindi ? 'स्थिति देखें' : 'View Status'}</Text>
+                    <Ionicons name="refresh" size={16} color="#fff" />
+                    <Text style={styles.primaryBtnText}>{isHindi ? 'दोबारा ऑर्डर' : 'Reorder'}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.secondaryBtn, { flex: 1, borderColor: '#0284c7' }]}

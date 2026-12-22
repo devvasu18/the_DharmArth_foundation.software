@@ -9,25 +9,44 @@ const getMyOrders = async (req, res) => {
         const orders = await Order.find({ user: req.user._id })
             .populate('prescription', 'image doctorConsultation')
             .populate('dispatchDetails.busId')
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
 
         const Bus = require('../models/Bus');
         const { syncOrderDelhiveryStatus } = require('../services/delhiveryService');
         const io = req.app ? req.app.get('io') : null;
-        const ordersWithBackfill = await Promise.all(orders.map(async (order) => {
+
+        // Trigger Delhivery sync in background so response is never blocked by external HTTP latency
+        orders.forEach((order) => {
             if (order.deliveryMode === 'Home Delivery' && order.delhiveryDetails?.waybill && !['Delivered', 'Cancelled'].includes(order.status)) {
-                await syncOrderDelhiveryStatus(order, { io, minIntervalMs: 5 * 60 * 1000 }).catch(() => {});
+                Order.findById(order._id).then((doc) => {
+                    if (doc) syncOrderDelhiveryStatus(doc, { io, minIntervalMs: 5 * 60 * 1000 }).catch(() => {});
+                }).catch(() => {});
             }
-            const orderObj = order.toObject();
+        });
+
+        // Batch bus backfill in a single query instead of N+1 queries
+        const missingBusNumbers = [...new Set(
+            orders
+                .filter(o => o.dispatchDetails && !o.dispatchDetails.busId && o.dispatchDetails.busNumber)
+                .map(o => o.dispatchDetails.busNumber)
+        )];
+        let busMap = new Map();
+        if (missingBusNumbers.length > 0) {
+            const buses = await Bus.find({ busNumber: { $in: missingBusNumbers } }).lean();
+            busMap = new Map(buses.map(b => [b.busNumber, b]));
+        }
+
+        const ordersWithBackfill = orders.map((orderObj) => {
             if (orderObj.dispatchDetails && !orderObj.dispatchDetails.busId && orderObj.dispatchDetails.busNumber) {
-                const liveBus = await Bus.findOne({ busNumber: orderObj.dispatchDetails.busNumber });
+                const liveBus = busMap.get(orderObj.dispatchDetails.busNumber);
                 if (liveBus) {
                     orderObj.dispatchDetails.busId = liveBus;
                     orderObj.dispatchDetails.backfill = true;
                 }
             }
             return orderObj;
-        }));
+        });
 
         res.json(ordersWithBackfill);
     } catch (error) {

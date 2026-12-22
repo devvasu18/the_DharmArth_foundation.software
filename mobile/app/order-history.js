@@ -270,6 +270,7 @@ export default function OrderHistoryScreen() {
           onSelectBalanceCod={handleSelectBalanceCod}
           payingOrderId={payingOrderId}
           onOrderMedicinePress={() => router.push('/order-medicine')}
+          onReorder={(ord) => router.push({ pathname: '/order-medicine', params: { reorderOrderId: ord._id } })}
         />
       </ScrollView>
 

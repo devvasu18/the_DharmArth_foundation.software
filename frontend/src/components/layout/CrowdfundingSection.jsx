@@ -4,6 +4,14 @@ import api from '../../services/api';
 import DOMPurify from 'dompurify';
 import './CrowdfundingSection.css';
 
+const optimizeCloudinaryUrl = (url) => {
+    if (!url || typeof url !== 'string') return url;
+    if (url.includes('res.cloudinary.com') && url.includes('/image/upload/') && !url.includes('/image/upload/w_')) {
+        return url.replace('/image/upload/', '/image/upload/w_900,q_auto,f_auto/');
+    }
+    return url;
+};
+
 const CrowdfundingSection = () => {
     const { t, i18n } = useTranslation();
     const [sections, setSections] = useState([]);
@@ -44,10 +52,11 @@ const CrowdfundingSection = () => {
                         </div>
                         <div className="crowd-image-wrapper">
                             <img 
-                                src={section.imageUrl} 
+                                src={optimizeCloudinaryUrl(section.imageUrl)} 
                                 alt={section.title} 
                                 className="crowd-image" 
                                 loading="lazy"
+                                decoding="async"
                             />
                         </div>
                     </div>

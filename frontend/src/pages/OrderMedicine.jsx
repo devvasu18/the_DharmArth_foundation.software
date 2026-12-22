@@ -1560,6 +1560,45 @@ const OrderMedicine = () => {
                     <div className="grid-layout single-column" style={{ display: 'flex', justifyContent: 'center' }}>
                         {/* Upload Form */}
                         <div className="form-column" style={{ width: '100%', maxWidth: '720px' }}>
+                            {/* Top Tab Bar matching Mobile App: New Order | My Orders */}
+                            <div style={{ display: 'flex', gap: '10px', marginBottom: '12px', padding: '0 4px' }}>
+                                <button
+                                    type="button"
+                                    style={{
+                                        flex: 1,
+                                        padding: '11px 16px',
+                                        borderRadius: '12px',
+                                        border: 'none',
+                                        background: '#00bfa5',
+                                        color: '#ffffff',
+                                        fontWeight: '700',
+                                        fontSize: '14px',
+                                        cursor: 'pointer',
+                                        boxShadow: '0 2px 8px rgba(0, 191, 165, 0.25)'
+                                    }}
+                                >
+                                    {isHindi ? 'नया ऑर्डर' : 'New Order'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => navigate('/order-history')}
+                                    style={{
+                                        flex: 1,
+                                        padding: '11px 16px',
+                                        borderRadius: '12px',
+                                        border: '1px solid #e2e8f0',
+                                        background: '#f1f5f9',
+                                        color: '#334155',
+                                        fontWeight: '700',
+                                        fontSize: '14px',
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    {isHindi
+                                        ? `मेरे ऑर्डर (${myOrders.length + myPrescriptions.length})`
+                                        : `My Orders (${myOrders.length + myPrescriptions.length})`}
+                                </button>
+                            </div>
                             <div className="upload-box glass-card" style={{ borderRadius: 0 }}>
                                
 
@@ -2825,16 +2864,6 @@ const OrderMedicine = () => {
                         </div>
                     </div>
                 </section>
-
-                <div style={{ margin: '40px 0 20px', display: 'flex', justifyContent: 'center' }}>
-                    <button
-                        className="refresh-btn"
-                        onClick={() => navigate('/order-history')}
-                        style={{ background: '#3182ce', color: 'white', border: 'none', padding: '12px 24px', borderRadius: '15px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '15px', fontWeight: '600' }}
-                    >
-                        <Clock size={18} /> {t('pharmacy.viewHistory', { defaultValue: isHindi ? 'ऑर्डर इतिहास देखें' : 'View Order History' })}
-                    </button>
-                </div> 
             </main>
 
             <Footer />

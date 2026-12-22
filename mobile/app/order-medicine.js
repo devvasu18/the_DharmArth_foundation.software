@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { extractCleanStreet } from '../src/utils/addressHelper';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
@@ -30,6 +30,7 @@ import OrderHistoryView from '../src/components/OrderHistoryView';
 
 export default function OrderMedicineScreen() {
   const router = useRouter();
+  const { reorderOrderId } = useLocalSearchParams();
   const { user } = useAuth();
   const { locale } = useTranslation();
   const isHindi = locale === 'hi';
@@ -214,12 +215,25 @@ export default function OrderMedicineScreen() {
       const gMobile = guestMobile || (await AsyncStorage.getItem('guestMobile')) || '';
       if (!user && !gMobile) return;
 
+      const cacheKey = user?._id ? `med_history_${user._id}` : `med_history_guest_${gMobile}`;
+      AsyncStorage.getItem(cacheKey)
+        .then((cached) => {
+          if (!cached) return;
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed?.prescriptions)) setPrescriptions(parsed.prescriptions);
+          if (Array.isArray(parsed?.orders)) setOrders(parsed.orders);
+        })
+        .catch(() => {});
+
       const [rxRes, ordRes] = await Promise.all([
         user ? api.get('/prescriptions/my') : api.get(`/prescriptions/guest-history/${gMobile}`),
         user ? api.get('/orders/my') : api.get(`/orders/guest-history/${gMobile}`)
       ]);
-      setPrescriptions(Array.isArray(rxRes.data) ? rxRes.data : []);
-      setOrders(Array.isArray(ordRes.data) ? ordRes.data : []);
+      const nextRx = Array.isArray(rxRes.data) ? rxRes.data : [];
+      const nextOrd = Array.isArray(ordRes.data) ? ordRes.data : [];
+      setPrescriptions(nextRx);
+      setOrders(nextOrd);
+      AsyncStorage.setItem(cacheKey, JSON.stringify({ prescriptions: nextRx, orders: nextOrd })).catch(() => {});
     } catch (e) {
       console.error('Failed to fetch medicine history:', e.message);
     }
@@ -229,6 +243,51 @@ export default function OrderMedicineScreen() {
     loadInitialData();
     fetchHistory();
   }, [loadInitialData, fetchHistory]);
+
+  const handleReorderOrder = useCallback((ord) => {
+    if (!ord) return;
+    if (ord.shippingAddress) {
+      setShipping((prev) => ({
+        ...prev,
+        street: ord.shippingAddress.street || prev.street,
+        city: ord.shippingAddress.city || ord.shippingAddress.villageName || prev.city,
+        villageName: ord.shippingAddress.villageName || ord.shippingAddress.city || prev.villageName,
+        state: ord.shippingAddress.state || prev.state || 'Rajasthan',
+        zip: ord.shippingAddress.zip || prev.zip,
+        phone: ord.shippingAddress.phone || prev.phone,
+        deliveryMode: ord.deliveryMode || prev.deliveryMode
+      }));
+    }
+    if (ord.prescription) {
+      const rxObj = typeof ord.prescription === 'object'
+        ? ord.prescription
+        : { _id: ord.prescription, image: null };
+      setSelectedPastRx(rxObj);
+      setPickedImages([]);
+    }
+    if (ord.courseDays) setCourseDays(String(ord.courseDays));
+    if (ord.rghsTid?.isRghsTid) {
+      setIsRghsTid(true);
+      setRghsTidId(ord.rghsTid.tidNumber || '');
+    } else {
+      setIsRghsTid(false);
+      setRghsTidId('');
+    }
+    setActiveTab('new');
+    setStep(1);
+    setTimeout(() => mainScrollRef.current?.scrollTo({ y: 0, animated: true }), 100);
+  }, []);
+
+  const appliedReorderRef = useRef(null);
+  useEffect(() => {
+    if (reorderOrderId && orders.length > 0 && appliedReorderRef.current !== reorderOrderId) {
+      const matched = orders.find((o) => String(o._id) === String(reorderOrderId));
+      if (matched) {
+        appliedReorderRef.current = reorderOrderId;
+        handleReorderOrder(matched);
+      }
+    }
+  }, [reorderOrderId, orders, handleReorderOrder]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -1549,6 +1608,7 @@ export default function OrderMedicineScreen() {
               onSelectBalanceCod={handleSelectBalanceCod}
               payingOrderId={payingOrderId}
               onOrderMedicinePress={() => setActiveTab('new')}
+              onReorder={handleReorderOrder}
             />
           )}
         </ScrollView>

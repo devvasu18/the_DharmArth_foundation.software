@@ -95,11 +95,23 @@ const HeroSlider = () => {
             try {
                 const response = await api.get('/content/sliders');
                 const allSliders = (response.data || []).filter(s => s.isVisible !== false);
-                const images = allSliders.filter(s => s.type === 'image' || !s.type).sort((a, b) => (a.order || 0) - (b.order || 0));
+                const optimizeImg = (url) => (url && url.includes('res.cloudinary.com') && url.includes('/image/upload/') && !url.includes('/image/upload/w_'))
+                    ? url.replace('/image/upload/', '/image/upload/w_900,q_auto,f_auto/')
+                    : url;
+                const images = allSliders
+                    .filter(s => s.type === 'image' || !s.type)
+                    .sort((a, b) => (a.order || 0) - (b.order || 0))
+                    .map(s => ({ ...s, imageUrl: optimizeImg(s.imageUrl) }));
                 const texts = allSliders.filter(s => s.type === 'text').sort((a, b) => (a.order || 0) - (b.order || 0));
 
                 setSlides(images);
                 setTextSlides(texts.length > 0 ? texts : images);
+                images.forEach(s => {
+                    if (s.imageUrl) {
+                        const img = new window.Image();
+                        img.src = s.imageUrl;
+                    }
+                });
             } catch (error) {
                 console.error("Error fetching slides:", error);
             } finally {
