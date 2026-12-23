@@ -20,6 +20,7 @@ import RazorpayCheckout from 'react-native-razorpay';
 import api, { API_BASE_URL } from '../../src/services/api';
 import { useTranslation } from '../../src/context/LanguageContext';
 import { isPartnerCodEligible, resolveImageUrl, downloadAndSharePdf } from '../../src/components/OrderHistoryView';
+import { formatRazorpayError } from '../../src/utils/razorpayError';
 
 const getStatusIndex = (status) => {
   if (status === 'Awaiting Approval' || status === 'Payment Pending' || status === 'Doctor Consultation Pending') return 0;
@@ -119,9 +120,8 @@ export default function SharedTrackerScreen() {
         await fetchOrder();
       }
     } catch (e) {
-      if (e?.code !== 2) {
-        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Failed to pay balance.');
-      }
+      const msg = formatRazorpayError(e);
+      if (msg) Alert.alert('Payment Error', msg);
     } finally {
       setPayingBalance(false);
     }

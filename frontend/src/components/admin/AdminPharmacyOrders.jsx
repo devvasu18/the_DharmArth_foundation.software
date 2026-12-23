@@ -358,15 +358,28 @@ const AdminPharmacyOrders = () => {
                     </table>
                     
                     {/* Sentinel for Infinite Scroll */}
-                    <div ref={loaderRef} style={{ padding: '20px', textAlign: 'center', background: '#f8fafc' }}>
+                    <div ref={loaderRef} style={{ padding: '16px 20px', textAlign: 'center', background: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', flexWrap: 'wrap' }}>
                         {isFetchingMore && (
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', color: '#64748b', fontSize: '14px' }}>
                                 <div className="order-loader" style={{ width: '20px', height: '20px', margin: 0 }}></div>
                                 <span>Syncing more records...</span>
                             </div>
                         )}
+                        {!isFetchingMore && page < totalPages && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const nextPage = page + 1;
+                                    setPage(nextPage);
+                                    fetchOrders(nextPage);
+                                }}
+                                style={{ padding: '8px 18px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f766e', fontWeight: '700', fontSize: '13px', cursor: 'pointer' }}
+                            >
+                                Load More (Page {page} of {totalPages})
+                            </button>
+                        )}
                         {!isFetchingMore && page >= totalPages && orders.length > 0 && (
-                            <span style={{ color: '#94a3b8', fontSize: '12px' }}>All records synchronized ✓</span>
+                            <span style={{ color: '#94a3b8', fontSize: '12px' }}>All records synchronized ✓ ({orders.length})</span>
                         )}
                     </div>
                 </>

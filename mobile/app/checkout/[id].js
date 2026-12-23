@@ -23,6 +23,7 @@ import api, { API_BASE_URL } from '../../src/services/api';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTranslation } from '../../src/context/LanguageContext';
 import { calcRxTotals, isPartnerCodEligible, resolveImageUrl } from '../../src/components/OrderHistoryView';
+import { formatRazorpayError } from '../../src/utils/razorpayError';
 
 export default function SharedCheckoutScreen() {
   const { id } = useLocalSearchParams();
@@ -269,9 +270,8 @@ export default function SharedCheckoutScreen() {
         Alert.alert('Verification Failed', 'Payment verification failed.');
       }
     } catch (e) {
-      if (e?.code !== 2) {
-        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Checkout failed or cancelled.');
-      }
+      const msg = formatRazorpayError(e, 'Checkout failed or cancelled. Please try again.');
+      if (msg) Alert.alert('Payment Error', msg);
     } finally {
       setCheckoutLoading(false);
     }
@@ -317,9 +317,8 @@ export default function SharedCheckoutScreen() {
         await fetchLinkedOrder(linkedOrder._id);
       }
     } catch (e) {
-      if (e?.code !== 2) {
-        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Payment cancelled or failed.');
-      }
+      const msg = formatRazorpayError(e);
+      if (msg) Alert.alert('Payment Error', msg);
     } finally {
       setPayingBalance(false);
     }
@@ -560,24 +559,24 @@ export default function SharedCheckoutScreen() {
               <View style={styles.card}>
                 <Text style={styles.sectionTitle}>{isHindi ? 'डिलीवरी पता' : 'Delivery Address'}</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, { backgroundColor: '#f1f5f9', color: '#475569' }]}
                   placeholder={isHindi ? 'मकान नं. / गली / मोहल्ला' : 'Street / House No. / Landmark'}
                   value={shippingDetails.street}
-                  onChangeText={(v) => setShippingDetails(p => ({ ...p, street: v }))}
+                  editable={false}
                 />
                 <View style={{ flexDirection: 'row', gap: 10 }}>
                   <TextInput
-                    style={[styles.input, { flex: 1 }]}
+                    style={[styles.input, { flex: 1, backgroundColor: '#f1f5f9', color: '#475569' }]}
                     placeholder={isHindi ? 'शहर / तहसील' : 'City'}
                     value={shippingDetails.city}
-                    onChangeText={(v) => setShippingDetails(p => ({ ...p, city: v }))}
+                    editable={false}
                   />
                   <TextInput
-                    style={[styles.input, { flex: 1 }]}
+                    style={[styles.input, { flex: 1, backgroundColor: '#f1f5f9', color: '#475569' }]}
                     placeholder={isHindi ? 'पिन कोड' : 'PIN Code'}
                     keyboardType="number-pad"
                     value={shippingDetails.zip}
-                    onChangeText={(v) => setShippingDetails(p => ({ ...p, zip: v }))}
+                    editable={false}
                   />
                 </View>
                 <TextInput

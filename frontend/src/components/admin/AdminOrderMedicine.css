@@ -343,7 +343,7 @@
 
 .marg-billing-header {
     display: grid;
-    grid-template-columns: 2.2fr 0.8fr 1.05fr 0.6fr 0.6fr 0.9fr 0.7fr 0.7fr 0.7fr 1.0fr 38px;
+    grid-template-columns: 2.1fr 0.78fr 1.28fr 0.58fr 0.58fr 0.88fr 0.68fr 0.68fr 0.68fr 0.98fr 38px;
     gap: 8px;
     align-items: center;
     background: #e2e8f0;
@@ -388,7 +388,7 @@
 
 .marg-billing-row {
     display: grid;
-    grid-template-columns: 2.2fr 0.8fr 1.05fr 0.6fr 0.6fr 0.9fr 0.7fr 0.7fr 0.7fr 1.0fr 38px;
+    grid-template-columns: 2.1fr 0.78fr 1.28fr 0.58fr 0.58fr 0.88fr 0.68fr 0.68fr 0.68fr 0.98fr 38px;
     gap: 8px;
     align-items: center;
     padding: 10px 12px 6px 12px;
@@ -511,6 +511,6 @@
     }
     .marg-billing-header,
     .marg-billing-row {
-        min-width: 820px;
+        min-width: 850px;
     }
 }

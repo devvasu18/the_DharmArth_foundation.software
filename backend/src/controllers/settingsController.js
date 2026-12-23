@@ -113,8 +113,8 @@ const calculatePlatformFeeAmount = (config, payableSubtotal = 0, rawMedicineSubt
         }
         return Number(feeVal.toFixed(2));
     }
-    const sub = Number(payableSubtotal) || 0;
-    return sub > 0 ? Number((sub * ((Number(config.platformFeePercent) || 0) / 100)).toFixed(2)) : 0;
+    const totalBase = Number(rawMedicineSubtotal) || Number(payableSubtotal) || 0;
+    return totalBase > 0 ? Number((totalBase * ((Number(config.platformFeePercent) || 0) / 100)).toFixed(2)) : 0;
 };
 
 /**

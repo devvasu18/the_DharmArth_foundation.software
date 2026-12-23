@@ -76,7 +76,7 @@ export const calcRxTotals = (rx, pharmacyConfig, delhiveryChargeOverride = null)
       pFee = Number(feeVal.toFixed(2));
     }
   } else {
-    pFee = sub > 0 ? sub * ((pharmacyConfig?.platformFeePercent || 0) / 100) : 0;
+    pFee = rawSub > 0 ? Number((rawSub * ((pharmacyConfig?.platformFeePercent || 0) / 100)).toFixed(2)) : 0;
   }
 
   let dFee = 0;

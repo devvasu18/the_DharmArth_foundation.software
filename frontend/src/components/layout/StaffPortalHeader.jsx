@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { LogOut, Shield, LayoutDashboard } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
-const StaffPortalHeader = ({ title, subtitle, icon: Icon, accentColor = '#0284c7', badgeText }) => {
+const StaffPortalHeader = ({ title, subtitle, icon: Icon, accentColor = '#0284c7', headerBg = '#0f172a', badgeText }) => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
 
@@ -14,7 +14,7 @@ const StaffPortalHeader = ({ title, subtitle, icon: Icon, accentColor = '#0284c7
 
     return (
         <header style={{
-            background: '#0f172a',
+            background: headerBg,
             color: '#fff',
             padding: '12px 20px',
             display: 'flex',

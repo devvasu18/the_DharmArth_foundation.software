@@ -19,6 +19,7 @@ import api from '../src/services/api';
 import { useAuth } from '../src/context/AuthContext';
 import { useTranslation } from '../src/context/LanguageContext';
 import OrderHistoryView, { calcRxTotals, isPartnerCodEligible } from '../src/components/OrderHistoryView';
+import { formatRazorpayError } from '../src/utils/razorpayError';
 
 export default function OrderHistoryScreen() {
   const router = useRouter();
@@ -166,9 +167,8 @@ export default function OrderHistoryScreen() {
         Alert.alert('Verification Failed', 'Could not verify payment.');
       }
     } catch (e) {
-      if (e?.code !== 2) {
-        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Payment cancelled or failed.');
-      }
+      const msg = formatRazorpayError(e);
+      if (msg) Alert.alert('Payment Error', msg);
     } finally {
       setCheckoutLoading(false);
     }
@@ -217,9 +217,8 @@ export default function OrderHistoryScreen() {
         fetchHistory();
       }
     } catch (e) {
-      if (e?.code !== 2) {
-        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Payment cancelled or failed.');
-      }
+      const msg = formatRazorpayError(e);
+      if (msg) Alert.alert('Payment Error', msg);
     } finally {
       setPayingOrderId(null);
     }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { io } from 'socket.io-client';
 import api, { API_BASE_URL } from '../../services/api';
-import { Check, X, Eye, Package, Truck, Search, User, Phone, Calendar, AlertCircle, Trash2, Plus, Edit2, Lock, Share2, Stethoscope } from 'lucide-react';
+import { Check, X, Eye, Package, Truck, Search, User, Phone, Calendar, AlertCircle, Trash2, Plus, Edit2, Lock, Share2, Stethoscope, RefreshCw } from 'lucide-react';
 import { useConfirm } from '../../context/ConfirmContext';
 import toast from 'react-hot-toast';
 import { calcStripMrp } from '../../utils/margPricing';
@@ -12,6 +12,7 @@ const AdminPrescriptions = () => {
     const { showAlert } = useConfirm();
     const [prescriptions, setPrescriptions] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [syncingMarg, setSyncingMarg] = useState(false);
     const [selected, setSelected] = useState(null);
     const [note, setNote] = useState('');
     const [isReadOnly, setIsReadOnly] = useState(false);
@@ -113,6 +114,18 @@ const AdminPrescriptions = () => {
         setShowDoctorPicker(false);
     }, [selected]);
 
+    const handleMargIncrementalSync = async () => {
+        setSyncingMarg(true);
+        try {
+            const res = await api.post('/marg/sync');
+            toast.success(res.data?.message || 'MARG prices & stock synced!');
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to sync MARG catalog');
+        } finally {
+            setSyncingMarg(false);
+        }
+    };
+
     const fetchPrescriptions = async (targetPage = 1, append = false) => {
         if (append) {
             setLoadingMore(true);
@@ -174,7 +187,9 @@ const AdminPrescriptions = () => {
     const handleQueueScroll = (e) => {
         const el = e.currentTarget;
         if (!hasMore || loading || loadingMore) return;
-        if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
+        const nearBottom = el.scrollHeight > el.clientHeight && (el.scrollHeight - el.scrollTop - el.clientHeight < 80);
+        const nearRight = el.scrollWidth > el.clientWidth && (el.scrollWidth - el.scrollLeft - el.clientWidth < 80);
+        if (nearBottom || nearRight) {
             fetchPrescriptions(page + 1, true);
         }
     };
@@ -434,9 +449,33 @@ const AdminPrescriptions = () => {
             <header className="page-header-admin">
                 <div className="title-area">
                     <h1>Prescription Verification</h1>
-                    <p>Review medical uploads and confirm stock availability</p>
+                    
                 </div>
-                <div className="stats-pills">
+                <div className="stats-pills" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <button
+                        type="button"
+                        onClick={handleMargIncrementalSync}
+                        disabled={syncingMarg}
+                        title="Fetches only updated products/prices since the last MARG sync"
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            background: '#0f766e',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: '10px',
+                            padding: '7px 12px',
+                            fontSize: '12px',
+                            fontWeight: '700',
+                            cursor: syncingMarg ? 'not-allowed' : 'pointer',
+                            opacity: syncingMarg ? 0.75 : 1,
+                            boxShadow: '0 2px 6px rgba(15, 118, 110, 0.2)'
+                        }}
+                    >
+                        <RefreshCw size={14} className={syncingMarg ? 'spin' : ''} />
+                        {syncingMarg ? 'Syncing...' : 'Sync with marg'}
+                    </button>
                     <div className="stat-pill">
                         <span className="count">{totalCount || prescriptions.length}</span>
                         <span className="lbl">{statusFilter} Queue</span>
@@ -947,9 +986,9 @@ const AdminPrescriptions = () => {
                                                                 <input 
                                                                     type="text" 
                                                                     value={item.margBatch || ''} 
-                                                                    onChange={(e) => handleItemChange(index, 'margBatch', e.target.value)} 
-                                                                    disabled={isReadOnly || (!item.isManualAllowed && !item.margPID)} 
-                                                                    className="marg-cell-input text-center"
+                                                                    disabled
+                                                                    tabIndex={-1}
+                                                                    className="marg-cell-input text-center marg-cell-locked"
                                                                     placeholder="Batch"
                                                                 />
                                                             )}
@@ -984,11 +1023,14 @@ const AdminPrescriptions = () => {
                                                             <input 
                                                                 type="number"
                                                                 step="0.01"
+                                                                min="0"
                                                                 value={item.mrpPerStrip ?? ''}
-                                                                disabled
-                                                                tabIndex={-1}
+                                                                onChange={(e) => handleItemChange(index, 'mrpPerStrip', e.target.value)}
+                                                                onWheel={(e) => e.target.blur()}
+                                                                disabled={item.fulfillmentStatus !== 'Shortlisted'}
+                                                                tabIndex={item.fulfillmentStatus !== 'Shortlisted' ? -1 : undefined}
                                                                 placeholder="0.00"
-                                                                className="marg-cell-input text-right marg-cell-locked"
+                                                                className={`marg-cell-input text-right ${item.fulfillmentStatus !== 'Shortlisted' ? 'marg-cell-locked' : ''}`}
                                                             />
                                                         </div>
 

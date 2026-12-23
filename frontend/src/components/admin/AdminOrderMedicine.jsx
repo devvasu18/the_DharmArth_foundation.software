@@ -1052,9 +1052,9 @@ const AdminOrderMedicine = () => {
                                                 <input 
                                                     type="text" 
                                                     value={item.margBatch || ''} 
-                                                    onChange={(e) => handleItemChange(index, 'margBatch', e.target.value)} 
-                                                    disabled={!item.isManualAllowed && !item.margPID} 
-                                                    className="marg-cell-input text-center"
+                                                    disabled
+                                                    tabIndex={-1}
+                                                    className="marg-cell-input text-center marg-cell-locked"
                                                     placeholder="Batch"
                                                 />
                                             )}
@@ -1088,11 +1088,14 @@ const AdminOrderMedicine = () => {
                                             <input 
                                                 type="number"
                                                 step="0.01"
+                                                min="0"
                                                 value={item.mrpPerStrip ?? ''}
-                                                disabled
-                                                tabIndex={-1}
+                                                onChange={(e) => handleItemChange(index, 'mrpPerStrip', e.target.value)}
+                                                onWheel={(e) => e.target.blur()}
+                                                disabled={item.fulfillmentStatus !== 'Shortlisted'}
+                                                tabIndex={item.fulfillmentStatus !== 'Shortlisted' ? -1 : undefined}
                                                 placeholder="0.00"
-                                                className="marg-cell-input text-right marg-cell-locked"
+                                                className={`marg-cell-input text-right ${item.fulfillmentStatus !== 'Shortlisted' ? 'marg-cell-locked' : ''}`}
                                             />
                                         </div>
 

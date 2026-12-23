@@ -7,7 +7,6 @@ import './PharmacySettings.css';
 const PharmacySettings = () => {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [syncingMarg, setSyncingMarg] = useState(false);
     const [faqLang, setFaqLang] = useState('en');
     const [newVillageInput, setNewVillageInput] = useState('');
     const [newPincode, setNewPincode] = useState('');
@@ -214,18 +213,6 @@ const PharmacySettings = () => {
         }
     };
 
-    const handleMargIncrementalSync = async () => {
-        setSyncingMarg(true);
-        try {
-            const res = await api.post('/marg/sync');
-            toast.success(res.data?.message || 'MARG prices & stock synced!');
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to sync MARG catalog');
-        } finally {
-            setSyncingMarg(false);
-        }
-    };
-
     if (loading) return <div className="p-10 text-center">Loading settings...</div>;
 
     return (
@@ -239,17 +226,6 @@ const PharmacySettings = () => {
                     </div>
                 </div>
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button
-                        type="button"
-                        className="btn-save-settings"
-                        style={{ background: '#0f766e' }}
-                        onClick={handleMargIncrementalSync}
-                        disabled={syncingMarg || saving}
-                        title="Fetches only updated products/prices since the last MARG sync"
-                    >
-                        <RefreshCw size={18} className={syncingMarg ? 'spin' : ''} />
-                        {syncingMarg ? 'Syncing MARG...' : 'Sync MARG Prices & Stock Now'}
-                    </button>
                     <button className="btn-save-settings" onClick={handleSave} disabled={saving}>
                         {saving ? <div className="spinner-small"></div> : <><Save size={18} /> Save Changes</>}
                     </button>

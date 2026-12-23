@@ -5,7 +5,7 @@ import StaffPortalHeader from '../components/layout/StaffPortalHeader';
 import toast from 'react-hot-toast';
 import {
     Stethoscope, Phone, CheckCircle, XCircle, Clock,
-    User, Calendar, Pill, AlertCircle, FileText, ChevronRight, Search
+    User, Calendar, Pill, AlertCircle, FileText, ChevronRight, Search, X
 } from 'lucide-react';
 import './DoctorDashboard.css';
 
@@ -105,21 +105,20 @@ const DoctorDashboard = () => {
     return (
         <div className="doctor-dashboard-layout">
             <StaffPortalHeader
-                title="Doctor Tele-Consultation Console"
-                subtitle="Schedule H/H1 clinical review & digital endorsements"
+                title="Doctor  Console"
+                subtitle=""
                 icon={Stethoscope}
-                accentColor="#7c3aed"
-                badgeText="Doctor Portal"
+                accentColor="#0f766e"
+                headerBg="#00bfa5"
             />
             <div className="doctor-dashboard-container">
                 {/* Header */}
                 <div className="doctor-dash-header">
                     <div>
                         <h1>
-                            <Stethoscope className="icon-stethoscope" />
-                            Doctor Tele-Consultation Console
+                           
                         </h1>
-                        <p>Review patient symptom notes, evaluate Schedule H/H1 restricted items, and issue digital endorsements.</p>
+                        
                     </div>
                     <div className="doctor-filter-tabs">
                         {['Pending', 'Approved', 'Rejected', 'All'].map((tab) => (
@@ -196,14 +195,28 @@ const DoctorDashboard = () => {
                         )}
                     </div>
 
-                    {/* Detail & Decision Workspace */}
-                    <div className="consultation-detail-card">
-                        {selectedConsultation ? (
-                            <div className="detail-workspace">
-                                <div className="workspace-header">
-                                    <h3>Patient Consultation Detail</h3>
-                                    <span className="badge-rx-id">Ref: #{selectedConsultation._id.slice(-6).toUpperCase()}</span>
-                                </div>
+                    {/* Detail & Decision Workspace (Desktop inline / Mobile modal) */}
+                    <div
+                        className={`mobile-detail-modal-wrapper ${selectedConsultation ? 'open' : ''}`}
+                        onClick={() => setSelectedConsultation(null)}
+                    >
+                        <div className="consultation-detail-card" onClick={(e) => e.stopPropagation()}>
+                            {selectedConsultation ? (
+                                <div className="detail-workspace">
+                                    <div className="workspace-header">
+                                        <h3>Patient Consultation Detail</h3>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            <span className="badge-rx-id">Ref: #{selectedConsultation._id.slice(-6).toUpperCase()}</span>
+                                            <button
+                                                type="button"
+                                                className="mobile-detail-close-btn"
+                                                onClick={() => setSelectedConsultation(null)}
+                                                aria-label="Close detail"
+                                            >
+                                                <X size={18} />
+                                            </button>
+                                        </div>
+                                    </div>
 
                                 {/* Patient Profile Card */}
                                 <div className="patient-quick-card">
@@ -415,6 +428,7 @@ const DoctorDashboard = () => {
                                 <p>Choose a ticket from the left queue to review patient details and approve prescription dispensing.</p>
                             </div>
                         )}
+                        </div>
                     </div>
                 </div>
             </div>

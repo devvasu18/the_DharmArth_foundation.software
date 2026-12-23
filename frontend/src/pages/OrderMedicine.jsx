@@ -1281,8 +1281,9 @@ const OrderMedicine = () => {
             }
             return Number(feeVal.toFixed(2));
         }
-        if (subtotal <= 0) return 0;
-        return subtotal * ((pharmacyConfig.platformFeePercent || 0) / 100);
+        const rawSub = calculateRawMedicineSubtotal(items);
+        if (rawSub <= 0) return 0;
+        return Number((rawSub * ((pharmacyConfig.platformFeePercent || 0) / 100)).toFixed(2));
     };
 
     const activeCheckoutDeliveryMode = selectedPrescription?.deliveryMode || deliveryMode;

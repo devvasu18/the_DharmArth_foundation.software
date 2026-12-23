@@ -23,6 +23,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import RazorpayCheckout from 'react-native-razorpay';
+import { formatRazorpayError } from '../src/utils/razorpayError';
 import api, { API_BASE_URL } from '../src/services/api';
 import { useAuth } from '../src/context/AuthContext';
 import { useTranslation } from '../src/context/LanguageContext';
@@ -640,9 +641,10 @@ export default function OrderMedicineScreen() {
       .filter(i => i.fulfillmentStatus === 'Shortlisted' && Number(i.price) > 0)
       .reduce((s, i) => s + (Number(i.price) || 0), 0);
     const hasShortlisted = shortlistedTotal > 0 || items.some(i => i.fulfillmentStatus === 'Shortlisted');
+    const rawSub = inStockSub + shortlistedTotal;
     const shortlistedAdv = Number((shortlistedTotal * 0.5).toFixed(2));
     const sub = inStockSub + shortlistedAdv;
-    const pFee = sub > 0 ? sub * ((pharmacyConfig?.platformFeePercent || 0) / 100) : 0;
+    const pFee = rawSub > 0 ? Number((rawSub * ((pharmacyConfig?.platformFeePercent || 0) / 100)).toFixed(2)) : 0;
 
     let dFee = 0;
     if (sub > 0) {
@@ -779,9 +781,8 @@ export default function OrderMedicineScreen() {
         Alert.alert('Verification Failed', 'Could not verify payment.');
       }
     } catch (e) {
-      if (e?.code !== 2) {
-        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Payment cancelled or failed.');
-      }
+      const msg = formatRazorpayError(e);
+      if (msg) Alert.alert('Payment Error', msg);
     } finally {
       setCheckoutLoading(false);
     }
@@ -827,9 +828,8 @@ export default function OrderMedicineScreen() {
         fetchHistory();
       }
     } catch (e) {
-      if (e?.code !== 2) {
-        Alert.alert('Payment Error', e.response?.data?.message || e.description || 'Payment cancelled or failed.');
-      }
+      const msg = formatRazorpayError(e);
+      if (msg) Alert.alert('Payment Error', msg);
     } finally {
       setPayingOrderId(null);
     }

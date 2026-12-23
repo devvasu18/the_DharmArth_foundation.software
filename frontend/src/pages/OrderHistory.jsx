@@ -41,6 +41,81 @@ const OrderHistory = () => {
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [showTrackerModal, setShowTrackerModal] = useState(false);
     const [imageModalSrc, setImageModalSrc] = useState(null);
+    const [payingOrderId, setPayingOrderId] = useState(null);
+
+    const loadRazorpay = () => new Promise((resolve) => {
+        if (window.Razorpay) return resolve(true);
+        const script = document.createElement('script');
+        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        script.onload = () => resolve(true);
+        script.onerror = () => resolve(false);
+        document.body.appendChild(script);
+    });
+
+    const handlePayPendingBalance = async (order) => {
+        const bal = Number(order?.advancePaymentDetails?.balanceDue) || 0;
+        if (!order || bal <= 0) return;
+        setPayingOrderId(order._id);
+        try {
+            const { data: rzpOrder } = await api.post('/payment/create-order', {
+                amount: bal,
+                orderId: order._id,
+                type: 'order_balance',
+                userId: order.user?._id || order.user,
+                email: order.user?.email || 'guest@dharmarth.org',
+                contact: order.shippingAddress?.phone || order.user?.mobile
+            });
+
+            const isLoaded = await loadRazorpay();
+            if (!isLoaded) {
+                toast.error('Razorpay SDK failed to load. Please check your internet connection.');
+                setPayingOrderId(null);
+                return;
+            }
+
+            const options = {
+                key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+                amount: rzpOrder.amount,
+                currency: rzpOrder.currency,
+                name: 'The Dharmarth Medical Foundation',
+                description: `Pending Balance for Order #${order._id.slice(-6).toUpperCase()}`,
+                order_id: rzpOrder.order_id,
+                handler: async (response) => {
+                    try {
+                        const { data: verifyData } = await api.post('/payment/verify-payment', {
+                            razorpay_order_id: response.razorpay_order_id,
+                            razorpay_payment_id: response.razorpay_payment_id,
+                            razorpay_signature: response.razorpay_signature
+                        });
+                        if (verifyData.success) {
+                            toast.success(isHindi ? 'शेष भुगतान सफल रहा!' : 'Pending payment completed!');
+                            await fetchHistory();
+                        } else {
+                            toast.error('Payment verification failed.');
+                        }
+                    } catch (err) {
+                        toast.error('Error verifying payment.');
+                    } finally {
+                        setPayingOrderId(null);
+                    }
+                },
+                prefill: {
+                    name: order.user?.name || '',
+                    contact: order.shippingAddress?.phone || order.user?.mobile || ''
+                },
+                theme: { color: '#00bfa5' },
+                modal: {
+                    ondismiss: () => setPayingOrderId(null)
+                }
+            };
+
+            const rzp = new window.Razorpay(options);
+            rzp.open();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to initiate balance payment');
+            setPayingOrderId(null);
+        }
+    };
 
     useEffect(() => {
         fetchHistory();
@@ -297,7 +372,12 @@ const OrderHistory = () => {
                                     <span style={{ color: '#94a3b8' }}>{t('orderHistory.placeOrderToTrack')}</span>
                                 </div>
                             ) : (
-                                myOrders.map(order => (
+                                myOrders.map(order => {
+                                    const bal = Number(order.advancePaymentDetails?.balanceDue) || 0;
+                                    const isAdv = Boolean(order.advancePaymentDetails?.isAdvanceOrder);
+                                    const canPayPending = isAdv && bal > 0 && Boolean(order.advancePaymentDetails?.restockedNotifiedAt);
+
+                                    return (
                                     <div key={order._id} className="order-card-premium history-item-card">
                                         <div
                                             className={`presc-thumb ${!order.prescription?.image ? 'order-package-icon' : ''}`}
@@ -333,6 +413,34 @@ const OrderHistory = () => {
                                                 </div>
                                                 {getOrderStatusBadge(order.status)}
                                             </div>
+
+                                            {canPayPending && (
+                                                <div style={{ marginTop: '10px', padding: '12px 14px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fcd34d', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                                                    <div>
+                                                        <div style={{ fontSize: '13px', fontWeight: '800', color: '#92400e' }}>
+                                                            {isHindi ? `शेष राशि देय: ₹${bal.toFixed(2)}` : `Pending Balance Due: ₹${bal.toFixed(2)}`}
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handlePayPendingBalance(order)}
+                                                        disabled={payingOrderId === order._id}
+                                                        style={{ background: '#d97706', color: '#fff', border: 'none', borderRadius: '10px', padding: '8px 14px', fontWeight: '800', fontSize: '13px', cursor: 'pointer', boxShadow: '0 2px 6px rgba(217,119,6,0.25)' }}
+                                                    >
+                                                        {payingOrderId === order._id
+                                                            ? (isHindi ? 'भुगतान खुल रहा है...' : 'Opening Payment...')
+                                                            : (isHindi ? `शेष ₹${bal.toFixed(2)} का भुगतान करें` : `Pay Pending ₹${bal.toFixed(2)}`)}
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {isAdv && bal > 0 && !order.advancePaymentDetails?.restockedNotifiedAt && (
+                                                <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '10px', background: '#eff6ff', border: '1px solid #bfdbfe', fontSize: '12px', color: '#1d4ed8', fontWeight: '600' }}>
+                                                    {isHindi
+                                                        ? `अनुमानित शेष राशि: ₹${bal.toFixed(2)} — स्टॉक आने के बाद भुगतान सक्रिय होगा।`
+                                                        : `Estimated remaining balance: ₹${bal.toFixed(2)} — Payment will enable once stock arrives.`}
+                                                </div>
+                                            )}
 
                                             <div className="meta-footer history-action-row">
                                                 <button
@@ -377,7 +485,8 @@ const OrderHistory = () => {
                                             </div>
                                         </div>
                                     </div>
-                                ))
+                                    );
+                                })
                             )
                         )}
                     </div>

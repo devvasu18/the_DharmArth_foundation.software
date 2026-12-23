@@ -60,11 +60,12 @@ exports.createOrder = async (req, res) => {
             if (deliveryMode && ['Home Delivery', 'Bus / Partner Shop Pickup'].includes(deliveryMode)) {
                 prescription.deliveryMode = deliveryMode;
             }
+            const effectiveAddr = shippingAddress || prescription.pendingShippingAddress;
 
             let deliveryCharge = 0;
             if (effectiveDeliveryMode === 'Home Delivery') {
                 const delhiveryService = require('../services/delhiveryService');
-                const destPin = String((shippingAddress || prescription.pendingShippingAddress)?.zip || '').replace(/\D/g, '').slice(0, 6);
+                const destPin = String(effectiveAddr?.zip || '').replace(/\D/g, '').slice(0, 6);
                 if (destPin.length !== 6) {
                     return res.status(400).json({ success: false, message: 'A valid 6-digit pincode is required for Door-to-Door (Delhivery) delivery.' });
                 }

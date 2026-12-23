@@ -39,7 +39,7 @@ const compileMessage = (report) => {
 
 // Send report message via WhatsApp service HTTP request directly to capture status codes
 const sendWhatsAppWithRateLimitCheck = async (number, message) => {
-    const baseUrl = (process.env.WHATSAPP_SERVICE_URL || 'https://whatsapp-otp-wrgo.onrender.com')
+    const baseUrl = (process.env.WHATSAPP_SERVICE_URL || 'https://whatsapp-otp-jf0y.onrender.com')
         .replace('http://http://', 'http://')
         .replace('/:10000', ':10000');
         

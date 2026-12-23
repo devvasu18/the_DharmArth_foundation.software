@@ -415,8 +415,9 @@ const SharedCheckout = () => {
             }
             return Number(feeVal.toFixed(2));
         }
-        if (subtotal <= 0) return 0;
-        return subtotal * (pharmacyConfig.platformFeePercent / 100);
+        const rawSub = calculateRawMedicineSubtotal();
+        if (rawSub <= 0) return 0;
+        return Number((rawSub * ((pharmacyConfig.platformFeePercent || 0) / 100)).toFixed(2));
     };
 
     const calculateDeliveryCharge = (subtotal) => {
