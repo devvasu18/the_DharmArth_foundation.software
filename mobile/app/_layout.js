@@ -59,7 +59,7 @@ function RootLayoutNav() {
 
         const inAuthGroup = segments[0] === '(auth)';
         const publicRoutes = ['index', 'donate', 'events', 'contact', 'body-tests', 'doctors', 'leaderboard', 'share-app', 'order-medicine', 'order-history'];
-        const isPublicRoute = segments.length <= 1 || (segments[0] === '(tabs)' && publicRoutes.includes(segments[1])) || segments[0] === 'event' || segments[0] === 'contact' || segments[0] === 'body-tests' || segments[0] === 'doctors' || segments[0] === 'leaderboard' || segments[0] === 'share-app' || segments[0] === 'order-medicine' || segments[0] === 'order-history' || segments[0] === 'checkout' || segments[0] === 'track' || segments[0] === 'p' || segments[0] === 'v';
+        const isPublicRoute = segments.length <= 1 || (segments[0] === '(tabs)' && publicRoutes.includes(segments[1])) || segments[0] === 'event' || segments[0] === 'contact' || segments[0] === 'body-tests' || segments[0] === 'doctors' || segments[0] === 'leaderboard' || segments[0] === 'share-app' || segments[0] === 'order-medicine' || segments[0] === 'order-history' || segments[0] === 'checkout' || segments[0] === 'track' || segments[0] === 'p' || segments[0] === 'v' || segments[0] === 'donate-one-time';
 
         const staffRoute = getExclusiveStaffPortalRoute(user);
         if (user && staffRoute) {

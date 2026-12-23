@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -14,6 +14,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from '../src/context/LanguageContext';
+import api from '../src/services/api';
+
+const SLIDER_CACHE_KEY = 'home_sliders_cache_v1';
+const CROWD_CACHE_KEY = 'home_crowdfunding_cache_v1';
+
+const optimizeSliderUrl = (url) => {
+  if (!url || typeof url !== 'string') return url;
+  if (url.includes('res.cloudinary.com') && url.includes('/image/upload/') && !url.includes('/image/upload/w_')) {
+    return url.replace('/image/upload/', '/image/upload/w_900,q_auto,f_auto/');
+  }
+  return url;
+};
 
 const { width, height } = Dimensions.get('window');
 
@@ -62,6 +74,44 @@ export default function OnboardingScreen() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const scrollX = useRef(new Animated.Value(0)).current;
   const slidesRef = useRef(null);
+
+  // Silently preload Home hero slider & crowdfunding data + images during onboarding
+  useEffect(() => {
+    let mounted = true;
+    const preloadHomeScrollers = async () => {
+      try {
+        const [sliderRes, crowdRes] = await Promise.all([
+          api.get('/content/sliders').catch(() => null),
+          api.get('/content/crowdfunding').catch(() => null),
+        ]);
+        if (!mounted) return;
+
+        if (sliderRes?.data && Array.isArray(sliderRes.data)) {
+          AsyncStorage.setItem(SLIDER_CACHE_KEY, JSON.stringify(sliderRes.data)).catch(() => {});
+          sliderRes.data
+            .filter(s => s.isVisible !== false && (s.type === 'image' || !s.type) && s.imageUrl)
+            .forEach(s => {
+              Image.prefetch(optimizeSliderUrl(s.imageUrl)).catch(() => {});
+            });
+        }
+
+        if (crowdRes?.data && Array.isArray(crowdRes.data)) {
+          AsyncStorage.setItem(CROWD_CACHE_KEY, JSON.stringify(crowdRes.data)).catch(() => {});
+          crowdRes.data
+            .filter(s => s.imageUrl)
+            .forEach(s => {
+              Image.prefetch(optimizeSliderUrl(s.imageUrl)).catch(() => {});
+            });
+        }
+      } catch {
+        // Silent background preload; ignore errors
+      }
+    };
+    preloadHomeScrollers();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const viewableItemsChanged = useRef(({ viewableItems }) => {
     if (viewableItems && viewableItems.length > 0) {
