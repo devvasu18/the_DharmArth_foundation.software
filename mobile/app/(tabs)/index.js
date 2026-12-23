@@ -20,6 +20,8 @@ import api from '../../src/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import DoctorSvg from '../../src/components/DoctorSvg';
 import CapsuleSvg from '../../src/components/CapsuleSvg';
 import XRaySvg from '../../src/components/XRaySvg';
@@ -574,6 +576,7 @@ const LandingScreen = () => {
             const oneTimeShareUrl = referralCode
               ? `https://thedharmarth.com/donate-one-time?ref=${referralCode}`
               : 'https://thedharmarth.com/donate-one-time';
+            const oneTimeQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(oneTimeShareUrl)}`;
             const handleCopyOneTimeLink = () => {
               Clipboard.setString(oneTimeShareUrl);
               Alert.alert(
@@ -595,6 +598,42 @@ const LandingScreen = () => {
                 console.error(err);
               }
             };
+            const handleDownloadOneTimeQr = async () => {
+              if (!user) {
+                Alert.alert(
+                  locale === 'hi' ? 'त्रुटि' : 'Error',
+                  locale === 'hi' ? 'कृपया अपना क्यूआर कोड डाउनलोड करने के लिए लॉगिन करें' : 'Please login to download your QR code'
+                );
+                return;
+              }
+              try {
+                Alert.alert(
+                  locale === 'hi' ? 'डाउनलोड हो रहा है' : 'Downloading',
+                  locale === 'hi' ? 'कृपया प्रतीक्षा करें, क्यूआर कोड डाउनलोड हो रहा है...' : 'Please wait while the QR Code is downloading...'
+                );
+                const localUri = FileSystem.cacheDirectory + `onetime_referral_qr_${referralCode}.png`;
+                const downloadRes = await FileSystem.downloadAsync(oneTimeQrUrl, localUri);
+                if (downloadRes.status === 200) {
+                  if (await Sharing.isAvailableAsync()) {
+                    await Sharing.shareAsync(downloadRes.uri, {
+                      mimeType: 'image/png',
+                      dialogTitle: locale === 'hi' ? 'क्यूआर कोड सहेजें या साझा करें' : 'Save or Share QR Code',
+                      UTI: 'public.png'
+                    });
+                  } else {
+                    Alert.alert(
+                      locale === 'hi' ? 'सफलता' : 'Success',
+                      locale === 'hi' ? 'क्यूआर कोड सफलतापूर्वक डाउनलोड हो गया!' : 'QR Code downloaded successfully!'
+                    );
+                  }
+                } else {
+                  Alert.alert(locale === 'hi' ? 'त्रुटि' : 'Error', `Failed to download QR Code. Status: ${downloadRes.status}`);
+                }
+              } catch (error) {
+                console.error('Download Error:', error);
+                Alert.alert(locale === 'hi' ? 'त्रुटि' : 'Error', `Failed to download: ${error.message || 'Unknown error'}`);
+              }
+            };
             return (
               <FAQItem
                 key="fixed-share-one-time-link-faq"
@@ -605,12 +644,9 @@ const LandingScreen = () => {
                 }
                 answer={
                   locale === 'hi'
-                    ? 'नीचे दिए गए लिंक को कॉपी करें या अपने दोस्तों के साथ सीधे साझा करें।'
-                    : 'Copy the one-time donation link below or share it directly with your friends.'
+                    ? 'नीचे दिए गए लिंक को कॉपी करें, अपने दोस्तों के साथ सीधे साझा करें, या इसका QR कोड डाउनलोड करें।'
+                    : 'Copy the one-time donation link below, share it directly with your friends, or download its QR code.'
                 }
-                ctaLabel={locale === 'hi' ? 'लिंक साझा करें' : 'Share Link'}
-                ctaIcon="share-social-outline"
-                onCtaPress={handleShareOneTimeLink}
               >
                 <View
                   style={{
@@ -638,6 +674,46 @@ const LandingScreen = () => {
                     activeOpacity={0.7}
                   >
                     <Ionicons name="copy-outline" size={20} color="#00bfa5" />
+                  </TouchableOpacity>
+                </View>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
+                  <TouchableOpacity
+                    onPress={handleShareOneTimeLink}
+                    activeOpacity={0.85}
+                    style={{
+                      backgroundColor: '#0f766e',
+                      paddingVertical: 10,
+                      paddingHorizontal: 14,
+                      borderRadius: 10,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Ionicons name="share-social-outline" size={16} color="#fff" />
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+                      {locale === 'hi' ? 'लिंक साझा करें' : 'Share Link'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleDownloadOneTimeQr}
+                    activeOpacity={0.85}
+                    style={{
+                      backgroundColor: '#6366f1',
+                      paddingVertical: 10,
+                      paddingHorizontal: 14,
+                      borderRadius: 10,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Ionicons name="qr-code-outline" size={16} color="#fff" />
+                    <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>
+                      {locale === 'hi' ? 'QR डाउनलोड करें' : 'Download QR'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </FAQItem>
