@@ -295,9 +295,6 @@ const AdminPharmacyOrders = () => {
                                                 {order.status === 'Ready for Packing' && Number(order.advancePaymentDetails?.balanceDue || 0) > 0 && order.paymentDetails?.method !== 'PARTNER_COD' && (
                                                     <span className="ready-tag" style={{ background: '#fef2f2', color: '#b91c1c', fontSize: '11px', padding: '4px 8px' }}>Balance Due</span>
                                                 )}
-                                                {order.status === 'Ready for Dispatch' && (
-                                                    <span className="ready-tag" style={{ background: '#eff6ff', color: '#1d4ed8', fontSize: '11px', padding: '4px 8px' }}>Awaiting Dispatch</span>
-                                                )}
                                                 {order.partnerShop?.codCollected && order.partnerShop?.adminSettlementStatus === 'Pending' && (
                                                     <span
                                                         className="ready-tag"
