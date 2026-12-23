@@ -346,4 +346,47 @@ router.get('/settlement-summary', protect, requirePartner, async (req, res) => {
     }
 });
 
+/**
+ * @desc    Admin: Get pending COD cash balance to collect from each Village Partner
+ * @route   GET /api/partner-shop/admin/pending-balances
+ * @access  Private (Admin)
+ */
+router.get('/admin/pending-balances', protect, async (req, res) => {
+    try {
+        const pendingOrders = await Order.find({
+            'partnerShop.codCollected': true,
+            'partnerShop.adminSettlementStatus': { $ne: 'Settled' }
+        }).select('partnerShop').lean();
+
+        const byPartnerId = {};
+        const byMobile = {};
+
+        for (const ord of pendingOrders) {
+            const ps = ord.partnerShop || {};
+            const amt = Number(ps.amountAdminToCollectFromPartner || ps.codAmount || 0);
+            if (amt <= 0) continue;
+
+            if (ps.partnerUserId) {
+                const key = String(ps.partnerUserId);
+                if (!byPartnerId[key]) byPartnerId[key] = { pendingAmount: 0, orderCount: 0 };
+                byPartnerId[key].pendingAmount = Number((byPartnerId[key].pendingAmount + amt).toFixed(2));
+                byPartnerId[key].orderCount += 1;
+            }
+            if (ps.partnerMobile) {
+                const mob = String(ps.partnerMobile).replace(/\D/g, '').slice(-10);
+                if (mob) {
+                    if (!byMobile[mob]) byMobile[mob] = { pendingAmount: 0, orderCount: 0 };
+                    byMobile[mob].pendingAmount = Number((byMobile[mob].pendingAmount + amt).toFixed(2));
+                    byMobile[mob].orderCount += 1;
+                }
+            }
+        }
+
+        res.json({ byPartnerId, byMobile });
+    } catch (error) {
+        console.error('Error computing partner pending balances:', error);
+        res.status(500).json({ message: 'Failed to compute partner pending balances' });
+    }
+});
+
 module.exports = router;

@@ -46,6 +46,7 @@ const AdminCreateDeliveryBoy = () => {
     const [showPassword, setShowPassword] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
     const [staffList, setStaffList] = useState([]);
+    const [partnerBalances, setPartnerBalances] = useState({ byPartnerId: {}, byMobile: {} });
     const [roleFilter, setRoleFilter] = useState('ALL');
     const [formData, setFormData] = useState({
         name: '',
@@ -108,7 +109,10 @@ const AdminCreateDeliveryBoy = () => {
     const fetchStaff = async () => {
         setFetching(true);
         try {
-            const res = await api.get('/users/staff');
+            const [res, balRes] = await Promise.all([
+                api.get('/users/staff'),
+                api.get('/partner-shop/admin/pending-balances').catch(() => ({ data: { byPartnerId: {}, byMobile: {} } }))
+            ]);
             const filtered = (res.data || []).filter(staff =>
                 staff.roles && staff.roles.some(r => {
                     const n = String(r.name || '').toLowerCase();
@@ -116,6 +120,7 @@ const AdminCreateDeliveryBoy = () => {
                 })
             );
             setStaffList(filtered);
+            setPartnerBalances(balRes?.data || { byPartnerId: {}, byMobile: {} });
         } catch (error) {
             console.error('Error fetching staff', error);
             toast.error('Failed to load staff accounts.');
@@ -596,6 +601,31 @@ const AdminCreateDeliveryBoy = () => {
                                                 Shop: {staff.assignedShopName || staff.name} ({staff.assignedVillage || 'N/A'})
                                             </div>
                                         )}
+                                        {(staff.roles || []).some(r => String(r?.name || '').toLowerCase().includes('partner')) && (() => {
+                                            const cleanMob = String(staff.mobile || '').replace(/\D/g, '').slice(-10);
+                                            const balInfo = partnerBalances.byPartnerId?.[staff._id] || partnerBalances.byMobile?.[cleanMob];
+                                            const pendingAmt = Number(balInfo?.pendingAmount || 0);
+                                            const orderCnt = Number(balInfo?.orderCount || 0);
+                                            return pendingAmt > 0 ? (
+                                                <div style={{
+                                                    display: 'inline-block',
+                                                    marginTop: '5px',
+                                                    padding: '2px 8px',
+                                                    borderRadius: '6px',
+                                                    background: '#fffbeb',
+                                                    border: '1px solid #fcd34d',
+                                                    color: '#b45309',
+                                                    fontSize: '0.76rem',
+                                                    fontWeight: '700'
+                                                }}>
+                                                    Cash Due to Admin: ₹{pendingAmt.toFixed(2)} ({orderCnt} {orderCnt === 1 ? 'order' : 'orders'})
+                                                </div>
+                                            ) : (
+                                                <div style={{ fontSize: '0.75rem', color: '#047857', fontWeight: '600', marginTop: '4px' }}>
+                                                    Cash Due to Admin: ₹0.00
+                                                </div>
+                                            );
+                                        })()}
                                     </td>
                                     <td>{staff.mobile}</td>
                                     <td>

@@ -98,21 +98,16 @@ const PartnerShopDashboard = () => {
     return (
         <div className="partner-shop-layout">
             <StaffPortalHeader
-                title="Village Partner Drop-off Console"
-                subtitle="Manage incoming transit bus deliveries, verify OTPs & collect COD"
+                title="Village Partner"
                 icon={Store}
-                accentColor="#059669"
-                badgeText={user?.assignedShopName || user?.assignedVillage ? `${user.assignedShopName || user.assignedVillage}` : 'Partner Portal'}
+                accentColor="#047857"
+                headerBg="#059669"
             />
             <div className="partner-shop-container">
                 {/* Header */}
                 <div className="partner-shop-header">
                     <div className="header-title">
-                        <Store className="store-icon" />
-                        <div>
-                            <h1>Village Partner Drop-off Console</h1>
-                            <p>Manage incoming transit bus deliveries, verify customer OTPs, and collect Partner Cash-on-Delivery.</p>
-                        </div>
+                       
                     </div>
                     <div className="cod-summary-badge">
                         <IndianRupee className="rupee-icon" />

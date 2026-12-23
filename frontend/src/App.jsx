@@ -223,7 +223,7 @@ function App() {
   return (
     <AuthProvider>
       <ConfirmProvider>
-        <Toaster position="top-right" />
+        <Toaster position="top-right" containerStyle={{ zIndex: 999999 }} />
         <RouterProvider router={router} />
       </ConfirmProvider>
     </AuthProvider>

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api, { API_BASE_URL } from '../../services/api';
-import SwitchDeliveryModal from '../common/SwitchDeliveryModal';
 import { formatShippingAddress } from '../../utils/addressHelper';
 import { 
     ShoppingBag, 
@@ -51,7 +50,6 @@ const AdminPharmacyOrders = () => {
     const [statusFilter, setStatusFilter] = useState('All');
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [switchModal, setSwitchModal] = useState({ isOpen: false, order: null, targetMode: 'Home Delivery', loading: false });
     const [imageModalSrc, setImageModalSrc] = useState(null);
     const { showAlert } = useConfirm();
 
@@ -287,16 +285,6 @@ const AdminPharmacyOrders = () => {
                                                         Half Payment Pending (₹{Number(order.advancePaymentDetails.balanceDue).toFixed(2)})
                                                     </span>
                                                 )}
-                                                {order.packingDetails?.packedByName && (
-                                                    <span style={{ fontSize: '11px', color: '#475569', fontWeight: 600 }}>
-                                                        Packed by: {order.packingDetails.packedByName}
-                                                    </span>
-                                                )}
-                                                {order.packingDetails?.dispatchedByName && (
-                                                    <span style={{ fontSize: '11px', color: '#0369a1', fontWeight: 600 }}>
-                                                        Dispatched by: {order.packingDetails.dispatchedByName}
-                                                    </span>
-                                                )}
                                             </div>
                                         </td>
                                         <td>
@@ -304,31 +292,27 @@ const AdminPharmacyOrders = () => {
                                                 {order.status === 'Payment Pending' && (
                                                     <span className="ready-tag" style={{ background: '#fef3c7', color: '#b45309', fontSize: '11px', padding: '4px 8px' }}>Awaiting Payment</span>
                                                 )}
-                                                {order.status === 'Processing' && (
-                                                    <button 
-                                                        className="btn-verify" 
-                                                        title="Start Packing"
-                                                        style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '5px 10px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 700, width: 'auto' }}
-                                                        onClick={() => handleUpdateStatus(order._id, 'Ready for Packing', 'Marked as Ready for Packing')}
-                                                    >
-                                                        <Package size={14} /> Start Packing
-                                                    </button>
-                                                )}
-                                                {order.status === 'Ready for Packing' && !(Number(order.advancePaymentDetails?.balanceDue || 0) > 0 && order.paymentDetails?.method !== 'PARTNER_COD') && (
-                                                    <button 
-                                                        className="btn-verify" 
-                                                        title="Mark Ready for Dispatch"
-                                                        style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '5px 10px', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', fontWeight: 700, width: 'auto' }}
-                                                        onClick={() => handleUpdateStatus(order._id, 'Ready for Dispatch', 'Marked as Ready for Dispatch')}
-                                                    >
-                                                        <Truck size={14} /> Ready for Dispatch
-                                                    </button>
-                                                )}
                                                 {order.status === 'Ready for Packing' && Number(order.advancePaymentDetails?.balanceDue || 0) > 0 && order.paymentDetails?.method !== 'PARTNER_COD' && (
                                                     <span className="ready-tag" style={{ background: '#fef2f2', color: '#b91c1c', fontSize: '11px', padding: '4px 8px' }}>Balance Due</span>
                                                 )}
                                                 {order.status === 'Ready for Dispatch' && (
                                                     <span className="ready-tag" style={{ background: '#eff6ff', color: '#1d4ed8', fontSize: '11px', padding: '4px 8px' }}>Awaiting Dispatch</span>
+                                                )}
+                                                {order.partnerShop?.codCollected && order.partnerShop?.adminSettlementStatus === 'Pending' && (
+                                                    <span
+                                                        className="ready-tag"
+                                                        style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fcd34d', fontSize: '11px', padding: '4px 8px', fontWeight: 700 }}
+                                                    >
+                                                        Collect ₹{Number(order.partnerShop.amountAdminToCollectFromPartner || order.partnerShop.codAmount || 0).toFixed(0)} from Partner
+                                                    </span>
+                                                )}
+                                                {order.partnerShop?.codCollected && order.partnerShop?.adminSettlementStatus === 'Settled' && (
+                                                    <span
+                                                        className="ready-tag"
+                                                        style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', fontSize: '11px', padding: '4px 8px', fontWeight: 700 }}
+                                                    >
+                                                        Partner Settled ✓
+                                                    </span>
                                                 )}
                                                 <button 
                                                     className="btn-view" 
@@ -511,39 +495,6 @@ const AdminPharmacyOrders = () => {
                                         </section>
                                     )}
 
-                                    {!selectedOrder.delhiveryDetails?.waybill && !['In Transit', 'Reached Destination', 'Arrived at Partner Shop', 'Ready for Direct Bus Pickup', 'Out for Delivery', 'Delivered', 'Cancelled'].includes(selectedOrder.status) && (
-                                        <section className="customer-info-pane" style={{borderColor: '#cbd5e1', background: '#f8fafc', marginBottom: '12px'}}>
-                                            <div className="pane-header" style={{background: '#f1f5f9', borderBottomColor: '#e2e8f0'}}>
-                                                <div className="icon-circle" style={{background: '#475569', color: 'white'}}><Truck size={18}/></div>
-                                                <h3>Delivery Method (Pre-Dispatch Switch)</h3>
-                                            </div>
-                                            <div className="pane-content" style={{fontSize: '12px'}}>
-                                                <div style={{marginBottom: '8px'}}>
-                                                    <strong>Current Mode:</strong> {selectedOrder.deliveryMode === 'Home Delivery' ? 'Door-to-Door (Delhivery)' : `${selectedOrder.deliveryMode || 'Bus / Partner Shop Pickup'} (${selectedOrder.busPickupType || 'Partner Shop'})`}
-                                                </div>
-                                                <div style={{display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center'}}>
-                                                    {selectedOrder.deliveryMode !== 'Home Delivery' ? (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setSwitchModal({ isOpen: true, order: selectedOrder, targetMode: 'Home Delivery', loading: false })}
-                                                            style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
-                                                        >
-                                                            Switch to Home Delivery (Delhivery)
-                                                        </button>
-                                                    ) : (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setSwitchModal({ isOpen: true, order: selectedOrder, targetMode: 'Bus / Partner Shop Pickup', loading: false })}
-                                                            style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
-                                                        >
-                                                            Switch to Bus / Partner Shop Pickup
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </section>
-                                    )}
-
                                     {selectedOrder.deliveryMode === 'Home Delivery' && (
                                         <section className="customer-info-pane" style={{borderColor: '#0ea5e9', background: '#f0f9ff', marginBottom: '12px'}}>
                                             <div className="pane-header" style={{background: '#e0f2fe', borderBottomColor: '#bae6fd'}}>
@@ -562,82 +513,11 @@ const AdminPharmacyOrders = () => {
                                                     </div>
                                                 </div>
                                                 {selectedOrder.delhiveryDetails?.courierStatusLocation && (
-                                                    <div className="data-row" style={{marginBottom: '10px'}}>
+                                                    <div className="data-row">
                                                         <span className="data-label" style={{color: '#0369a1'}}>Last Scan Location</span>
                                                         <span className="data-value" style={{color: '#0c4a6e'}}>{selectedOrder.delhiveryDetails.courierStatusLocation}</span>
                                                     </div>
                                                 )}
-                                                <div style={{display: 'flex', gap: '8px', flexWrap: 'wrap'}}>
-                                                    {!selectedOrder.delhiveryDetails?.waybill && (
-                                                        (Number(selectedOrder.advancePaymentDetails?.balanceDue || 0) > 0 && selectedOrder.paymentDetails?.method !== 'PARTNER_COD') ? (
-                                                            <div style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '8px 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}>
-                                                                ⚠️ Full Payment Required before Delhivery dispatch (Balance Due: ₹{Number(selectedOrder.advancePaymentDetails.balanceDue).toFixed(2)})
-                                                            </div>
-                                                        ) : (
-                                                            <button
-                                                                type="button"
-                                                                onClick={async () => {
-                                                                    try {
-                                                                        const res = await api.post(`/delivery/orders/${selectedOrder._id}/delhivery/create`);
-                                                                        const updated = res.data.order;
-                                                                        setSelectedOrder(updated);
-                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
-                                                                        toast.success(`Delhivery AWB generated: ${res.data.waybill}`);
-                                                                    } catch (e) {
-                                                                        toast.error(e.response?.data?.message || 'Failed to create Delhivery shipment');
-                                                                    }
-                                                                }}
-                                                                style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
-                                                            >
-                                                                Create Delhivery Shipment (Generate AWB)
-                                                            </button>
-                                                        )
-                                                    )}
-                                                    {selectedOrder.delhiveryDetails?.waybill && (
-                                                        <>
-                                                            <button
-                                                                type="button"
-                                                                onClick={async () => {
-                                                                    try {
-                                                                        const res = await api.get(`/delivery/orders/${selectedOrder._id}/delhivery/track`);
-                                                                        const updated = res.data.order;
-                                                                        setSelectedOrder(updated);
-                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
-                                                                        toast.success(`Synced: ${res.data.tracking?.courierStatus || updated.status}`);
-                                                                    } catch (e) {
-                                                                        toast.error(e.response?.data?.message || 'Tracking sync failed');
-                                                                    }
-                                                                }}
-                                                                style={{ background: '#0d9488', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
-                                                            >
-                                                                Sync Delhivery Tracking
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={async () => {
-                                                                    try {
-                                                                        const res = await api.get(`/delivery/orders/${selectedOrder._id}/delhivery/label`);
-                                                                        const pkg = res.data?.packages?.[0];
-                                                                        if (pkg?.pdf_download_link) {
-                                                                            window.open(pkg.pdf_download_link, '_blank', 'noopener,noreferrer');
-                                                                        } else {
-                                                                            const win = window.open('', '_blank', 'width=500,height=650');
-                                                                            if (win) {
-                                                                                win.document.write(`<pre style="font-family:monospace;padding:16px;">${JSON.stringify(res.data, null, 2)}</pre>`);
-                                                                                win.print();
-                                                                            }
-                                                                        }
-                                                                    } catch (e) {
-                                                                        toast.error(e.response?.data?.message || 'Failed to fetch packing slip');
-                                                                    }
-                                                                }}
-                                                                style={{ background: '#334155', color: '#fff', border: 'none', padding: '7px 12px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}
-                                                            >
-                                                                Print Shipping Label
-                                                            </button>
-                                                        </>
-                                                    )}
-                                                </div>
                                             </div>
                                         </section>
                                     )}
@@ -693,35 +573,76 @@ const AdminPharmacyOrders = () => {
                                                         </span>
                                                     </div>
                                                 </div>
-                                                {selectedOrder.partnerShop && (selectedOrder.partnerShop.shopName || selectedOrder.partnerShop.amountAdminToCollectFromPartner > 0) && (
-                                                    <div style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px', marginBottom: '10px', fontSize: '12px' }}>
-                                                        <div><strong>Village Partner:</strong> {selectedOrder.partnerShop.shopName || 'N/A'} {selectedOrder.partnerShop.partnerMobile ? `(${selectedOrder.partnerShop.partnerMobile})` : ''}</div>
-                                                        <div><strong>To Collect from Customer:</strong> ₹{selectedOrder.partnerShop.amountToCollectFromCustomer || 0}</div>
-                                                        <div>
-                                                            <strong>Admin Collects from Partner:</strong> ₹{selectedOrder.partnerShop.amountAdminToCollectFromPartner || 0}
-                                                            {selectedOrder.partnerShop.adminSettlementStatus && ` (${selectedOrder.partnerShop.adminSettlementStatus})`}
+                                                {selectedOrder.partnerShop && (selectedOrder.partnerShop.shopName || selectedOrder.partnerShop.amountAdminToCollectFromPartner > 0 || selectedOrder.partnerShop.codCollected) && (() => {
+                                                    const ps = selectedOrder.partnerShop;
+                                                    const partnerDue = Number(ps.amountAdminToCollectFromPartner || ps.codAmount || 0);
+                                                    const isSettled = ps.adminSettlementStatus === 'Settled';
+                                                    const isPendingSettlement = ps.codCollected && ps.adminSettlementStatus === 'Pending';
+                                                    return (
+                                                        <div style={{ background: '#ffffff', border: `1px solid ${isPendingSettlement ? '#fcd34d' : (isSettled ? '#a7f3d0' : '#bfdbfe')}`, borderRadius: '12px', padding: '14px', marginBottom: '12px', boxShadow: '0 2px 8px rgba(15,23,42,0.04)' }}>
+                                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                                                                <div>
+                                                                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#0f172a' }}>
+                                                                        Village Partner: {ps.shopName || 'N/A'}
+                                                                    </div>
+                                                                    {ps.partnerMobile && (
+                                                                        <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px' }}>
+                                                                            Contact: {ps.partnerMobile}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                                <span style={{
+                                                                    padding: '3px 10px',
+                                                                    borderRadius: '999px',
+                                                                    fontSize: '11px',
+                                                                    fontWeight: 800,
+                                                                    background: isPendingSettlement ? '#fffbeb' : (isSettled ? '#ecfdf5' : '#f1f5f9'),
+                                                                    color: isPendingSettlement ? '#b45309' : (isSettled ? '#047857' : '#475569'),
+                                                                    border: `1px solid ${isPendingSettlement ? '#fcd34d' : (isSettled ? '#a7f3d0' : '#cbd5e1')}`
+                                                                }}>
+                                                                    {ps.adminSettlementStatus || 'Not Applicable'}
+                                                                </span>
+                                                            </div>
+
+                                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: isPendingSettlement || isSettled ? '10px' : '0' }}>
+                                                                <div style={{ background: '#f8fafc', padding: '8px 10px', borderRadius: '8px' }}>
+                                                                    <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>To Collect from Customer</div>
+                                                                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>₹{Number(ps.amountToCollectFromCustomer || 0).toFixed(2)}</div>
+                                                                </div>
+                                                                <div style={{ background: isPendingSettlement ? '#fffbeb' : '#f8fafc', padding: '8px 10px', borderRadius: '8px' }}>
+                                                                    <div style={{ fontSize: '11px', color: isPendingSettlement ? '#92400e' : '#64748b', fontWeight: 600 }}>Admin Collects from Partner</div>
+                                                                    <div style={{ fontSize: '14px', fontWeight: 800, color: isPendingSettlement ? '#b45309' : '#0f172a', marginTop: '2px' }}>₹{partnerDue.toFixed(2)}</div>
+                                                                </div>
+                                                            </div>
+
+                                                            {isPendingSettlement && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={async () => {
+                                                                        try {
+                                                                            const res = await api.post(`/partner-shop/orders/${selectedOrder._id}/settle-admin`, { settlementNote: 'Settled from Admin Panel' });
+                                                                            const updated = res.data.order;
+                                                                            setSelectedOrder(updated);
+                                                                            setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
+                                                                            toast.success('Partner COD settled with Admin!');
+                                                                        } catch (e) {
+                                                                            toast.error(e.response?.data?.message || 'Settlement failed');
+                                                                        }
+                                                                    }}
+                                                                    style={{ width: '100%', background: '#059669', color: '#fff', border: 'none', padding: '9px 14px', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '13px', boxShadow: '0 2px 6px rgba(5, 150, 105, 0.25)' }}
+                                                                >
+                                                                    Mark ₹{partnerDue.toFixed(2)} Cash Collected from Partner
+                                                                </button>
+                                                            )}
+
+                                                            {isSettled && (
+                                                                <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#047857', background: '#ecfdf5', padding: '7px 10px', borderRadius: '8px', textAlign: 'center' }}>
+                                                                    ✓ Settled with Admin{ps.settledToAdminAt ? ` on ${new Date(ps.settledToAdminAt).toLocaleDateString()}` : ''}
+                                                                </div>
+                                                            )}
                                                         </div>
-                                                        {selectedOrder.partnerShop.codCollected && selectedOrder.partnerShop.adminSettlementStatus === 'Pending' && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={async () => {
-                                                                    try {
-                                                                        const res = await api.post(`/partner-shop/orders/${selectedOrder._id}/settle-admin`, { settlementNote: 'Settled from Admin Panel' });
-                                                                        const updated = res.data.order;
-                                                                        setSelectedOrder(updated);
-                                                                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
-                                                                        toast.success('Partner COD settled with Admin!');
-                                                                    } catch (e) {
-                                                                        toast.error(e.response?.data?.message || 'Settlement failed');
-                                                                    }
-                                                                }}
-                                                                style={{ marginTop: '6px', background: '#059669', color: '#fff', border: 'none', padding: '5px 10px', borderRadius: '6px', cursor: 'pointer', fontWeight: 700 }}
-                                                            >
-                                                                Mark Cash Collected from Partner
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                )}
+                                                    );
+                                                })()}
                                                 <div style={{ background: '#fff', border: '1px solid #bfdbfe', borderRadius: '10px', padding: '10px', marginBottom: '10px', fontSize: '12px' }}>
                                                     <strong>Schedule / Delay Update & Actions</strong>
                                                     <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
@@ -831,6 +752,36 @@ const AdminPharmacyOrders = () => {
                                             </div>
                                         </section>
                                     )}
+                                    {(selectedOrder.packingDetails?.packedByName || selectedOrder.packingDetails?.dispatchedByName) && (
+                                        <section className="detail-section" style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px 16px' }}>
+                                            <div className="pane-header" style={{ marginBottom: '10px' }}>
+                                                <div className="icon-circle"><Package size={18}/></div>
+                                                <h3>Packing & Dispatch Logs</h3>
+                                            </div>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '13px' }}>
+                                                {selectedOrder.packingDetails?.packedByName && (
+                                                    <div style={{ color: '#334155', fontWeight: 600 }}>
+                                                        Packed by: <strong>{selectedOrder.packingDetails.packedByName}</strong>
+                                                        {selectedOrder.packingDetails.packedAt && (
+                                                            <span style={{ color: '#64748b', fontWeight: 500, marginLeft: '6px', fontSize: '12px' }}>
+                                                                ({new Date(selectedOrder.packingDetails.packedAt).toLocaleString()})
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
+                                                {selectedOrder.packingDetails?.dispatchedByName && (
+                                                    <div style={{ color: '#0369a1', fontWeight: 600 }}>
+                                                        Dispatched by: <strong>{selectedOrder.packingDetails.dispatchedByName}</strong>
+                                                        {selectedOrder.packingDetails.dispatchedAt && (
+                                                            <span style={{ color: '#64748b', fontWeight: 500, marginLeft: '6px', fontSize: '12px' }}>
+                                                                ({new Date(selectedOrder.packingDetails.dispatchedAt).toLocaleString()})
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </section>
+                                    )}
                                 </div>
 
                                 <section className="items-info-pane">
@@ -914,22 +865,6 @@ const AdminPharmacyOrders = () => {
                                     <CheckCircle size={18} /> Confirm Payment
                                 </button>
                             )}
-                            {selectedOrder.status === 'Processing' && (
-                                <button className="btn-glass-primary" style={{ background: '#3b82f6', color: '#ffffff' }} onClick={() => {
-                                    handleUpdateStatus(selectedOrder._id, 'Ready for Packing', 'Marked as Ready for Packing from details modal');
-                                    setIsModalOpen(false);
-                                }}>
-                                    <Package size={18} /> Mark Packed
-                                </button>
-                            )}
-                            {selectedOrder.status === 'Ready for Packing' && (
-                                <button className="btn-glass-primary" style={{ background: '#10b981', color: '#ffffff' }} onClick={() => {
-                                    handleUpdateStatus(selectedOrder._id, 'Ready for Dispatch', 'Marked as Ready for Dispatch from details modal');
-                                    setIsModalOpen(false);
-                                }}>
-                                    <Truck size={18} /> Mark Ready for Dispatch
-                                </button>
-                            )}
                         </div>
                     </div>
                 </div>
@@ -951,35 +886,6 @@ const AdminPharmacyOrders = () => {
                     </div>
                 </div>
             )}
-
-            <SwitchDeliveryModal
-                isOpen={switchModal.isOpen}
-                order={switchModal.order}
-                targetMode={switchModal.targetMode}
-                loading={switchModal.loading}
-                onClose={() => setSwitchModal({ isOpen: false, order: null, targetMode: 'Home Delivery', loading: false })}
-                onConfirm={async (inputVal) => {
-                    const { order, targetMode } = switchModal;
-                    if (!order) return;
-                    setSwitchModal(prev => ({ ...prev, loading: true }));
-                    try {
-                        const res = await api.patch(`/orders/${order._id}/delivery-mode`, {
-                            deliveryMode: targetMode,
-                            shippingAddress: targetMode === 'Home Delivery'
-                                ? { zip: inputVal }
-                                : { villageName: inputVal }
-                        });
-                        const updated = res.data.order;
-                        setSelectedOrder(updated);
-                        setOrders(prev => prev.map(o => o._id === updated._id ? { ...o, ...updated } : o));
-                        toast.success(res.data.message || `Switched to ${targetMode}`);
-                        setSwitchModal({ isOpen: false, order: null, targetMode: 'Home Delivery', loading: false });
-                    } catch (e) {
-                        toast.error(e.response?.data?.message || 'Failed to switch delivery mode');
-                        setSwitchModal(prev => ({ ...prev, loading: false }));
-                    }
-                }}
-            />
         </div>
     );
 };
