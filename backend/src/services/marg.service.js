@@ -41,10 +41,15 @@ class MargService {
 
             console.log(`[MARG] Starting sync process with MARG ID: ${this.margId}, Company: ${this.companyCode}...`);
 
+            // Subtract a 2-minute overlap so edits delayed in MARG Desktop -> Cloud upload are never skipped
+            const queryFromDate = status.lastSyncDatetime
+                ? new Date(new Date(status.lastSyncDatetime).getTime() - 2 * 60 * 1000)
+                : null;
+
             const payload = {
                 CompanyCode: this.companyCode,
                 MargID: String(this.margId),
-                Datetime: status.lastSyncDatetime ? this.formatDate(status.lastSyncDatetime) : '',
+                Datetime: queryFromDate ? this.formatDate(queryFromDate) : '',
                 index: String(status.lastIndex || 0)
             };
 
