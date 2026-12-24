@@ -5,6 +5,7 @@ import { Check, X, Eye, Package, Truck, Search, User, Phone, Calendar, AlertCirc
 import { useConfirm } from '../../context/ConfirmContext';
 import toast from 'react-hot-toast';
 import { calcStripMrp } from '../../utils/margPricing';
+import MargBatchModal, { sortBatchesByExpiry } from './MargBatchModal';
 import './AdminOrderMedicine.css';
 import './AdminPrescriptions.css';
 
@@ -17,6 +18,7 @@ const AdminPrescriptions = () => {
     const [note, setNote] = useState('');
     const [isReadOnly, setIsReadOnly] = useState(false);
     const [imageModalSrc, setImageModalSrc] = useState(null);
+    const [batchPicker, setBatchPicker] = useState(null);
     const defaultItem = {
         medicineName: '',
         dosage: '',
@@ -45,6 +47,8 @@ const AdminPrescriptions = () => {
     const [searchingIndex, setSearchingIndex] = useState(null);
     const [suggestions, setSuggestions] = useState([]);
     const [isSearching, setIsSearching] = useState(false);
+    const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
+    const suggestionItemRefs = useRef([]);
     const [statusFilter, setStatusFilter] = useState('Pending'); // 'Pending', 'Verified', 'All'
     const [customerSearch, setCustomerSearch] = useState('');
     const [page, setPage] = useState(1);
@@ -55,6 +59,8 @@ const AdminPrescriptions = () => {
     const [selectedDoctorId, setSelectedDoctorId] = useState('');
     const [showDoctorPicker, setShowDoctorPicker] = useState(false);
     const searchTimeoutRef = useRef(null);
+    const productInputRefs = useRef([]);
+    const shouldFocusLastProductRef = useRef(false);
 
     useEffect(() => {
         api.get('/doctor/list')
@@ -109,6 +115,45 @@ const AdminPrescriptions = () => {
                 setNote(selected.adminNote || '');
                 setVerifiedItems(mappedItems);
             }
+
+            // Hydrate live MARG batches for saved items so batch stock overflow checks work on reopened prescriptions
+            let cancelled = false;
+            const hydrateBatches = async () => {
+                const itemsNeedingBatches = mappedItems
+                    .map((it, idx) => ({ it, idx }))
+                    .filter(({ it }) => (it.margPID || it.medicineName) && (!it.batches || it.batches.length === 0));
+                if (itemsNeedingBatches.length === 0) return;
+
+                const results = await Promise.all(
+                    itemsNeedingBatches.map(async ({ it, idx }) => {
+                        try {
+                            const query = String(it.medicineName || '').trim();
+                            if (query.length < 2) return null;
+                            const res = await api.get(`/marg/search-products?search=${encodeURIComponent(query)}`);
+                            const products = res.data?.products || [];
+                            const match = products.find(p =>
+                                (it.margPID && Number(p.PID) === Number(it.margPID)) ||
+                                String(p.Name || '').trim().toLowerCase() === query.toLowerCase()
+                            ) || products[0];
+                            if (match && Array.isArray(match.stocks) && match.stocks.length > 0) {
+                                return { idx, stocks: match.stocks };
+                            }
+                        } catch (_) {}
+                        return null;
+                    })
+                );
+
+                if (cancelled) return;
+                const validUpdates = results.filter(Boolean);
+                if (validUpdates.length > 0) {
+                    setVerifiedItems(prev => prev.map((row, idx) => {
+                        const found = validUpdates.find(u => u.idx === idx);
+                        return found ? { ...row, batches: found.stocks } : row;
+                    }));
+                }
+            };
+            hydrateBatches();
+            return () => { cancelled = true; };
         }
         setErrors([]);
         setShowDoctorPicker(false);
@@ -235,8 +280,66 @@ const AdminPrescriptions = () => {
     };
 
     const handleAddItem = () => {
-        setVerifiedItems([...verifiedItems, { ...defaultItem }]);
+        shouldFocusLastProductRef.current = true;
+        setVerifiedItems(prev => [...prev, { ...defaultItem }]);
     };
+
+    useEffect(() => {
+        if (shouldFocusLastProductRef.current) {
+            shouldFocusLastProductRef.current = false;
+            const lastIdx = verifiedItems.length - 1;
+            productInputRefs.current[lastIdx]?.focus();
+        }
+    }, [verifiedItems.length]);
+
+    useEffect(() => {
+        if (searchingIndex !== null && suggestions.length > 0) {
+            suggestionItemRefs.current[activeSuggestionIdx]?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [activeSuggestionIdx, searchingIndex, suggestions.length]);
+
+    const handleProductKeyDown = (e, index) => {
+        if (searchingIndex !== index || suggestions.length === 0) return;
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveSuggestionIdx(prev => Math.min(prev + 1, suggestions.length - 1));
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveSuggestionIdx(prev => Math.max(prev - 1, 0));
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            const chosen = suggestions[activeSuggestionIdx];
+            if (chosen) {
+                handleSelectProduct(index, chosen);
+            }
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setSearchingIndex(null);
+            setSuggestions([]);
+        }
+    };
+
+    useEffect(() => {
+        if (!selected || isReadOnly || imageModalSrc || batchPicker) return;
+        if (searchingIndex !== null && suggestions.length > 0) return;
+
+        const handleKeyDown = (e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+
+            const target = e.target;
+            const tagName = target?.tagName?.toLowerCase();
+            if (tagName === 'textarea' || tagName === 'button' || tagName === 'a') return;
+            if (target?.closest?.('.queue-sidebar')) return;
+
+            e.preventDefault();
+            handleAddItem();
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [selected, isReadOnly, imageModalSrc, batchPicker, searchingIndex, suggestions.length]);
 
     const handleRemoveItem = (index) => {
         const newItems = verifiedItems.filter((_, i) => i !== index);
@@ -318,6 +421,7 @@ const AdminPrescriptions = () => {
                 const res = await api.get(`/marg/search-products?search=${encodeURIComponent(query)}`);
                 const products = res.data.products || [];
                 setSuggestions(products);
+                setActiveSuggestionIdx(0);
                 
                 if (products.length === 0) {
                     setVerifiedItems(prev => {
@@ -343,22 +447,32 @@ const AdminPrescriptions = () => {
         }, 300);
     };
 
-    const handleSelectProduct = (index, product) => {
-        const newItems = [...verifiedItems];
-        const firstBatch = product.stocks && product.stocks.length > 0 ? product.stocks[0] : null;
+    const handleSelectProduct = (index, product, chosenBatch = null) => {
         const packNameStr = product.packName || (product.Pack > 1 ? `1*${product.Pack} T` : String(product.Pack || '1'));
         const packSize = parsePackSize(packNameStr, product.Pack);
-        const rawUnitMrp = Number(firstBatch?.MRP || product.mrp || product.rateA || 0);
+        const sortedBatches = sortBatchesByExpiry(product.stocks || []);
+
+        if (chosenBatch === null && sortedBatches.length > 0) {
+            setSuggestions([]);
+            setSearchingIndex(null);
+            setBatchPicker({ index, product, batches: sortedBatches, packSize });
+            return;
+        }
+
+        const newItems = [...verifiedItems];
+        const activeBatch = chosenBatch || null;
+        const rawUnitMrp = Number(activeBatch?.MRP || product.mrp || product.rateA || 0);
         const mrpVal = calcStripMrp(rawUnitMrp, packSize);
-        const disVal = Number(firstBatch?.Discount ?? product.discount ?? 0);
-        const sgstVal = Number(firstBatch?.SGST ?? product.sgst ?? 0);
-        const cgstVal = Number(firstBatch?.CGST ?? product.cgst ?? 0);
+        const disVal = Number(activeBatch?.Discount ?? product.discount ?? 0);
+        const sgstVal = Number(activeBatch?.SGST ?? product.sgst ?? 0);
+        const cgstVal = Number(activeBatch?.CGST ?? product.cgst ?? 0);
+        const batchStock = activeBatch ? Number(activeBatch.Stock || 0) : Number(product.totalStock || 0);
 
         let selectedItem = {
             ...newItems[index],
             medicineName: product.Name,
-            fulfillmentStatus: product.totalStock > 0 ? 'In Stock' : 'Shortlisted',
-            margPID: product.PID,
+            fulfillmentStatus: batchStock > 0 ? 'In Stock' : 'Shortlisted',
+            margPID: activeBatch?.Code || product.PID,
             margPack: packSize,
             margPackName: packNameStr,
             strips: 1,
@@ -367,9 +481,9 @@ const AdminPrescriptions = () => {
             discountPercent: disVal,
             sgstPercent: sgstVal,
             cgstPercent: cgstVal,
-            batches: product.stocks || [],
-            margBatch: firstBatch?.Batch || '',
-            margExpiry: formatMargExpiry(firstBatch?.Expiry)
+            batches: sortedBatches,
+            margBatch: activeBatch?.Batch || '',
+            margExpiry: formatMargExpiry(activeBatch?.Expiry)
         };
 
         selectedItem = recalculateItemBilling(selectedItem);
@@ -378,7 +492,22 @@ const AdminPrescriptions = () => {
         setVerifiedItems(newItems);
         setSuggestions([]);
         setSearchingIndex(null);
-        toast.success(`Selected: ${product.Name}`);
+        setBatchPicker(null);
+        toast.success(`Selected: ${product.Name}${activeBatch?.Batch ? ` (${activeBatch.Batch})` : ''}`);
+    };
+
+    const getBatchStockOverflow = (item) => {
+        if ((item.fulfillmentStatus || 'In Stock') !== 'In Stock') return null;
+        if (!Array.isArray(item.batches) || item.batches.length === 0 || !item.margBatch) return null;
+        const targetBatch = String(item.margBatch || '').trim();
+        const selectedBatch = item.batches.find(b => String(b.Batch || '').trim() === targetBatch);
+        if (!selectedBatch) return null;
+        const available = Number(selectedBatch.Stock) || 0;
+        const requested = Number(item.quantity) || 0;
+        if (requested > available) {
+            return { batch: String(selectedBatch.Batch || '').trim(), available, requested };
+        }
+        return null;
     };
 
     const handleVerify = async (status) => {
@@ -392,6 +521,22 @@ const AdminPrescriptions = () => {
             if (newErrors.length > 0) {
                 setErrors(newErrors);
                 toast.error("Please fill medicine name, quantity, and price for all items.");
+                return;
+            }
+            const overflowErrors = [];
+            let firstOverflowMsg = '';
+            verifiedItems.forEach((item, index) => {
+                const overflow = getBatchStockOverflow(item);
+                if (overflow) {
+                    overflowErrors.push(index);
+                    if (!firstOverflowMsg) {
+                        firstOverflowMsg = `${item.medicineName}: Qty (${overflow.requested}) exceeds batch ${overflow.batch} stock (${overflow.available}). Split into another batch or Shortlist extra qty.`;
+                    }
+                }
+            });
+            if (overflowErrors.length > 0) {
+                setErrors(overflowErrors);
+                toast.error(firstOverflowMsg);
                 return;
             }
         } else if (status === 'Doctor Approval Pending') {
@@ -416,6 +561,22 @@ const AdminPrescriptions = () => {
             if (newErrors.length > 0 || totalAmount <= 0) {
                 setErrors(newErrors);
                 toast.error("Please enter valid medicine quantity and price (total amount must be greater than ₹0) before requesting Doctor permission.");
+                return;
+            }
+            const overflowErrors = [];
+            let firstOverflowMsg = '';
+            verifiedItems.forEach((item, index) => {
+                const overflow = getBatchStockOverflow(item);
+                if (overflow) {
+                    overflowErrors.push(index);
+                    if (!firstOverflowMsg) {
+                        firstOverflowMsg = `${item.medicineName}: Qty (${overflow.requested}) exceeds batch ${overflow.batch} stock (${overflow.available}). Split into another batch or Shortlist extra qty.`;
+                    }
+                }
+            });
+            if (overflowErrors.length > 0) {
+                setErrors(overflowErrors);
+                toast.error(firstOverflowMsg);
                 return;
             }
         }
@@ -448,7 +609,7 @@ const AdminPrescriptions = () => {
         <div className="admin-prescriptions-premium">
             <header className="page-header-admin">
                 <div className="title-area">
-                    <h1>Prescription Verification</h1>
+                    <h4>Prescription Verification</h4>
                     
                 </div>
                 <div className="stats-pills" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -809,16 +970,16 @@ const AdminPrescriptions = () => {
                                             {/* Order Preferences (दवाई चयन & कोर्स अवधि) */}
                                             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
                                                 <div style={{ background: '#fff', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: 1, minWidth: '220px' }}>
-                                                    <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>पर्ची की दवाई का चयन (Preference):</div>
+                                                    <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>Preference:</div>
                                                     <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: selected.needAllMedicines === 'PARTIAL' ? '#d97706' : '#2563eb' }}>
                                                         {selected.needAllMedicines === 'PARTIAL'
                                                             ? '⚠️ कुछ दवाई चाहिए (Notes में लिखे अनुसार)'
-                                                            : '✓ पर्ची की सभी दवाई चाहिए (All Medicines)'}
+                                                            : ' All Medicines'}
                                                     </div>
                                                 </div>
                                                 {selected.courseDays && (
                                                     <div style={{ background: '#fff', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: 1, minWidth: '160px' }}>
-                                                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>कोर्स की अवधि (Course Duration):</div>
+                                                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>Course Duration:</div>
                                                         <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: '#059669' }}>
                                                             {selected.courseDays} दिन का कोर्स
                                                         </div>
@@ -826,7 +987,7 @@ const AdminPrescriptions = () => {
                                                 )}
                                                 {selected.deliveryMode && (
                                                     <div style={{ background: '#fff', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', flex: 1, minWidth: '180px' }}>
-                                                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>डिलीवरी का तरीका (Delivery Mode):</div>
+                                                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase' }}>Delivery Mode:</div>
                                                         <div style={{ fontSize: '14px', fontWeight: '700', marginTop: '4px', color: '#2563eb' }}>
                                                             {selected.deliveryMode}
                                                         </div>
@@ -893,9 +1054,11 @@ const AdminPrescriptions = () => {
                                                     <div className="marg-billing-row">
                                                         <div className="col-product" style={{ position: 'relative' }}>
                                                             <input 
+                                                                ref={(el) => { productInputRefs.current[index] = el; }}
                                                                 type="text" 
                                                                 value={item.medicineName}
                                                                 onChange={(e) => handleItemChange(index, 'medicineName', e.target.value)}
+                                                                onKeyDown={(e) => handleProductKeyDown(e, index)}
                                                                 placeholder="Search MARG ERP (e.g. dolo)..."
                                                                 disabled={isReadOnly}
                                                                 autoComplete="off"
@@ -905,11 +1068,14 @@ const AdminPrescriptions = () => {
                                                             {searchingIndex === index && (suggestions.length > 0 || isSearching) && (
                                                                 <div className="marg-suggestions-dropdown" style={{ minWidth: '380px' }}>
                                                                     {isSearching && <div className="suggestion-loading">Searching MARG...</div>}
-                                                                    {suggestions.map((p) => (
+                                                                    {suggestions.map((p, sIdx) => (
                                                                         <div 
                                                                             key={p.PID} 
+                                                                            ref={(el) => { suggestionItemRefs.current[sIdx] = el; }}
                                                                             className="suggestion-item"
+                                                                            onMouseEnter={() => setActiveSuggestionIdx(sIdx)}
                                                                             onClick={() => handleSelectProduct(index, p)}
+                                                                            style={sIdx === activeSuggestionIdx ? { backgroundColor: '#a7f3d0', borderLeft: '4px solid #047857' } : undefined}
                                                                         >
                                                                             <div className="s-info">
                                                                                 <span className="s-name">{p.Name}</span>
@@ -1141,9 +1307,19 @@ const AdminPrescriptions = () => {
                                                                 style={{ width: '95px' }}
                                                             />
                                                         </div>
-                                                        <div className="subrow-field" style={{ marginLeft: 'auto', color: '#475569', fontWeight: '600' }}>
-                                                            Total Qty: {item.quantity || 0} {item.margPack > 1 ? 'Tabs' : 'Units'}
-                                                        </div>
+                                                        {(() => {
+                                                            const overflow = getBatchStockOverflow(item);
+                                                            return (
+                                                                <div className="subrow-field" style={{ marginLeft: 'auto', color: overflow ? '#dc2626' : '#475569', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                                    <span>Total Qty: {item.quantity || 0} {item.margPack > 1 ? 'Tabs' : 'Units'}</span>
+                                                                    {overflow && (
+                                                                        <span style={{ background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '2px 7px', borderRadius: '6px', fontSize: '11px', fontWeight: '700' }}>
+                                                                            ⚠️ Exceeds batch stock (Avail: {overflow.available})
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })()}
                                                     </div>
                                                 </div>
                                             ))}
@@ -1265,8 +1441,21 @@ const AdminPrescriptions = () => {
                                                         </button>
                                                         <button
                                                             type="button"
+                                                            disabled={verifiedItems.some(item => Boolean(getBatchStockOverflow(item)))}
                                                             onClick={() => handleVerify('Doctor Approval Pending')}
-                                                            style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#7c3aed', color: '#fff', fontWeight: '700', fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+                                                            style={{
+                                                                padding: '8px 16px',
+                                                                borderRadius: '8px',
+                                                                border: 'none',
+                                                                background: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? '#cbd5e1' : '#7c3aed',
+                                                                color: '#fff',
+                                                                fontWeight: '700',
+                                                                fontSize: '13px',
+                                                                cursor: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? 'not-allowed' : 'pointer',
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                gap: '6px'
+                                                            }}
                                                         >
                                                             <Stethoscope size={15} /> Confirm &amp; Send to Doctor
                                                         </button>
@@ -1285,16 +1474,16 @@ const AdminPrescriptions = () => {
                                             <button 
                                                 type="button" 
                                                 className="btn-approve-p" 
-                                                disabled={verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0}
+                                                disabled={verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0}
                                                 onClick={() => setShowDoctorPicker(true)}
                                                 style={{ 
                                                     flex: 1.5, 
                                                     minWidth: '220px', 
-                                                    backgroundColor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? '#cbd5e1' : '#7c3aed', 
-                                                    borderColor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? '#94a3b8' : '#6d28d9',
+                                                    backgroundColor: (verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0) ? '#cbd5e1' : '#7c3aed', 
+                                                    borderColor: (verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0) ? '#94a3b8' : '#6d28d9',
                                                     color: '#ffffff',
-                                                    cursor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? 'not-allowed' : 'pointer',
-                                                    boxShadow: '0 8px 16px rgba(124, 58, 237, 0.25)' 
+                                                    cursor: (verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0) ? 'not-allowed' : 'pointer',
+                                                    boxShadow: (verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0) ? 'none' : '0 8px 16px rgba(124, 58, 237, 0.25)' 
                                                 }}
                                             >
                                                 <Stethoscope size={18} /> Request Doctor Permission
@@ -1302,8 +1491,16 @@ const AdminPrescriptions = () => {
                                             <button 
                                                 type="button" 
                                                 className="btn-approve-p" 
+                                                disabled={verifiedItems.some(item => Boolean(getBatchStockOverflow(item)))}
                                                 onClick={() => handleVerify('Verified')}
-                                                style={{ flex: 1.5, minWidth: '190px' }}
+                                                style={{
+                                                    flex: 1.5,
+                                                    minWidth: '190px',
+                                                    backgroundColor: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? '#cbd5e1' : undefined,
+                                                    borderColor: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? '#94a3b8' : undefined,
+                                                    cursor: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? 'not-allowed' : 'pointer',
+                                                    boxShadow: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? 'none' : undefined
+                                                }}
                                             >
                                                 <Check size={18} /> Approve & notify User
                                             </button>
@@ -1336,6 +1533,19 @@ const AdminPrescriptions = () => {
                     </div>
                 </div>
             )}
+
+            <MargBatchModal
+                isOpen={Boolean(batchPicker)}
+                product={batchPicker?.product}
+                batches={batchPicker?.batches || []}
+                packSize={batchPicker?.packSize || 1}
+                onSelect={(batch) => {
+                    if (batchPicker) {
+                        handleSelectProduct(batchPicker.index, batchPicker.product, batch);
+                    }
+                }}
+                onClose={() => setBatchPicker(null)}
+            />
         </div>
     );
 };

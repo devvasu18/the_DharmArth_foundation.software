@@ -75,10 +75,7 @@ export const calcRxTotals = (rx, pharmacyConfig, delhiveryChargeOverride = null)
     } else {
       pFee = Number(feeVal.toFixed(2));
     }
-  } else {
-    pFee = rawSub > 0 ? Number((rawSub * ((pharmacyConfig?.platformFeePercent || 0) / 100)).toFixed(2)) : 0;
   }
-
   let dFee = 0;
   if (isRghsTid || sub > 0) {
     if (rx?.deliveryMode === 'Home Delivery') {
@@ -110,6 +107,11 @@ export const calcRxTotals = (rx, pharmacyConfig, delhiveryChargeOverride = null)
         dFee = (isRghsTid ? rawSub : sub) * ((pharmacyConfig.percentDeliveryAboveThreshold || 0) / 100);
       }
     }
+  }
+
+  if (!isRghsTid) {
+    const totalBase = rawSub + dFee;
+    pFee = totalBase > 0 ? Number((totalBase * ((pharmacyConfig?.platformFeePercent || 0) / 100)).toFixed(2)) : 0;
   }
 
   const firstPaymentDelivery = (!isRghsTid && hasShortlisted) ? 0 : dFee;

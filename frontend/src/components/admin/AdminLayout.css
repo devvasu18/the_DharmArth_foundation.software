@@ -188,6 +188,118 @@ body {
     flex: 1;
 }
 
+.admin-global-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 280px;
+    max-width: 100%;
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0 10px;
+    height: 36px;
+    transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+
+.admin-global-search:focus-within {
+    background-color: #ffffff;
+    border-color: #0d9488;
+    box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
+}
+
+.admin-global-search-icon {
+    color: #64748b;
+    flex-shrink: 0;
+    margin-right: 8px;
+}
+
+.admin-global-search-input {
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 13px;
+    font-weight: 500;
+    color: #0f172a;
+    width: 100%;
+}
+
+.admin-global-search-input::placeholder {
+    color: #94a3b8;
+}
+
+.admin-global-search-clear {
+    background: none;
+    border: none;
+    color: #94a3b8;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.admin-global-search-clear:hover {
+    color: #334155;
+}
+
+.admin-global-search-dropdown {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    box-shadow: 0 16px 32px rgba(15, 23, 42, 0.14);
+    z-index: 2000;
+    overflow: hidden;
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+.admin-global-search-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    cursor: pointer;
+    border-bottom: 1px solid #f1f5f9;
+    transition: background-color 0.12s;
+}
+
+.admin-global-search-item:last-child {
+    border-bottom: none;
+}
+
+.admin-global-search-item.active,
+.admin-global-search-item:hover {
+    background-color: #ecfdf5;
+}
+
+.admin-global-search-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.admin-global-search-group {
+    font-size: 11px;
+    font-weight: 700;
+    color: #0f766e;
+    background: #ccfbf1;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.admin-global-search-empty {
+    padding: 14px;
+    text-align: center;
+    font-size: 13px;
+    color: #64748b;
+}
+
 .search-container {
     display: flex;
     align-items: center;
@@ -362,6 +474,10 @@ body {
 .admin-content {
     padding: 2.5rem;
     flex: 1;
+}
+
+.admin-content.admin-content-flush {
+    padding: 0;
 }
 
 /* --- Responsive --- */

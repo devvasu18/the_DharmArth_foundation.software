@@ -68,7 +68,6 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         const config = await getPharmacyConfig();
 
         const gst = 0; // GST is already inclusive in medicine MRP
-        const platformFee = calculatePlatformFeeAmount(config, payableSubtotal, rawFullSubtotal, isRghsTid);
 
         const shippingAddress = prescription.pendingShippingAddress || {};
         const effectiveDeliveryMode = prescription.deliveryMode || 'Bus / Partner Shop Pickup';
@@ -87,6 +86,8 @@ exports.completeOrder = async (orderId, paymentId, io) => {
         } else if (isRghsTid || payableSubtotal > 0) {
             deliveryCharge = resolveStoppageDeliveryCharge(config, shippingAddress, rawFullSubtotal, isRghsTid);
         }
+
+        const platformFee = calculatePlatformFeeAmount(config, payableSubtotal, rawFullSubtotal, isRghsTid, deliveryCharge);
 
         // For advance orders (non-RGHS), delivery charge is deferred to the 2nd (pending) payment after restock
         const balanceDue = isRghsTid ? 0 : Number(Math.max(0, (shortlistedTotal - shortlistedAdvance) + (hasShortlistedItems ? deliveryCharge : 0)).toFixed(2));

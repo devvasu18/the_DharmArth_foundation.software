@@ -7,12 +7,15 @@ import {
 import { useConfirm } from '../../context/ConfirmContext';
 import toast from 'react-hot-toast';
 import { calcStripMrp } from '../../utils/margPricing';
+import MargBatchModal, { sortBatchesByExpiry } from './MargBatchModal';
 import './AdminOrderMedicine.css';
 import '../admin/AdminPrescriptions.css'; // Leverage existing premium styles for the editor list
 
 const AdminOrderMedicine = () => {
     const { showAlert } = useConfirm();
     const searchTimeoutRef = useRef(null);
+    const productInputRefs = useRef([]);
+    const shouldFocusLastProductRef = useRef(false);
     
     // User info state
     const [userMobile, setUserMobile] = useState('');
@@ -47,6 +50,9 @@ const AdminOrderMedicine = () => {
     const [searchingIndex, setSearchingIndex] = useState(null);
     const [suggestions, setSuggestions] = useState([]);
     const [isSearching, setIsSearching] = useState(false);
+    const [batchPicker, setBatchPicker] = useState(null);
+    const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(0);
+    const suggestionItemRefs = useRef([]);
 
     // Address state
     const [savedAddresses, setSavedAddresses] = useState([]);
@@ -321,8 +327,69 @@ const AdminOrderMedicine = () => {
     };
 
     const handleAddItem = () => {
-        setVerifiedItems([...verifiedItems, { ...defaultItem }]);
+        shouldFocusLastProductRef.current = true;
+        setVerifiedItems(prev => [...prev, { ...defaultItem }]);
     };
+
+    useEffect(() => {
+        if (shouldFocusLastProductRef.current) {
+            shouldFocusLastProductRef.current = false;
+            const lastIdx = verifiedItems.length - 1;
+            productInputRefs.current[lastIdx]?.focus();
+        }
+    }, [verifiedItems.length]);
+
+    useEffect(() => {
+        if (searchingIndex !== null && suggestions.length > 0) {
+            suggestionItemRefs.current[activeSuggestionIdx]?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [activeSuggestionIdx, searchingIndex, suggestions.length]);
+
+    const handleProductKeyDown = (e, index) => {
+        if (searchingIndex !== index || suggestions.length === 0) return;
+
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveSuggestionIdx(prev => Math.min(prev + 1, suggestions.length - 1));
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveSuggestionIdx(prev => Math.max(prev - 1, 0));
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            const chosen = suggestions[activeSuggestionIdx];
+            if (chosen) {
+                handleSelectProduct(index, chosen);
+            }
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            setSearchingIndex(null);
+            setSuggestions([]);
+        }
+    };
+
+    useEffect(() => {
+        if (createdPrescription || batchPicker) return;
+        if (searchingIndex !== null && suggestions.length > 0) return;
+
+        const handleKeyDown = (e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+
+            const target = e.target;
+            const tagName = target?.tagName?.toLowerCase();
+            if (tagName === 'textarea' || tagName === 'button' || tagName === 'a') return;
+            // Trigger when inside the billing table or when no other input/select is focused
+            const inBillingTable = Boolean(target?.closest?.('.marg-billing-table-wrapper'));
+            const isFormControl = tagName === 'input' || tagName === 'select';
+            if (isFormControl && !inBillingTable) return;
+
+            e.preventDefault();
+            handleAddItem();
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [createdPrescription, batchPicker, searchingIndex, suggestions.length]);
 
     const handleRemoveItem = (index) => {
         const newItems = verifiedItems.filter((_, i) => i !== index);
@@ -404,6 +471,7 @@ const AdminOrderMedicine = () => {
                 const res = await api.get(`/marg/search-products?search=${encodeURIComponent(query)}`);
                 const products = res.data.products || [];
                 setSuggestions(products);
+                setActiveSuggestionIdx(0);
                 
                 if (products.length === 0) {
                     setVerifiedItems(prev => {
@@ -429,22 +497,32 @@ const AdminOrderMedicine = () => {
         }, 300);
     };
 
-    const handleSelectProduct = (index, product) => {
-        const newItems = [...verifiedItems];
-        const firstBatch = product.stocks && product.stocks.length > 0 ? product.stocks[0] : null;
+    const handleSelectProduct = (index, product, chosenBatch = null) => {
         const packNameStr = product.packName || (product.Pack > 1 ? `1*${product.Pack} T` : String(product.Pack || '1'));
         const packSize = parsePackSize(packNameStr, product.Pack);
-        const rawUnitMrp = Number(firstBatch?.MRP || product.mrp || product.rateA || 0);
+        const sortedBatches = sortBatchesByExpiry(product.stocks || []);
+
+        if (chosenBatch === null && sortedBatches.length > 0) {
+            setSuggestions([]);
+            setSearchingIndex(null);
+            setBatchPicker({ index, product, batches: sortedBatches, packSize });
+            return;
+        }
+
+        const newItems = [...verifiedItems];
+        const activeBatch = chosenBatch || null;
+        const rawUnitMrp = Number(activeBatch?.MRP || product.mrp || product.rateA || 0);
         const mrpVal = calcStripMrp(rawUnitMrp, packSize);
-        const disVal = Number(firstBatch?.Discount ?? product.discount ?? 0);
-        const sgstVal = Number(firstBatch?.SGST ?? product.sgst ?? 0);
-        const cgstVal = Number(firstBatch?.CGST ?? product.cgst ?? 0);
+        const disVal = Number(activeBatch?.Discount ?? product.discount ?? 0);
+        const sgstVal = Number(activeBatch?.SGST ?? product.sgst ?? 0);
+        const cgstVal = Number(activeBatch?.CGST ?? product.cgst ?? 0);
+        const batchStock = activeBatch ? Number(activeBatch.Stock || 0) : Number(product.totalStock || 0);
 
         let selectedItem = {
             ...newItems[index],
             medicineName: product.Name,
-            fulfillmentStatus: product.totalStock > 0 ? 'In Stock' : 'Shortlisted',
-            margPID: product.PID,
+            fulfillmentStatus: batchStock > 0 ? 'In Stock' : 'Shortlisted',
+            margPID: activeBatch?.Code || product.PID,
             margPack: packSize,
             margPackName: packNameStr,
             strips: 1,
@@ -453,9 +531,9 @@ const AdminOrderMedicine = () => {
             discountPercent: disVal,
             sgstPercent: sgstVal,
             cgstPercent: cgstVal,
-            batches: product.stocks || [],
-            margBatch: firstBatch?.Batch || '',
-            margExpiry: formatMargExpiry(firstBatch?.Expiry)
+            batches: sortedBatches,
+            margBatch: activeBatch?.Batch || '',
+            margExpiry: formatMargExpiry(activeBatch?.Expiry)
         };
 
         selectedItem = recalculateItemBilling(selectedItem);
@@ -464,7 +542,8 @@ const AdminOrderMedicine = () => {
         setVerifiedItems(newItems);
         setSuggestions([]);
         setSearchingIndex(null);
-        toast.success(`Selected product: ${product.Name}`);
+        setBatchPicker(null);
+        toast.success(`Selected product: ${product.Name}${activeBatch?.Batch ? ` (${activeBatch.Batch})` : ''}`);
     };
 
     // Copy checkout payment link
@@ -473,6 +552,20 @@ const AdminOrderMedicine = () => {
         const url = `${window.location.origin}/checkout/${createdPrescription._id}`;
         navigator.clipboard.writeText(url);
         toast.success('Checkout link copied successfully!');
+    };
+
+    const getBatchStockOverflow = (item) => {
+        if ((item.fulfillmentStatus || 'In Stock') !== 'In Stock') return null;
+        if (!Array.isArray(item.batches) || item.batches.length === 0 || !item.margBatch) return null;
+        const targetBatch = String(item.margBatch || '').trim();
+        const selectedBatch = item.batches.find(b => String(b.Batch || '').trim() === targetBatch);
+        if (!selectedBatch) return null;
+        const available = Number(selectedBatch.Stock) || 0;
+        const requested = Number(item.quantity) || 0;
+        if (requested > available) {
+            return { batch: String(selectedBatch.Batch || '').trim(), available, requested };
+        }
+        return null;
     };
 
     // Manual creation submit handler
@@ -515,6 +608,22 @@ const AdminOrderMedicine = () => {
         if (newErrors.length > 0) {
             setErrors(newErrors);
             toast.error("Please fill all details for all medicines.");
+            return;
+        }
+        const overflowErrors = [];
+        let firstOverflowMsg = '';
+        verifiedItems.forEach((item, index) => {
+            const overflow = getBatchStockOverflow(item);
+            if (overflow) {
+                overflowErrors.push(index);
+                if (!firstOverflowMsg) {
+                    firstOverflowMsg = `${item.medicineName}: Qty (${overflow.requested}) exceeds batch ${overflow.batch} stock (${overflow.available}). Split into another batch or Shortlist extra qty.`;
+                }
+            }
+        });
+        if (overflowErrors.length > 0) {
+            setErrors(overflowErrors);
+            toast.error(firstOverflowMsg);
             return;
         }
         if (isDoctorRequest && totalAmount <= 0) {
@@ -961,9 +1070,11 @@ const AdminOrderMedicine = () => {
                                     <div className="marg-billing-row">
                                         <div className="col-product" style={{ position: 'relative' }}>
                                             <input 
+                                                ref={(el) => { productInputRefs.current[index] = el; }}
                                                 type="text" 
                                                 value={item.medicineName}
                                                 onChange={(e) => handleItemChange(index, 'medicineName', e.target.value)}
+                                                onKeyDown={(e) => handleProductKeyDown(e, index)}
                                                 placeholder="Search MARG ERP (e.g. dolo)..."
                                                 autoComplete="off"
                                                 className="marg-cell-input text-left"
@@ -972,11 +1083,14 @@ const AdminOrderMedicine = () => {
                                             {searchingIndex === index && (suggestions.length > 0 || isSearching) && (
                                                 <div className="marg-suggestions-dropdown" style={{ minWidth: '380px' }}>
                                                     {isSearching && <div className="suggestion-loading">Searching MARG...</div>}
-                                                    {suggestions.map((p) => (
+                                                    {suggestions.map((p, sIdx) => (
                                                         <div 
                                                             key={p.PID} 
+                                                            ref={(el) => { suggestionItemRefs.current[sIdx] = el; }}
                                                             className="suggestion-item"
+                                                            onMouseEnter={() => setActiveSuggestionIdx(sIdx)}
                                                             onClick={() => handleSelectProduct(index, p)}
+                                                            style={sIdx === activeSuggestionIdx ? { backgroundColor: '#a7f3d0', borderLeft: '4px solid #047857' } : undefined}
                                                         >
                                                             <div className="s-info">
                                                                 <span className="s-name">{p.Name}</span>
@@ -1203,9 +1317,19 @@ const AdminOrderMedicine = () => {
                                                 style={{ width: '95px' }}
                                             />
                                         </div>
-                                        <div className="subrow-field" style={{ marginLeft: 'auto', color: '#475569', fontWeight: '600' }}>
-                                            Total Qty: {item.quantity || 0} {item.margPack > 1 ? 'Tabs' : 'Units'}
-                                        </div>
+                                        {(() => {
+                                            const overflow = getBatchStockOverflow(item);
+                                            return (
+                                                <div className="subrow-field" style={{ marginLeft: 'auto', color: overflow ? '#dc2626' : '#475569', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                    <span>Total Qty: {item.quantity || 0} {item.margPack > 1 ? 'Tabs' : 'Units'}</span>
+                                                    {overflow && (
+                                                        <span style={{ background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '2px 7px', borderRadius: '6px', fontSize: '11px', fontWeight: '700' }}>
+                                                            ⚠️ Exceeds batch stock (Avail: {overflow.available})
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 </div>
                             ))}
@@ -1285,30 +1409,50 @@ const AdminOrderMedicine = () => {
                     <button 
                         type="button" 
                         className="btn-approve-p" 
-                        disabled={submitting}
+                        disabled={submitting || verifiedItems.some(item => Boolean(getBatchStockOverflow(item)))}
                         onClick={() => handleFormSubmit(false)}
-                        style={{ flex: 1, minWidth: '220px', height: '52px', fontSize: '1rem', backgroundColor: '#0284c7' }}
+                        style={{
+                            flex: 1,
+                            minWidth: '220px',
+                            height: '52px',
+                            fontSize: '1rem',
+                            backgroundColor: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? '#cbd5e1' : '#0284c7',
+                            cursor: verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) ? 'not-allowed' : 'pointer'
+                        }}
                     >
                         <Check size={18} /> {submitting ? "Processing..." : "Create Direct Sale Order"}
                     </button>
                     <button 
                         type="button" 
                         className="btn-approve-p" 
-                        disabled={submitting || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0}
+                        disabled={submitting || verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0}
                         onClick={() => handleFormSubmit(true)}
                         style={{
                             flex: 1,
                             minWidth: '220px',
                             height: '52px',
                             fontSize: '1rem',
-                            backgroundColor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? '#cbd5e1' : '#7c3aed',
-                            cursor: verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0 ? 'not-allowed' : 'pointer'
+                            backgroundColor: (verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0) ? '#cbd5e1' : '#7c3aed',
+                            cursor: (verifiedItems.some(item => Boolean(getBatchStockOverflow(item))) || verifiedItems.reduce((sum, item) => sum + (item.medicineName?.trim() ? (Number(item.price) || 0) : 0), 0) <= 0) ? 'not-allowed' : 'pointer'
                         }}
                     >
                         <AlertCircle size={18} /> {submitting ? "Sending..." : "Request Doctor Permission"}
                     </button>
                 </div>
             </form>
+
+            <MargBatchModal
+                isOpen={Boolean(batchPicker)}
+                product={batchPicker?.product}
+                batches={batchPicker?.batches || []}
+                packSize={batchPicker?.packSize || 1}
+                onSelect={(batch) => {
+                    if (batchPicker) {
+                        handleSelectProduct(batchPicker.index, batchPicker.product, batch);
+                    }
+                }}
+                onClose={() => setBatchPicker(null)}
+            />
         </div>
     );
 };

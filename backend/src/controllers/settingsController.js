@@ -103,7 +103,7 @@ const getPharmacyConfig = async () => {
 /**
  * Calculate platform fee for either normal orders or RGHS TID benefit orders.
  */
-const calculatePlatformFeeAmount = (config, payableSubtotal = 0, rawMedicineSubtotal = 0, isRghsTid = false) => {
+const calculatePlatformFeeAmount = (config, payableSubtotal = 0, rawMedicineSubtotal = 0, isRghsTid = false, deliveryCharge = 0) => {
     if (!config) return 0;
     if (isRghsTid) {
         const feeVal = Number(config.rghsPlatformFeeValue) || 0;
@@ -113,7 +113,7 @@ const calculatePlatformFeeAmount = (config, payableSubtotal = 0, rawMedicineSubt
         }
         return Number(feeVal.toFixed(2));
     }
-    const totalBase = Number(rawMedicineSubtotal) || Number(payableSubtotal) || 0;
+    const totalBase = (Number(rawMedicineSubtotal) || Number(payableSubtotal) || 0) + (Number(deliveryCharge) || 0);
     return totalBase > 0 ? Number((totalBase * ((Number(config.platformFeePercent) || 0) / 100)).toFixed(2)) : 0;
 };
 

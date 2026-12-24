@@ -644,7 +644,6 @@ export default function OrderMedicineScreen() {
     const rawSub = inStockSub + shortlistedTotal;
     const shortlistedAdv = Number((shortlistedTotal * 0.5).toFixed(2));
     const sub = inStockSub + shortlistedAdv;
-    const pFee = rawSub > 0 ? Number((rawSub * ((pharmacyConfig?.platformFeePercent || 0) / 100)).toFixed(2)) : 0;
 
     let dFee = 0;
     if (sub > 0) {
@@ -678,6 +677,8 @@ export default function OrderMedicineScreen() {
       }
     }
 
+    const totalBase = rawSub + dFee;
+    const pFee = totalBase > 0 ? Number((totalBase * ((pharmacyConfig?.platformFeePercent || 0) / 100)).toFixed(2)) : 0;
     const firstPaymentDelivery = hasShortlisted ? 0 : dFee;
     const payableNow = Number((sub + pFee + firstPaymentDelivery).toFixed(2));
     const remainingOnArrival = Number(Math.max(0, (shortlistedTotal - shortlistedAdv) + (hasShortlisted ? dFee : 0)).toFixed(2));

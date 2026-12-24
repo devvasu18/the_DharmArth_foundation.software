@@ -11,6 +11,63 @@ import './AdminLayout.css';
 // Simple notification sound
 const NOTIFICATION_SOUND = 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3';
 
+const ADMIN_PAGES = [
+    { title: 'Dashboard', path: '/admin', group: 'Overview', keywords: 'home overview stats analytics' },
+    { title: 'Users & Volunteers', path: '/admin/users', group: 'Users', keywords: 'members volunteers accounts' },
+    { title: 'Inquiries / Leads', path: '/admin/leads', group: 'Users', keywords: 'contact messages enquiries' },
+    { title: 'Hero Sliders', path: '/admin/sliders', group: 'Home Page', keywords: 'banner carousel home' },
+    { title: 'Crowdfunding', path: '/admin/crowdfunding', group: 'Home Page', keywords: 'donation campaign fundraise' },
+    { title: 'Home FAQs', path: '/admin/faqs', group: 'Home Page', keywords: 'questions help' },
+    { title: 'Page Management', path: '/admin/cms', group: 'Content', keywords: 'cms pages dynamic' },
+    { title: 'Create Event', path: '/admin/events', group: 'Events', keywords: 'events camp' },
+    { title: 'Events Slider', path: '/admin/events-header', group: 'Events', keywords: 'event banner header' },
+    { title: 'Manage Doctors', path: '/admin/doctors', group: 'Doctors', keywords: 'doctor list clinic' },
+    { title: 'Doctor Availability', path: '/admin/availability', group: 'Doctors', keywords: 'schedule slots timing' },
+    { title: 'Body Tests', path: '/admin/body-tests', group: 'Doctors', keywords: 'lab test diagnostic' },
+    { title: 'Doctor FAQs', path: '/admin/doctor-faq', group: 'Doctors', keywords: 'consultation questions' },
+    { title: 'Doctor Reports', path: '/admin/doctors/reports', group: 'Doctors', keywords: 'patient reports medical' },
+    { title: 'Prescription Queue', path: '/admin/prescriptions', group: 'Pharmacy', keywords: 'rx verify medicine marg' },
+    { title: 'Order Medicine', path: '/admin/order-medicine', group: 'Pharmacy', keywords: 'create manual order bill marg' },
+    { title: 'Order Management', path: '/admin/pharmacy-orders', group: 'Pharmacy', keywords: 'pharmacy orders cod status' },
+    { title: 'Restocked Advance Orders', path: '/admin/advance-orders/restocked', group: 'Pharmacy', keywords: 'shortlisted advance stock' },
+    { title: 'Order Dispatch', path: '/admin/dispatch', group: 'Pharmacy', keywords: 'pack dispatch shipping' },
+    { title: 'Route Management', path: '/admin/delivery', group: 'Pharmacy', keywords: 'delivery routes village pincode' },
+    { title: 'Pharmacy Settings', path: '/admin/pharmacy-settings', group: 'Pharmacy', keywords: 'marg erp sync delivery fee platform' },
+    { title: 'Create Staff', path: '/admin/create-delivery-boy', group: 'Pharmacy', keywords: 'delivery boy packer village partner balance' },
+    { title: 'Commission Reports', path: '/admin/reports/commission', group: 'Reports', keywords: 'referral earnings' },
+    { title: 'User Transactions', path: '/admin-user-explorer/transactions', group: 'Finance', keywords: 'explorer ledger history' },
+    { title: 'Transaction Management', path: '/admin/transaction-management', group: 'Finance', keywords: 'payments donations receipts' },
+    { title: 'Subscriptions', path: '/admin/subscriptions', group: 'Finance', keywords: 'recurring autopay plans' },
+    { title: 'Payouts', path: '/admin/payouts', group: 'Finance', keywords: 'withdrawals bank settlement' },
+    { title: 'WhatsApp Sessions', path: '/admin/whatsapp', group: 'Communication', keywords: 'otp bot qr connect' },
+    { title: 'Site Settings', path: '/admin/settings', group: 'System', keywords: 'config logo general' }
+];
+
+const scoreAdminPageMatch = (page, rawQuery) => {
+    const q = rawQuery.trim().toLowerCase();
+    if (!q) return 0;
+    const title = page.title.toLowerCase();
+    const haystack = `${title} ${page.group.toLowerCase()} ${page.keywords} ${page.path.toLowerCase()}`;
+
+    if (title === q) return 100;
+    if (title.startsWith(q)) return 90;
+    if (title.includes(q)) return 75;
+    if (haystack.includes(q)) return 55;
+
+    // Word-by-word partial match
+    const words = q.split(/\s+/).filter(Boolean);
+    if (words.length > 1 && words.every(w => haystack.includes(w))) return 50;
+
+    // Subsequence fuzzy match (handles typos/abbreviations like "prsc", "whtsp")
+    let qi = 0;
+    for (let i = 0; i < title.length && qi < q.length; i++) {
+        if (title[i] === q[qi]) qi++;
+    }
+    if (qi === q.length) return 35;
+
+    return 0;
+};
+
 const AdminLayout = () => {
     const { showAlert } = useConfirm();
     const navigate = useNavigate();
@@ -18,6 +75,53 @@ const AdminLayout = () => {
     const { user, logout } = useAuth();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
+    const [globalSearch, setGlobalSearch] = useState('');
+    const [isSearchOpen, setIsSearchOpen] = useState(false);
+    const [activeSearchIdx, setActiveSearchIdx] = useState(0);
+    const globalSearchRef = useRef(null);
+    const globalSearchInputRef = useRef(null);
+
+    const searchResults = React.useMemo(() => {
+        if (!globalSearch.trim()) return [];
+        return ADMIN_PAGES
+            .map(page => ({ ...page, score: scoreAdminPageMatch(page, globalSearch) }))
+            .filter(page => page.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 8);
+    }, [globalSearch]);
+
+    useEffect(() => {
+        setActiveSearchIdx(0);
+    }, [globalSearch]);
+
+    useEffect(() => {
+        const handleGlobalShortcut = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                globalSearchInputRef.current?.focus();
+                setIsSearchOpen(true);
+            }
+        };
+        const handleOutsideSearch = (e) => {
+            if (globalSearchRef.current && !globalSearchRef.current.contains(e.target)) {
+                setIsSearchOpen(false);
+            }
+        };
+        window.addEventListener('keydown', handleGlobalShortcut);
+        document.addEventListener('mousedown', handleOutsideSearch);
+        return () => {
+            window.removeEventListener('keydown', handleGlobalShortcut);
+            document.removeEventListener('mousedown', handleOutsideSearch);
+        };
+    }, []);
+
+    const handleSelectGlobalPage = (page) => {
+        if (!page) return;
+        navigate(page.path);
+        setGlobalSearch('');
+        setIsSearchOpen(false);
+        globalSearchInputRef.current?.blur();
+    };
 
     useEffect(() => {
         const handleCollapseSidebar = (e) => {
@@ -27,6 +131,14 @@ const AdminLayout = () => {
         window.addEventListener('admin:collapse-sidebar', handleCollapseSidebar);
         return () => window.removeEventListener('admin:collapse-sidebar', handleCollapseSidebar);
     }, []);
+
+    useEffect(() => {
+        if (location.pathname.startsWith('/admin/prescriptions')) {
+            setIsSidebarCollapsed(window.innerWidth >= 992);
+        } else {
+            setIsSidebarCollapsed(false);
+        }
+    }, [location.pathname]);
 
     // Notification State
     const [notifications, setNotifications] = useState([]);
@@ -719,11 +831,84 @@ const AdminLayout = () => {
             <div className="admin-main-wrapper">
                 <header className="admin-topbar">
                     <div className="topbar-left">
-
                         <span className="header-brand">Dharmarth</span>
                     </div>
-
+ 
                     <div className="topbar-right">
+                        <div className="admin-global-search" ref={globalSearchRef}>
+                            <Search size={15} className="admin-global-search-icon" />
+                            <input
+                                ref={globalSearchInputRef}
+                                type="text"
+                                className="admin-global-search-input"
+                                placeholder="Search admin pages... (Ctrl+K)"
+                                value={globalSearch}
+                                onFocus={() => setIsSearchOpen(true)}
+                                onChange={(e) => {
+                                    setGlobalSearch(e.target.value);
+                                    setIsSearchOpen(true);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (!isSearchOpen || searchResults.length === 0) {
+                                        if (e.key === 'Escape') {
+                                            setIsSearchOpen(false);
+                                            globalSearchInputRef.current?.blur();
+                                        }
+                                        return;
+                                    }
+                                    if (e.key === 'ArrowDown') {
+                                        e.preventDefault();
+                                        setActiveSearchIdx(prev => Math.min(prev + 1, searchResults.length - 1));
+                                    } else if (e.key === 'ArrowUp') {
+                                        e.preventDefault();
+                                        setActiveSearchIdx(prev => Math.max(prev - 1, 0));
+                                    } else if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        handleSelectGlobalPage(searchResults[activeSearchIdx]);
+                                    } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        setIsSearchOpen(false);
+                                        globalSearchInputRef.current?.blur();
+                                    }
+                                }}
+                            />
+                            {globalSearch && (
+                                <button
+                                    type="button"
+                                    className="admin-global-search-clear"
+                                    onClick={() => {
+                                        setGlobalSearch('');
+                                        globalSearchInputRef.current?.focus();
+                                    }}
+                                    title="Clear"
+                                >
+                                    ×
+                                </button>
+                            )}
+                            {isSearchOpen && globalSearch.trim() !== '' && (
+                                <div className="admin-global-search-dropdown">
+                                    {searchResults.length > 0 ? (
+                                        searchResults.map((page, idx) => (
+                                            <div
+                                                key={page.path}
+                                                className={`admin-global-search-item ${idx === activeSearchIdx ? 'active' : ''}`}
+                                                onMouseEnter={() => setActiveSearchIdx(idx)}
+                                                onClick={() => handleSelectGlobalPage(page)}
+                                            >
+                                                <span className="admin-global-search-title">{page.title}</span>
+                                                <span className="admin-global-search-group">{page.group}</span>
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <div className="admin-global-search-empty">
+                                            No matching admin page found
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
                         <div className="icon-btn" onClick={handleFullScreen} title="Toggle Fullscreen">
                             <Maximize size={20} />
                         </div>
@@ -821,7 +1006,7 @@ const AdminLayout = () => {
                     </div>
                 </header>
 
-                <div className="admin-content">
+                <div className={`admin-content${location.pathname.startsWith('/admin/prescriptions') ? ' admin-content-flush' : ''}`}>
                     <Outlet />
                 </div>
             </div>
