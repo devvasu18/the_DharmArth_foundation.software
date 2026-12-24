@@ -75,6 +75,7 @@ const AdminLayout = () => {
     const { user, logout } = useAuth();
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
+    const [isWhatsappDisconnected, setIsWhatsappDisconnected] = useState(false);
     const [globalSearch, setGlobalSearch] = useState('');
     const [isSearchOpen, setIsSearchOpen] = useState(false);
     const [activeSearchIdx, setActiveSearchIdx] = useState(0);
@@ -199,6 +200,30 @@ const AdminLayout = () => {
             // Ignore for roles without Order Management view permission
         }
     };
+
+    const fetchWhatsappStatus = async () => {
+        try {
+            const res = await api.get('/whatsapp/status/admin');
+            setIsWhatsappDisconnected(res.data?.status !== 'connected');
+        } catch {
+            setIsWhatsappDisconnected(true);
+        }
+    };
+
+    useEffect(() => {
+        fetchWhatsappStatus();
+        const interval = setInterval(fetchWhatsappStatus, 60000);
+        const handleWaEvent = (e) => {
+            if (e?.detail?.status) {
+                setIsWhatsappDisconnected(e.detail.status !== 'connected');
+            }
+        };
+        window.addEventListener('admin:whatsapp-status', handleWaEvent);
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('admin:whatsapp-status', handleWaEvent);
+        };
+    }, [location.pathname]);
 
     const stopRingtone = () => {
         if (audioRef.current) {
@@ -805,9 +830,31 @@ const AdminLayout = () => {
                         <Wallet size={20} title={isSidebarCollapsed ? "Payouts" : ""} />
                         <span className="admin-link-text">Payouts</span>
                     </NavLink>
-                    <NavLink to="/admin/whatsapp" className={({ isActive }) => `admin-link ${isActive ? 'active' : ''}`} onClick={() => window.innerWidth < 992 && setIsSidebarCollapsed(false)}>
+                    <NavLink
+                        to="/admin/whatsapp"
+                        className={({ isActive }) => `admin-link ${isActive ? 'active' : ''}`}
+                        onClick={() => window.innerWidth < 992 && setIsSidebarCollapsed(false)}
+                        style={{ position: 'relative' }}
+                    >
                         <MessageSquare size={20} title={isSidebarCollapsed ? "WhatsApp Scanner" : ""} />
                         <span className="admin-link-text">WhatsApp Scanner</span>
+                        {isWhatsappDisconnected && (
+                            <span
+                                title="WhatsApp Disconnected"
+                                style={{
+                                    width: '9px',
+                                    height: '9px',
+                                    borderRadius: '50%',
+                                    backgroundColor: '#ef4444',
+                                    boxShadow: '0 0 0 2px rgba(239, 68, 68, 0.25)',
+                                    marginLeft: isSidebarCollapsed ? 0 : 'auto',
+                                    position: isSidebarCollapsed ? 'absolute' : 'static',
+                                    top: isSidebarCollapsed ? '8px' : undefined,
+                                    right: isSidebarCollapsed ? '10px' : undefined,
+                                    flexShrink: 0
+                                }}
+                            />
+                        )}
                     </NavLink>
                     <NavLink to="/admin/settings" className={({ isActive }) => `admin-link ${isActive ? 'active' : ''}`} onClick={() => window.innerWidth < 992 && setIsSidebarCollapsed(false)}>
                         <Settings size={20} title={isSidebarCollapsed ? "Site Settings" : ""} />

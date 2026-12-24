@@ -20,6 +20,7 @@ const AdminWhatsApp = () => {
         try {
             const { data } = await api.get(`/whatsapp/status/${DEFAULT_SESSION_ID}`);
             setStatusData(data);
+            window.dispatchEvent(new CustomEvent('admin:whatsapp-status', { detail: { status: data?.status } }));
         } catch (error) {
             console.error("Failed to fetch WhatsApp status", error);
             // Don't show toast on background poll errors to avoid spam
